@@ -78,6 +78,19 @@ export interface CreateSafeFsOptions {
   readonly audit?: AuditSink;
 }
 
+/** Library/test default: workspace read/write, config read-only, audit disabled. */
+export function createDefaultSafeFs(
+  storeRoot: string,
+  options: { audit?: boolean } = {},
+): SafeFs {
+  return createSafeFs(
+    resolveSecurityConfig({
+      storeRoot,
+      audit: { enabled: options.audit ?? false },
+    }),
+  );
+}
+
 export function createSafeFs(
   config: SecurityConfig,
   options: CreateSafeFsOptions = {},

@@ -160,7 +160,13 @@ export function freezeHash(content: string, visual: string | null | undefined): 
 export function filesHash(files: Record<string, string>): string {
   const excluded = new Set<string>(FILES_HASH_EXCLUDED);
   const paths = Object.keys(files)
-    .filter((path) => !excluded.has(path))
+    .filter(
+      (path) =>
+        !excluded.has(path) &&
+        path !== '.audit' &&
+        !path.startsWith('.audit/') &&
+        !path.startsWith('.audit\\'),
+    )
     .sort();
   const hash = createHash('sha256');
   for (const path of paths) {

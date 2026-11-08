@@ -249,7 +249,15 @@ function visualProjection(manifest, binary) {
 
 function filesHash(files) {
   const hash = createHash('sha256');
-  for (const path of Object.keys(files).filter((item) => !FILES_EXCLUDED.has(item)).sort()) {
+  for (const path of Object.keys(files)
+    .filter(
+      (item) =>
+        !FILES_EXCLUDED.has(item) &&
+        item !== '.audit' &&
+        !item.startsWith('.audit/') &&
+        !item.startsWith('.audit\\'),
+    )
+    .sort()) {
     hash.update(`${path}\0${files[path] ?? ''}\n`);
   }
   return `sha256:${hash.digest('hex')}`;

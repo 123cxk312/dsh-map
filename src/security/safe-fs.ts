@@ -212,11 +212,14 @@ export class SafeFs {
     await mkdir(resolved.realPath, { recursive: true });
   }
 
-  async remove(request: AccessRequest, options: { recursive?: boolean } = {}): Promise<void> {
+  async remove(
+    request: AccessRequest,
+    options: { recursive?: boolean; force?: boolean } = {},
+  ): Promise<void> {
     const resolved = await this.resolve({ ...request, mode: 'write' });
     await rm(resolved.realPath, {
       recursive: options.recursive ?? false,
-      force: false,
+      force: options.force ?? false,
     });
   }
 

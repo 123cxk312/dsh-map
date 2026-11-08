@@ -1,6 +1,7 @@
-import { access, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { createDefaultSafeFs } from '../security/index.ts';
+import type { SafeFs } from '../security/index.ts';
+import { SECURITY_AUDIT_DIR } from '../security/types.ts';
 import { ensureEntityAudit } from './audit.ts';
 import { bitboardStride, decodeWalkable, encodeWalkable } from './bitboard.ts';
 import {
@@ -25,6 +26,10 @@ const CRITICAL_FILES = new Set(['base.json', 'visual.json', 'visual.bin', 'visio
 export interface StoreValidationOptions {
   allowLegacySchema?: boolean;
   verifyFiles?: 'none' | 'critical' | 'all';
+}
+
+export interface MapStoreOptions {
+  readonly safeFs?: SafeFs;
 }
 
 export interface FileIssue {
@@ -108,21 +113,6 @@ export class MapStoreError extends Error {
   }
 }
 
-async function fileExists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function writeAtomic(path: string, data: string | Uint8Array): Promise<void> {
-  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(tmp, data);
-  await rename(tmp, path);
-}
-
 function checkMapId(id: string): string {
   if (typeof id !== 'string' || !MAP_ID.test(id)) {
     throw new MapStoreError('INVALID_MAP_ID', `invalid map id: ${String(id)}`);
@@ -139,10 +129,12 @@ function layerPath(dir: string, refPath: unknown, label: string): string {
 
 export class MapStore {
   readonly root: string;
+  readonly safeFs: SafeFs;
   private readonly locks = new Map<string, Promise<void>>();
 
-  constructor(root = 'maps') {
+  constructor(root = 'maps', options: MapStoreOptions = {}) {
     this.root = resolve(root);
+    this.safeFs = options.safeFs ?? createDefaultSafeFs(this.root);
   }
 
   private async withLock<T>(id: string, run: () => Promise<T>): Promise<T> {
@@ -164,8 +156,38 @@ export class MapStore {
     return join(this.root, checkMapId(id));
   }
 
+  private async fileExists(path: string): Promise<boolean> {
+    return this.safeFs.exists({ path, mode: 'stat', purpose: 'map' });
+  }
+
+  private async readFile(path: string): Promise<Buffer> {
+    return this.safeFs.readFile({ path, mode: 'read', purpose: 'map' });
+  }
+
+  private async readText(path: string): Promise<string> {
+    return this.safeFs.readText({ path, mode: 'read', purpose: 'map' });
+  }
+
+  private async writeAtomic(path: string, data: string | Uint8Array): Promise<void> {
+    await this.safeFs.writeFileAtomic({ path, mode: 'write', purpose: 'map' }, data);
+  }
+
+  private async mkdir(path: string): Promise<void> {
+    await this.safeFs.mkdir({ path, mode: 'write', purpose: 'map' });
+  }
+
+  private async remove(
+    path: string,
+    options: { recursive?: boolean; force?: boolean } = {},
+  ): Promise<void> {
+    await this.safeFs.remove(
+      { path, mode: 'write', purpose: 'map' },
+      { recursive: options.recursive ?? false, force: options.force ?? false },
+    );
+  }
+
   async exists(id: string): Promise<boolean> {
-    return fileExists(join(this.dirFor(id), 'base.json'));
+    return this.fileExists(join(this.dirFor(id), 'base.json'));
   }
 
   async load(id: string, options: StoreValidationOptions = {}): Promise<LoadedMap> {
@@ -176,12 +198,12 @@ export class MapStore {
   private async loadUnlocked(id: string, options: StoreValidationOptions = {}): Promise<LoadedMap> {
     const dir = this.dirFor(id);
     const basePath = join(dir, 'base.json');
-    if (!(await fileExists(basePath))) {
+    if (!(await this.fileExists(basePath))) {
       throw new MapStoreError('MAP_NOT_FOUND', `no base.json for map ${id}`);
     }
     let base: BaseMap;
     try {
-      base = JSON.parse(await readFile(basePath, 'utf8')) as BaseMap;
+      base = JSON.parse(await this.readText(basePath)) as BaseMap;
     } catch (error) {
       throw new MapStoreError('MAP_INVALID', `base.json is not valid JSON: ${(error as Error).message}`);
     }
@@ -399,15 +421,21 @@ export class MapStore {
   async list(): Promise<MapSummary[]> {
     let entries;
     try {
-      entries = await readdir(this.root, { withFileTypes: true });
+      entries = await this.safeFs.readdir({ path: this.root, mode: 'list', purpose: 'map' });
     } catch {
       return [];
     }
     const summaries: MapSummary[] = [];
     for (const entry of entries) {
-      if (!entry.isDirectory() || !MAP_ID.test(entry.name)) continue;
+      if (
+        !entry.isDirectory() ||
+        entry.name === SECURITY_AUDIT_DIR ||
+        !MAP_ID.test(entry.name)
+      ) {
+        continue;
+      }
       try {
-        const raw = await readFile(join(this.root, entry.name, 'base.json'), 'utf8');
+        const raw = await this.readText(join(this.root, entry.name, 'base.json'));
         const base = JSON.parse(raw) as BaseMap;
         summaries.push({
           id: entry.name,
@@ -456,14 +484,14 @@ export class MapStore {
     for (let cy = 0; cy < countY; cy++) {
       for (let cx = 0; cx < countX; cx++) {
         const path = this.chunkedLayerPath(dir, cx, cy, file);
-        if (!(await fileExists(path))) {
+        if (!(await this.fileExists(path))) {
           throw new MapStoreError(
             'FILE_MISSING',
             `${label} chunk missing: ${CHUNK_DIR}/${cx}_${cy}/${file}`,
           );
         }
         const chunk = decode(
-          new Uint8Array(await readFile(path)),
+          new Uint8Array(await this.readFile(path)),
           chunkWidth,
           chunkHeight,
         );
@@ -509,9 +537,9 @@ export class MapStore {
 
   private async readManifest(dir: string, id: string): Promise<MapManifest | undefined> {
     const path = join(dir, 'meta.json');
-    if (!(await fileExists(path))) return undefined;
+    if (!(await this.fileExists(path))) return undefined;
     try {
-      return JSON.parse(await readFile(path, 'utf8')) as MapManifest;
+      return JSON.parse(await this.readText(path)) as MapManifest;
     } catch (error) {
       throw new MapStoreError('MAP_INVALID', `meta.json is not valid JSON for map ${id}: ${(error as Error).message}`);
     }
@@ -524,8 +552,8 @@ export class MapStore {
     const manifestPath = join(dir, 'visual.json');
     const binaryPath = join(dir, 'visual.bin');
     const [hasManifest, hasBinary] = await Promise.all([
-      fileExists(manifestPath),
-      fileExists(binaryPath),
+      this.fileExists(manifestPath),
+      this.fileExists(binaryPath),
     ]);
     if (!hasManifest && !hasBinary) {
       if (required) {
@@ -538,11 +566,11 @@ export class MapStore {
     }
     let manifest: VisualManifest;
     try {
-      manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as VisualManifest;
+      manifest = JSON.parse(await this.readText(manifestPath)) as VisualManifest;
     } catch (error) {
       throw new MapStoreError('VISUAL_INVALID', `visual.json is not valid JSON: ${(error as Error).message}`);
     }
-    const binary = await readFile(binaryPath);
+    const binary = await this.readFile(binaryPath);
     try {
       return {
         manifest,
@@ -579,11 +607,11 @@ export class MapStore {
     const issues: FileIssue[] = [];
     for (const [relative, expected] of selected) {
       const path = this.safeManifestPath(dir, relative);
-      if (!(await fileExists(path))) {
+      if (!(await this.fileExists(path))) {
         issues.push({ path: relative, code: 'FILE_MISSING', expected });
         continue;
       }
-      const actual = sha256(new Uint8Array(await readFile(path)));
+      const actual = sha256(new Uint8Array(await this.readFile(path)));
       if (actual !== expected) {
         issues.push({ path: relative, code: 'FILES_HASH_MISMATCH', expected, actual });
       }
@@ -604,7 +632,7 @@ export class MapStore {
         files: filesHash(manifest.files ?? {}),
         freeze: manifest.freeze_hash ?? null,
       };
-      await writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+      await this.writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     });
   }
 
@@ -647,10 +675,10 @@ export class MapStore {
     return this.withLock(mapId, async () => {
       const dir = this.dirFor(mapId);
       const basePath = join(dir, 'base.json');
-      if (!(await fileExists(basePath))) {
+      if (!(await this.fileExists(basePath))) {
         throw new MapStoreError('MAP_NOT_FOUND', `no base.json for map ${mapId}`);
       }
-      const base = JSON.parse(await readFile(basePath, 'utf8')) as BaseMap;
+      const base = JSON.parse(await this.readText(basePath)) as BaseMap;
       const manifest = await this.readManifest(dir, mapId);
       const walkable = await this.readWalkable(base, dir);
       const solid = await this.readSolid(base, dir);
@@ -808,18 +836,18 @@ export class MapStore {
         const chunk = this.chunkLayer(base, layer, cx, cy);
         const encoded = encode(chunk, chunkWidth, chunkHeight);
         const chunkDir = join(dir, CHUNK_DIR, `${cx}_${cy}`);
-        await mkdir(chunkDir, { recursive: true });
+        await this.mkdir(chunkDir);
         const relative = `${CHUNK_DIR}/${cx}_${cy}/${file}`;
-        await writeAtomic(join(dir, relative), encoded);
+        await this.writeAtomic(join(dir, relative), encoded);
         files[relative] = sha256(encoded);
       }
     }
   }
 
   private async writeFiles(base: BaseMap, dir: string, layers: BinaryLayers): Promise<void> {
-    await mkdir(dir, { recursive: true });
+    await this.mkdir(dir);
     const files: Record<string, string> = {};
-    await rm(join(dir, CHUNK_DIR), { recursive: true, force: true });
+    await this.remove(join(dir, CHUNK_DIR), { recursive: true, force: true });
     if (layers.walkable) {
       await this.writeChunkLayer(
         base,
@@ -851,11 +879,11 @@ export class MapStore {
       );
     }
     for (const legacy of LEGACY_LAYER_FILES) {
-      await rm(join(dir, legacy), { force: true });
+      await this.remove(join(dir, legacy), { force: true });
     }
 
     const baseText = `${JSON.stringify(base, null, 2)}\n`;
-    await writeAtomic(join(dir, 'base.json'), baseText);
+    await this.writeAtomic(join(dir, 'base.json'), baseText);
     files['base.json'] = sha256(baseText);
 
     const previous = await this.readManifest(dir, base.id);
@@ -865,7 +893,7 @@ export class MapStore {
     Object.assign(mergedFiles, files);
     for (const relative of Object.keys(mergedFiles)) {
       const path = this.safeManifestPath(dir, relative);
-      if (!(await fileExists(path))) delete mergedFiles[relative];
+      if (!(await this.fileExists(path))) delete mergedFiles[relative];
     }
     const visual = await this.readVisualArtifacts(dir, false);
     const manifest: MapManifest = {
@@ -891,7 +919,7 @@ export class MapStore {
       visual: previous?.visual,
       files: mergedFiles,
     };
-    await writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    await this.writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   }
 
   async migrateLayout(
@@ -902,10 +930,10 @@ export class MapStore {
     return this.withLock(mapId, async () => {
       const dir = this.dirFor(mapId);
       const basePath = join(dir, 'base.json');
-      if (!(await fileExists(basePath))) {
+      if (!(await this.fileExists(basePath))) {
         throw new MapStoreError('MAP_NOT_FOUND', `no base.json for map ${mapId}`);
       }
-      const base = JSON.parse(await readFile(basePath, 'utf8')) as BaseMap;
+      const base = JSON.parse(await this.readText(basePath)) as BaseMap;
       if (base.id !== mapId) {
         throw new MapStoreError('MAP_INVALID', `base.id ${String(base.id)} does not match directory ${mapId}`);
       }
@@ -923,10 +951,10 @@ export class MapStore {
           return this.readChunkedLayer(base, dir, file, label, decode);
         }
         const path = layerPath(dir, ref.path, label);
-        if (!(await fileExists(path))) {
+        if (!(await this.fileExists(path))) {
           throw new MapStoreError('FILE_MISSING', `${label} file missing: ${ref.path}`);
         }
-        return decode(new Uint8Array(await readFile(path)), width, height);
+        return decode(new Uint8Array(await this.readFile(path)), width, height);
       };
 
       const walkable = base.layers.walkable
@@ -1028,7 +1056,7 @@ export class MapStore {
         freeze: manifest.freeze_hash ?? null,
       };
       manifest.updated_at = new Date().toISOString();
-      await writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+      await this.writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     });
   }
 }
