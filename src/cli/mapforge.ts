@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { createSafeFs, resolveSecurityConfig } from '../security/index.ts';
+import type { RootGrant, SafeFs } from '../security/index.ts';
 import { generateFixture } from '../fixtures/generate.ts';
 import type { FixtureKind } from '../fixtures/generate.ts';
 import { importFile } from '../import/index.ts';
@@ -57,6 +58,10 @@ Defaults:
   vision: --crop 1200x970+360+38 --tile 75x70 --origin 38,7
           --fps 10 --hud-rows 2 --height 15 --min-confidence 0.55
           --max-shift 6 --jump-height 4 --jump-distance 5
+
+Security:
+  --allow-read DIR    extra read root (repeatable or comma-separated)
+  --allow-write DIR   extra write root (repeatable or comma-separated)
 `;
 
 function str(value: unknown): string | undefined {
@@ -128,6 +133,60 @@ function defaultGameId(id: string): string {
   return GAME_DEFAULTS[id] ?? 'dsh_demo';
 }
 
+function listValues(value: unknown): string[] {
+  const items = Array.isArray(value) ? value : [value];
+  const out: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') continue;
+    for (const part of item.split(',')) {
+      const text = part.trim();
+      if (text.length > 0) out.push(text);
+    }
+  }
+  return out;
+}
+
+/** Positional file inputs for commands that take one. */
+function explicitInputFor(command: string | undefined, positionals: string[]): string | undefined {
+  if (command === 'import' || command === 'vision') return positionals[1];
+  return undefined;
+}
+
+/** CLI inputs are explicit and trusted; the store root and extra flags stay the only grants. */
+function buildCliSafeFs(
+  outDir: string,
+  values: Record<string, unknown>,
+  explicitInput?: string,
+): SafeFs {
+  const readRoots = [
+    ...(explicitInput === undefined ? [] : [explicitInput]),
+    ...['input', 'stitched', 'overrides'].flatMap((key) => {
+      const value = values[key];
+      return typeof value === 'string' ? [value] : [];
+    }),
+    ...listValues(values['allow-read']),
+  ];
+  const writeRoots = [
+    ...(typeof values.file === 'string' ? [dirname(values.file)] : []),
+    ...listValues(values['allow-write']),
+  ];
+  const base = resolveSecurityConfig({
+    storeRoot: outDir,
+    mode: 'strict',
+    inputRoots: readRoots,
+    audit: { enabled: false },
+  });
+  return createSafeFs({
+    ...base,
+    roots: [
+      ...base.roots,
+      ...writeRoots.map(
+        (path): RootGrant => ({ path, read: true, write: true, label: 'cli-write' }),
+      ),
+    ],
+  });
+}
+
 function printMap(base: BaseMap): void {
   console.log(
     `MAP ${base.id} v${base.version} ${base.meta.status} ${base.coord.size[0]}x${base.coord.size[1]} hash=${base.hash}`,
@@ -182,6 +241,8 @@ async function main(): Promise<void> {
       json: { type: 'boolean' },
       files: { type: 'boolean' },
       force: { type: 'boolean' },
+      'allow-read': { type: 'string', multiple: true },
+      'allow-write': { type: 'string', multiple: true },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -191,7 +252,10 @@ async function main(): Promise<void> {
     console.log(HELP);
     return;
   }
-  const store = new MapStore(str(values.out) ?? 'maps');
+  const outDir = str(values.out) ?? 'maps';
+  const store = new MapStore(outDir, {
+    safeFs: buildCliSafeFs(outDir, values, explicitInputFor(command, positionals)),
+  });
 
   if (command === 'init') {
     const id = requirePositional(positionals, 1, 'map id');
@@ -237,8 +301,9 @@ async function main(): Promise<void> {
         levelId: str(values.level),
       },
       str(values.format) as ImportFormat | undefined,
+      store.safeFs,
     );
-    const regionOverrides = await loadRegionOverrides(id, store.root);
+    const regionOverrides = await loadRegionOverrides(id, store.root, store.safeFs);
     const derived = deriveMap(result, {
       ...(regionOverrides === undefined ? {} : { regionOverrides }),
     });
@@ -286,6 +351,7 @@ async function main(): Promise<void> {
       dedupPercent,
       sourceScale: int(values['source-scale']),
       outDir: str(values.out) ?? 'maps',
+      safeFs: store.safeFs,
     });
     const elapsedMs = performance.now() - startedAt;
     printMap(result.base);
@@ -331,7 +397,9 @@ async function main(): Promise<void> {
     const overridesPath = str(values.overrides);
     let overrides: Record<string, TileLabel> | undefined;
     if (overridesPath !== undefined) {
-      const parsed = JSON.parse(await readFile(overridesPath, 'utf8')) as unknown;
+      const parsed = JSON.parse(
+        await store.safeFs.readText({ path: overridesPath, mode: 'read', purpose: 'input' }),
+      ) as unknown;
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('--overrides must contain a JSON object of "x,y": label');
       }
@@ -348,6 +416,7 @@ async function main(): Promise<void> {
       name: str(values.name) ?? id,
       game: gameId(values.game),
       ffmpeg: str(values.ffmpeg),
+      safeFs: store.safeFs,
       ...(overrides === undefined ? {} : { overrides }),
       onProgress: (frames) => {
         if (frames % 50 === 0) console.error(`vision: ${frames} frames`);
@@ -360,7 +429,10 @@ async function main(): Promise<void> {
       return { x, y, label: stat.label, confidence: stat.confidence, total: stat.total };
     });
     const visionText = `${JSON.stringify({ summary: result.summary, tiles }, null, 2)}\n`;
-    await writeFile(join(store.dirFor(id), 'vision.json'), visionText);
+    await store.safeFs.writeFileAtomic(
+      { path: join(store.dirFor(id), 'vision.json'), mode: 'write', purpose: 'map' },
+      visionText,
+    );
     await store.updateManifest(id, { files: { 'vision.json': sha256(visionText) } });
     if (!values['no-preview']) {
       await finalizeMap(store, id);
@@ -387,7 +459,13 @@ async function main(): Promise<void> {
       }
       let visual: unknown;
       try {
-        visual = JSON.parse(await readFile(join(store.dirFor(id), 'visual.json'), 'utf8'));
+        visual = JSON.parse(
+          await store.safeFs.readText({
+            path: join(store.dirFor(id), 'visual.json'),
+            mode: 'read',
+            purpose: 'map',
+          }),
+        );
       } catch {
         visual = undefined;
       }
@@ -427,7 +505,13 @@ async function main(): Promise<void> {
       ? (await store.list()).map((map) => map.id)
       : [requirePositional(positionals, 1, 'map id')];
     for (const id of ids) {
-      const raw = JSON.parse(await readFile(join(store.dirFor(id), 'base.json'), 'utf8')) as BaseMap;
+      const raw = JSON.parse(
+        await store.safeFs.readText({
+          path: join(store.dirFor(id), 'base.json'),
+          mode: 'read',
+          purpose: 'map',
+        }),
+      ) as BaseMap;
       const chunked =
         raw.layers.walkable?.chunked === true || raw.layers.solid?.chunked === true;
       if (chunked && /^[a-z0-9][a-z0-9_.-]*$/.test(raw.game)) {
@@ -471,7 +555,7 @@ async function main(): Promise<void> {
         console.log(`SKIP ${id} completed`);
         continue;
       }
-      const regionOverrides = await loadRegionOverrides(id, store.root);
+      const regionOverrides = await loadRegionOverrides(id, store.root, store.safeFs);
       const derived = deriveMap(loaded, {
         ...(regionOverrides === undefined ? {} : { regionOverrides }),
       });
@@ -586,8 +670,14 @@ async function main(): Promise<void> {
     });
     const target = str(values.file);
     if (target !== undefined) {
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, await readFile(result.svgPath));
+      await store.safeFs.writeFileAtomic(
+        { path: target, mode: 'write', purpose: 'input' },
+        await store.safeFs.readFile({
+          path: result.svgPath,
+          mode: 'read',
+          purpose: 'map',
+        }),
+      );
     }
     console.log(`PREVIEW ${result.pngPath}`);
     console.log(`PREVIEW ${result.svgPath}`);

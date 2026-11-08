@@ -1,8 +1,15 @@
 import { performance } from 'node:perf_hooks';
+import type { AccessContext, SafeFs } from '../security/index.ts';
 import { loadRgb, toGray } from './io.ts';
 import type { GridSpec, Placement, StitchFrame, StitchResult } from './types.ts';
 
-export interface StitchOptions {
+export interface ImageReadOptions {
+  safeFs?: SafeFs;
+  context?: AccessContext;
+  maxPixels?: number;
+}
+
+export interface StitchOptions extends ImageReadOptions {
   maxShift?: number;
   sample?: number;
   signal?: AbortSignal;
@@ -55,8 +62,8 @@ function roundMs(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-export async function loadFrame(path: string): Promise<StitchFrame> {
-  const rgb = await loadRgb(path);
+export async function loadFrame(path: string, options: ImageReadOptions = {}): Promise<StitchFrame> {
+  const rgb = await loadRgb(path, options);
   return {
     path,
     width: rgb.width,
@@ -238,7 +245,13 @@ export async function stitchScreenshots(
   const frames: StitchFrame[] = [];
   for (const path of paths) {
     ensureNotAborted(signal);
-    frames.push(await loadFrame(path));
+    frames.push(
+      await loadFrame(path, {
+        ...(options.safeFs === undefined ? {} : { safeFs: options.safeFs }),
+        ...(options.context === undefined ? {} : { context: options.context }),
+        ...(options.maxPixels === undefined ? {} : { maxPixels: options.maxPixels }),
+      }),
+    );
   }
   timings.load = roundMs(performance.now() - loadStart);
 
@@ -382,9 +395,12 @@ export function detectGrid(
   };
 }
 
-export async function stitchFromImage(path: string): Promise<StitchResult> {
+export async function stitchFromImage(
+  path: string,
+  options: ImageReadOptions = {},
+): Promise<StitchResult> {
   const started = performance.now();
-  const rgb = await loadRgb(path);
+  const rgb = await loadRgb(path, options);
   const loaded = roundMs(performance.now() - started);
   return {
     width: rgb.width,

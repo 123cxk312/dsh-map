@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { readdir } from 'node:fs/promises';
+import { basename, extname, join, resolve } from 'node:path';
 import sharp from 'sharp';
+import type { AccessContext, SafeFs } from '../security/index.ts';
 import type { RgbImage, RgbaImage } from './types.ts';
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
@@ -12,27 +12,99 @@ export function matchesGlob(name: string, pattern: string): boolean {
   return regex.test(name);
 }
 
-export async function listImages(dir: string, pattern = '*.png'): Promise<string[]> {
+export interface ListImagesOptions {
+  safeFs?: SafeFs;
+  maxFiles?: number;
+  context?: AccessContext;
+}
+
+export async function listImages(
+  dir: string,
+  pattern = '*.png',
+  options: ListImagesOptions = {},
+): Promise<string[]> {
   const root = resolve(dir);
-  const entries = await readdir(root, { withFileTypes: true });
-  return entries
+  const safeFs = options.safeFs;
+  const context = options.context;
+  const realRoot =
+    safeFs === undefined
+      ? root
+      : (
+          await safeFs.resolve({
+            path: root,
+            mode: 'list',
+            purpose: 'input',
+            ...(context === undefined ? {} : { context }),
+          })
+        ).realPath;
+  const entries =
+    safeFs === undefined
+      ? await readdir(realRoot, { withFileTypes: true })
+      : await safeFs.readdir({
+          path: root,
+          mode: 'list',
+          purpose: 'input',
+          ...(context === undefined ? {} : { context }),
+        });
+  const names = entries
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name)
     .filter((name) => IMAGE_EXTENSIONS.has(extname(name).toLowerCase()))
     .filter((name) => matchesGlob(name, pattern))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-    .map((name) => join(root, name));
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (options.maxFiles !== undefined && names.length > options.maxFiles) {
+    throw new Error(
+      `TOO_MANY_FILES: ${names.length} images matched, limit is ${options.maxFiles}`,
+    );
+  }
+  return names.map((name) => join(realRoot, name));
 }
 
-export async function loadRgb(input: string | Buffer): Promise<RgbImage> {
-  const pipeline = sharp(input).flatten({ background: '#000000' }).removeAlpha();
+export interface LoadImageOptions {
+  safeFs?: SafeFs;
+  maxPixels?: number;
+  context?: AccessContext;
+}
+
+async function readImageInput(
+  input: string | Buffer,
+  safeFs: SafeFs | undefined,
+  context: AccessContext | undefined,
+): Promise<string | Buffer> {
+  if (safeFs === undefined || typeof input !== 'string') return input;
+  return safeFs.readFile({
+    path: input,
+    mode: 'read',
+    purpose: 'input',
+    ...(context === undefined ? {} : { context }),
+  });
+}
+
+export async function loadRgb(
+  input: string | Buffer,
+  options: LoadImageOptions = {},
+): Promise<RgbImage> {
+  const source = await readImageInput(input, options.safeFs, options.context);
+  const pipeline = sharp(
+    source,
+    options.maxPixels === undefined ? {} : { limitInputPixels: options.maxPixels },
+  )
+    .flatten({ background: '#000000' })
+    .removeAlpha();
   const { data, info } = await pipeline.raw().toBuffer({ resolveWithObject: true });
   if (info.channels !== 3) throw new Error(`expected RGB image, got ${info.channels} channels`);
   return { width: info.width, height: info.height, data };
 }
 
-export async function loadRgba(input: string | Buffer): Promise<RgbaImage> {
-  const { data, info } = await sharp(input)
+export async function loadRgba(
+  input: string | Buffer,
+  options: LoadImageOptions = {},
+): Promise<RgbaImage> {
+  const source = await readImageInput(input, options.safeFs, options.context);
+  const { data, info } = await sharp(
+    source,
+    options.maxPixels === undefined ? {} : { limitInputPixels: options.maxPixels },
+  )
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -56,13 +128,6 @@ export async function encodePng(
   channels: 3 | 4,
 ): Promise<Buffer> {
   return sharp(data, { raw: { width, height, channels } }).png({ compressionLevel: 6 }).toBuffer();
-}
-
-export async function writeFileAtomic(path: string, data: string | Uint8Array): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(temp, data);
-  await rename(temp, path);
 }
 
 export function imageBasenames(paths: string[]): string[] {

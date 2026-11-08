@@ -90,6 +90,25 @@ test('enforces read size limits and returns undefined for optional reads', async
       () => safe.readText({ path: join(workspace, 'big.txt'), mode: 'read', purpose: 'map' }),
       denied('FS_TOO_LARGE'),
     );
+    await assert.rejects(
+      () =>
+        safe.readText({
+          path: join(workspace, 'big.txt'),
+          mode: 'read',
+          purpose: 'map',
+          maxBytes: 1024,
+        }),
+      denied('FS_TOO_LARGE'),
+    );
+    await assert.rejects(
+      () =>
+        safe.createReadStream({
+          path: join(workspace, 'big.txt'),
+          mode: 'read',
+          purpose: 'map',
+        }),
+      denied('FS_TOO_LARGE'),
+    );
     assert.equal(
       await safe.tryReadFile({
         path: join(workspace, 'missing.txt'),
@@ -139,6 +158,55 @@ test('limits directory entry counts', async () => {
     await assert.rejects(
       () => safe.readdir({ path: many, mode: 'list', purpose: 'map' }),
       denied('FS_TOO_LARGE'),
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('refuses to remove a granted root', async () => {
+  const { dir, workspace, safe } = await setup();
+  try {
+    await assert.rejects(
+      () =>
+        safe.remove(
+          { path: workspace, mode: 'write', purpose: 'map' },
+          { recursive: true },
+        ),
+      denied('FS_DENIED_WRITE'),
+    );
+    assert.ok((await readdir(workspace)).includes('ok.txt'));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('canonicalizes a junction root before containment checks', async (t) => {
+  const dir = await tempDir();
+  try {
+    const real = join(dir, 'real');
+    const link = join(dir, 'link');
+    await mkdir(real);
+    await writeFile(join(real, 'a.txt'), 'a');
+    try {
+      await symlink(real, link, 'junction');
+    } catch {
+      t.skip('junction creation is not permitted');
+      return;
+    }
+    const policy = new PathPolicy({
+      roots: [{ path: link, read: true, write: true, label: 'workspace' }],
+      deny: DEFAULT_DENY_PATTERNS,
+      platform: process.platform,
+    });
+    const safe = new SafeFs({
+      policy,
+      limits: { ...DEFAULT_SECURITY_LIMITS },
+      mode: 'strict',
+    });
+    assert.equal(
+      await safe.readText({ path: join(link, 'a.txt'), mode: 'read', purpose: 'map' }),
+      'a',
     );
   } finally {
     await cleanup(dir);

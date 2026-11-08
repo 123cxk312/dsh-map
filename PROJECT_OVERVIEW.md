@@ -84,6 +84,7 @@ src/nav/             A*、路线、平台图
 src/query/           MapIndex、near/nearest/search/resolve
 src/card/            Map Card
 src/tool/            map/nav/map_image
+src/security/        SafeFs、路径策略、limits、audit、approval、config
 src/vision/          SMB1 视频建图
 src/image/           截图建图、tile 模型、角色、visual、感知去重
 src/cli/             mapforge
@@ -329,6 +330,8 @@ interface ValidationReport {
 
 ## 12. 安全边界
 
+- 所有文件访问经 `SafeFs`；默认 store root（`maps/`）读写、`config/` 只读；deny 凭据、密钥与存档。
+- `.audit/` 是安全审计目录，`MapStore.list` 忽略、hash 排除，不作为地图数据。
 - 地图 ID `^[a-z0-9][a-z0-9_]*$`；chunk 目录由整数坐标生成。
 - 不注入游戏进程、不读游戏内存、不绕过 DRM/反作弊。
 - 视觉建图只读用户提供的截图/视频。
@@ -346,6 +349,7 @@ interface ValidationReport {
 
 ### 2026-11-08
 
+- Security Phase 1：新增 `src/security/`（PathPolicy、SafeFs、limits、audit、approval、config）；插件与 CLI 的 `MapStore` 读写全部经 SafeFs；插件默认 `ask` 并桥接 DSH approval（缺失 fail closed），CLI 使用 `strict` + 关闭审计 + `--allow-read/--allow-write`；`.audit/` 只存审计日志，不参与地图数据与 hash。
 - 新增 hash profile `dsh-map/hash/2`：content hash 物理删除 `hash/meta/version/name/ext` 及 meta 内 8 个元数据键；confidence/source/author 不再影响内容 hash。
 - 新增 `visual_hash` 语义投影（visual.bin terrain + characters），`freeze_hash = content + visual` 复合；`meta.files` 逐文件校验。
 - 新增 `mapforge verify` / `mapforge rehash`、`tools/verify-map.mjs`、B-19..B-22、`hash_spec`、每图 README 哈希规范。

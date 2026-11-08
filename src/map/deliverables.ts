@@ -1,12 +1,14 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeFileAtomic } from '../image/io.ts';
 import { sha256 } from './hash.ts';
 import type { MapStore } from './store.ts';
 import type { LoadedMap } from './types.ts';
 import { writePreviewArtifacts } from './preview-image.ts';
 import { runValidationReport, writeValidationReport } from './validation-report.ts';
 import type { ValidationReport } from './validation-report.ts';
+
+function quotePowerShell(value: string): string {
+  return `'${value.replace(/'/g, "''").replace(/[\r\n]/g, ' ')}'`;
+}
 
 interface VisualReadmeInfo {
   tileSize?: number;
@@ -26,9 +28,12 @@ async function generationCommand(store: MapStore, loaded: LoadedMap): Promise<st
   if (visual) {
     let manifest: VisualReadmeInfo = {};
     try {
-      manifest = JSON.parse(
-        await readFile(join(store.dirFor(base.id), 'visual.json'), 'utf8'),
-      ) as VisualReadmeInfo;
+      const raw = await store.safeFs.tryReadFile({
+        path: join(store.dirFor(base.id), 'visual.json'),
+        mode: 'read',
+        purpose: 'visual',
+      });
+      if (raw !== undefined) manifest = JSON.parse(raw.toString('utf8')) as VisualReadmeInfo;
     } catch {
       manifest = {};
     }
@@ -42,7 +47,7 @@ async function generationCommand(store: MapStore, loaded: LoadedMap): Promise<st
       .join(';');
     return [
       `node lib/mapforge.js build-image --id ${base.id} \\`,
-      `  --stitched ${stitched} \\`,
+      `  --stitched ${quotePowerShell(stitched)} \\`,
       `  --characters "${characters}" --source-scale 2 --dedup 95 --out maps`,
     ].join('\n');
   }
@@ -60,9 +65,12 @@ export async function writeMapReadme(
   const base = loaded.base;
   let visualInfo: VisualReadmeInfo = {};
   try {
-    visualInfo = JSON.parse(
-      await readFile(join(store.dirFor(base.id), 'visual.json'), 'utf8'),
-    ) as VisualReadmeInfo;
+    const raw = await store.safeFs.tryReadFile({
+      path: join(store.dirFor(base.id), 'visual.json'),
+      mode: 'read',
+      purpose: 'visual',
+    });
+    if (raw !== undefined) visualInfo = JSON.parse(raw.toString('utf8')) as VisualReadmeInfo;
   } catch {
     visualInfo = {};
   }
@@ -163,7 +171,7 @@ export async function writeMapReadme(
   ];
   const text = lines.join('\n');
   const path = join(store.dirFor(base.id), 'README.md');
-  await writeFileAtomic(path, text);
+  await store.safeFs.writeFileAtomic({ path, mode: 'write', purpose: 'map' }, text);
   await store.updateManifest(base.id, {
     files: { 'README.md': sha256(text) },
   });
@@ -182,11 +190,15 @@ export async function finalizeMap(
   const fileIssues = verification.issues.filter(
     (issue) => issue.path !== 'README.md' && issue.path !== 'validation.json',
   );
-  const report = await runValidationReport(loaded, {
-    loadMs,
-    previewPath: preview.pngPath,
-    fileIssues,
-  });
+  const report = await runValidationReport(
+    loaded,
+    {
+      loadMs,
+      previewPath: preview.pngPath,
+      fileIssues,
+    },
+    store.safeFs,
+  );
   await writeValidationReport(store, id, report);
   await writeMapReadme(store, loaded, report);
   return { validation: report, preview };

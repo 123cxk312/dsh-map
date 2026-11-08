@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
-import { createDefaultSafeFs } from '../security/index.ts';
-import type { SafeFs } from '../security/index.ts';
-import { SECURITY_AUDIT_DIR } from '../security/types.ts';
+import { createDefaultSafeFs, DEFAULT_SECURITY_LIMITS } from '../security/index.ts';
+import type { AccessContext, SafeFs } from '../security/index.ts';
+import { isAuditPath } from '../security/types.ts';
 import { ensureEntityAudit } from './audit.ts';
 import { bitboardStride, decodeWalkable, encodeWalkable } from './bitboard.ts';
 import {
@@ -30,6 +30,7 @@ export interface StoreValidationOptions {
 
 export interface MapStoreOptions {
   readonly safeFs?: SafeFs;
+  readonly context?: AccessContext;
 }
 
 export interface FileIssue {
@@ -130,11 +131,13 @@ function layerPath(dir: string, refPath: unknown, label: string): string {
 export class MapStore {
   readonly root: string;
   readonly safeFs: SafeFs;
+  private readonly context: AccessContext | undefined;
   private readonly locks = new Map<string, Promise<void>>();
 
   constructor(root = 'maps', options: MapStoreOptions = {}) {
     this.root = resolve(root);
     this.safeFs = options.safeFs ?? createDefaultSafeFs(this.root);
+    this.context = options.context;
   }
 
   private async withLock<T>(id: string, run: () => Promise<T>): Promise<T> {
@@ -156,24 +159,51 @@ export class MapStore {
     return join(this.root, checkMapId(id));
   }
 
+  private contextFields(): { context?: AccessContext } {
+    return this.context === undefined ? {} : { context: this.context };
+  }
+
   private async fileExists(path: string): Promise<boolean> {
-    return this.safeFs.exists({ path, mode: 'stat', purpose: 'map' });
+    return this.safeFs.exists({
+      path,
+      mode: 'stat',
+      purpose: 'map',
+      ...this.contextFields(),
+    });
   }
 
   private async readFile(path: string): Promise<Buffer> {
-    return this.safeFs.readFile({ path, mode: 'read', purpose: 'map' });
+    return this.safeFs.readFile({
+      path,
+      mode: 'read',
+      purpose: 'map',
+      ...this.contextFields(),
+    });
   }
 
   private async readText(path: string): Promise<string> {
-    return this.safeFs.readText({ path, mode: 'read', purpose: 'map' });
+    return this.safeFs.readText({
+      path,
+      mode: 'read',
+      purpose: 'map',
+      ...this.contextFields(),
+    });
   }
 
   private async writeAtomic(path: string, data: string | Uint8Array): Promise<void> {
-    await this.safeFs.writeFileAtomic({ path, mode: 'write', purpose: 'map' }, data);
+    await this.safeFs.writeFileAtomic(
+      { path, mode: 'write', purpose: 'map', ...this.contextFields() },
+      data,
+    );
   }
 
   private async mkdir(path: string): Promise<void> {
-    await this.safeFs.mkdir({ path, mode: 'write', purpose: 'map' });
+    await this.safeFs.mkdir({
+      path,
+      mode: 'write',
+      purpose: 'map',
+      ...this.contextFields(),
+    });
   }
 
   private async remove(
@@ -181,9 +211,20 @@ export class MapStore {
     options: { recursive?: boolean; force?: boolean } = {},
   ): Promise<void> {
     await this.safeFs.remove(
-      { path, mode: 'write', purpose: 'map' },
+      { path, mode: 'write', purpose: 'map', ...this.contextFields() },
       { recursive: options.recursive ?? false, force: options.force ?? false },
     );
+  }
+
+  private assertMapSize(base: BaseMap): void {
+    const [width, height] = base.coord.size;
+    const tiles = width * height;
+    if (tiles > DEFAULT_SECURITY_LIMITS.maxMapTiles) {
+      throw new MapStoreError(
+        'MAP_TOO_LARGE',
+        `map ${base.id} has ${tiles} tiles, limit is ${DEFAULT_SECURITY_LIMITS.maxMapTiles}`,
+      );
+    }
   }
 
   async exists(id: string): Promise<boolean> {
@@ -204,13 +245,14 @@ export class MapStore {
     let base: BaseMap;
     try {
       base = JSON.parse(await this.readText(basePath)) as BaseMap;
-    } catch (error) {
-      throw new MapStoreError('MAP_INVALID', `base.json is not valid JSON: ${(error as Error).message}`);
+    } catch {
+      throw new MapStoreError('MAP_INVALID', 'base.json is not valid JSON');
     }
     const schemaIssues = blockingIssues(validateSchema(base), options);
     if (schemaIssues.length > 0) {
       throw new MapStoreError('MAP_INVALID', formatIssues(schemaIssues));
     }
+    this.assertMapSize(base);
     if (base.id !== id) {
       throw new MapStoreError('MAP_INVALID', `base.id ${String(base.id)} does not match directory ${id}`);
     }
@@ -295,6 +337,7 @@ export class MapStore {
     }
 
     const next: BaseMap = structuredClone(base);
+    this.assertMapSize(next);
     next.meta.status = 'draft';
     next.meta.freeze_hash = null;
     next.meta.completed_at = null;
@@ -421,7 +464,12 @@ export class MapStore {
   async list(): Promise<MapSummary[]> {
     let entries;
     try {
-      entries = await this.safeFs.readdir({ path: this.root, mode: 'list', purpose: 'map' });
+      entries = await this.safeFs.readdir({
+        path: this.root,
+        mode: 'list',
+        purpose: 'map',
+        ...this.contextFields(),
+      });
     } catch {
       return [];
     }
@@ -429,7 +477,7 @@ export class MapStore {
     for (const entry of entries) {
       if (
         !entry.isDirectory() ||
-        entry.name === SECURITY_AUDIT_DIR ||
+        isAuditPath(entry.name) ||
         !MAP_ID.test(entry.name)
       ) {
         continue;
@@ -540,8 +588,8 @@ export class MapStore {
     if (!(await this.fileExists(path))) return undefined;
     try {
       return JSON.parse(await this.readText(path)) as MapManifest;
-    } catch (error) {
-      throw new MapStoreError('MAP_INVALID', `meta.json is not valid JSON for map ${id}: ${(error as Error).message}`);
+    } catch {
+      throw new MapStoreError('MAP_INVALID', `meta.json is not valid JSON for map ${id}`);
     }
   }
 
@@ -567,8 +615,8 @@ export class MapStore {
     let manifest: VisualManifest;
     try {
       manifest = JSON.parse(await this.readText(manifestPath)) as VisualManifest;
-    } catch (error) {
-      throw new MapStoreError('VISUAL_INVALID', `visual.json is not valid JSON: ${(error as Error).message}`);
+    } catch {
+      throw new MapStoreError('VISUAL_INVALID', 'visual.json is not valid JSON');
     }
     const binary = await this.readFile(binaryPath);
     try {
@@ -606,6 +654,7 @@ export class MapStore {
       mode === 'all' ? entries : entries.filter(([relative]) => CRITICAL_FILES.has(relative));
     const issues: FileIssue[] = [];
     for (const [relative, expected] of selected) {
+      if (isAuditPath(relative)) continue;
       const path = this.safeManifestPath(dir, relative);
       if (!(await this.fileExists(path))) {
         issues.push({ path: relative, code: 'FILE_MISSING', expected });
@@ -678,7 +727,13 @@ export class MapStore {
       if (!(await this.fileExists(basePath))) {
         throw new MapStoreError('MAP_NOT_FOUND', `no base.json for map ${mapId}`);
       }
-      const base = JSON.parse(await this.readText(basePath)) as BaseMap;
+      let base: BaseMap;
+      try {
+        base = JSON.parse(await this.readText(basePath)) as BaseMap;
+      } catch {
+        throw new MapStoreError('MAP_INVALID', 'base.json is not valid JSON');
+      }
+      this.assertMapSize(base);
       const manifest = await this.readManifest(dir, mapId);
       const walkable = await this.readWalkable(base, dir);
       const solid = await this.readSolid(base, dir);
@@ -933,10 +988,16 @@ export class MapStore {
       if (!(await this.fileExists(basePath))) {
         throw new MapStoreError('MAP_NOT_FOUND', `no base.json for map ${mapId}`);
       }
-      const base = JSON.parse(await this.readText(basePath)) as BaseMap;
+      let base: BaseMap;
+      try {
+        base = JSON.parse(await this.readText(basePath)) as BaseMap;
+      } catch {
+        throw new MapStoreError('MAP_INVALID', 'base.json is not valid JSON');
+      }
       if (base.id !== mapId) {
         throw new MapStoreError('MAP_INVALID', `base.id ${String(base.id)} does not match directory ${mapId}`);
       }
+      this.assertMapSize(base);
       if (base.meta.status === 'completed') {
         throw new MapStoreError('BASE_FROZEN', `map ${mapId} is completed and cannot be migrated`);
       }

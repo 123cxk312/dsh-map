@@ -1,11 +1,16 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { AccessContext, SafeFs } from '../security/index.ts';
 import type { VisionConfig } from './types.ts';
 
 export interface ReadFramesOptions {
   ffmpeg?: string;
   signal?: AbortSignal;
+  safeFs?: SafeFs;
+  context?: AccessContext;
+  maxFrames?: number;
+  maxDurationSec?: number;
 }
 
 export function findFfmpeg(): string {
@@ -32,7 +37,20 @@ export async function* readFrames(
   options: ReadFramesOptions = {},
 ): AsyncGenerator<Buffer> {
   if (options.signal?.aborted) throw new Error('ABORTED');
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(video)) {
+    throw new Error('remote video URLs are not supported');
+  }
   const ffmpeg = options.ffmpeg ?? findFfmpeg();
+  let input = video;
+  if (options.safeFs !== undefined) {
+    const resolved = await options.safeFs.resolve({
+      path: video,
+      mode: 'read',
+      purpose: 'input',
+      ...(options.context === undefined ? {} : { context: options.context }),
+    });
+    input = resolved.realPath;
+  }
   const { crop, fps } = config;
   const filter = `fps=${fps},crop=${crop.width}:${crop.height}:${crop.x}:${crop.y}`;
   const child = spawn(
@@ -42,8 +60,11 @@ export async function* readFrames(
       '-loglevel',
       'error',
       '-an',
+      '-protocol_whitelist',
+      'file',
+      ...(options.maxDurationSec === undefined ? [] : ['-t', String(options.maxDurationSec)]),
       '-i',
-      video,
+      input,
       '-vf',
       filter,
       '-f',
@@ -75,6 +96,7 @@ export async function* readFrames(
   try {
     let frame = Buffer.allocUnsafe(size);
     let filled = 0;
+    let frames = 0;
     for await (const chunk of stdout as AsyncIterable<Buffer>) {
       let offset = 0;
       while (offset < chunk.length) {
@@ -83,6 +105,12 @@ export async function* readFrames(
         filled += take;
         offset += take;
         if (filled === size) {
+          if (options.maxFrames !== undefined && frames >= options.maxFrames) {
+            throw new Error(
+              `TOO_MANY_FRAMES: decoder produced more than ${options.maxFrames} frames`,
+            );
+          }
+          frames++;
           yield frame;
           frame = Buffer.allocUnsafe(size);
           filled = 0;

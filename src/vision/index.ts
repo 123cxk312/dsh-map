@@ -1,5 +1,7 @@
 import { basename } from 'node:path';
 import type { BaseMap } from '../map/types.ts';
+import { DEFAULT_SECURITY_LIMITS } from '../security/index.ts';
+import type { AccessContext, SafeFs } from '../security/index.ts';
 import { TileAccumulator } from './accumulate.ts';
 import { classifyTile } from './classify.ts';
 import { columnProfile, estimateShift } from './align.ts';
@@ -15,6 +17,10 @@ export interface VisionOptions {
   signal?: AbortSignal;
   overrides?: Record<string, TileLabel>;
   onProgress?: (frames: number) => void;
+  safeFs?: SafeFs;
+  context?: AccessContext;
+  maxFrames?: number;
+  maxDurationSec?: number;
 }
 
 function detectFlagpole(
@@ -65,6 +71,10 @@ export async function buildVisionMapFromVideo(
   for await (const frame of readFrames(video, config, {
     ...(options.ffmpeg === undefined ? {} : { ffmpeg: options.ffmpeg }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.safeFs === undefined ? {} : { safeFs: options.safeFs }),
+    ...(options.context === undefined ? {} : { context: options.context }),
+    maxFrames: options.maxFrames ?? DEFAULT_SECURITY_LIMITS.maxVideoFrames,
+    maxDurationSec: options.maxDurationSec ?? DEFAULT_SECURITY_LIMITS.maxVideoDurationSec,
   })) {
     const profile = columnProfile(frame, frameWidth, frameHeight, config);
     if (previousProfile !== undefined) {

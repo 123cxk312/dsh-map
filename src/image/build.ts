@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks';
+import { basename } from 'node:path';
 import { attachBinaryLayers, createBase } from '../import/common.ts';
 import { ensureEntityAudit } from '../map/audit.ts';
 import { affineCalibration, unproject } from '../map/coord.ts';
@@ -7,10 +8,12 @@ import { applyDerived, deriveMap, loadRegionOverrides } from '../map/derive.ts';
 import { defaultProfile } from '../map/profile.ts';
 import { MapStore } from '../map/store.ts';
 import type { BaseMap, CoordSpec, Pos } from '../map/types.ts';
+import { createDefaultSafeFs, DEFAULT_SECURITY_LIMITS } from '../security/index.ts';
+import type { AccessContext } from '../security/index.ts';
 import { detectCharacters } from './characters.ts';
-import { listImages, toGray } from './io.ts';
+import { listImages, loadRgb, toGray } from './io.ts';
 import { renderMapImage } from './render.ts';
-import { contentBounds, cropStitch, detectGrid, stitchFromImage, stitchScreenshots } from './stitch.ts';
+import { contentBounds, cropStitch, detectGrid, stitchScreenshots } from './stitch.ts';
 import { buildTerrainModel } from './tile-model.ts';
 import type {
   BuildImageOptions,
@@ -18,6 +21,7 @@ import type {
   CharacterRecord,
   CharacterSeed,
   GridSpec,
+  StitchResult,
   VisualManifest,
 } from './types.ts';
 import {
@@ -154,7 +158,7 @@ function nearestWalkable(
 }
 
 function frameSpawn(
-  stitch: Awaited<ReturnType<typeof stitchFromImage>>,
+  stitch: StitchResult,
   grid: { tileSize: number; origin: [number, number] },
 ): Pos | undefined {
   if (stitch.frames.length === 0 || stitch.placements.length === 0) return undefined;
@@ -180,7 +184,15 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   const timings: Record<string, number> = {};
   const warnings: string[] = [];
   const totalStart = performance.now();
-  const store = new MapStore(options.outDir ?? 'maps');
+  const outDir = options.outDir ?? 'maps';
+  const safeFs = options.safeFs ?? createDefaultSafeFs(outDir);
+  const context: AccessContext | undefined =
+    options.context ?? (options.signal === undefined ? undefined : { signal: options.signal });
+  const maxImagePixels = options.maxImagePixels ?? DEFAULT_SECURITY_LIMITS.maxImagePixels;
+  const store = new MapStore(outDir, {
+    safeFs,
+    ...(context === undefined ? {} : { context }),
+  });
   if (
     options.sourceScale !== undefined &&
     (!Number.isFinite(options.sourceScale) || options.sourceScale <= 0)
@@ -197,12 +209,27 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     throw new ImageBuildError('BAD_DEDUP', 'dedupPercent must be 0 or between 50 and 100');
   }
 
-  let stitch;
+  let stitch: StitchResult;
   let sourceImages: string[] = [];
   let sourceKind: 'screenshots' | 'stitched';
   if (options.stitchedPath !== undefined && options.stitchedPath.length > 0) {
     const started = performance.now();
-    stitch = await stitchFromImage(options.stitchedPath);
+    const rgb = await loadRgb(options.stitchedPath, {
+      safeFs,
+      ...(context === undefined ? {} : { context }),
+      maxPixels: maxImagePixels,
+    });
+    // Mirrors stitchFromImage(): a single pre-stitched image is fully filled with no frames/placements.
+    stitch = {
+      width: rgb.width,
+      height: rgb.height,
+      rgb: rgb.data,
+      filled: new Uint8Array(rgb.width * rgb.height).fill(1),
+      frames: [],
+      placements: [],
+      coverage: 1,
+      timings: { load: roundMs(performance.now() - started) },
+    };
     timings.load = roundMs(performance.now() - started);
     sourceImages = [options.stitchedPath];
     sourceKind = 'stitched';
@@ -210,7 +237,10 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     if (options.images !== undefined && options.images.length > 0) {
       sourceImages = options.images;
     } else if (options.inputDir !== undefined && options.inputDir.length > 0) {
-      sourceImages = await listImages(options.inputDir, options.pattern ?? '*.png');
+      sourceImages = await listImages(options.inputDir, options.pattern ?? '*.png', {
+        safeFs,
+        ...(context === undefined ? {} : { context }),
+      });
     }
     if (sourceImages.length === 0) {
       throw new ImageBuildError(
@@ -218,9 +248,22 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
         'no screenshots matched; provide --input/--pattern or --stitched',
       );
     }
-    stitch = await stitchScreenshots(sourceImages, {
+    const resolvedImages: string[] = [];
+    for (const path of sourceImages) {
+      const resolved = await safeFs.resolve({
+        path,
+        mode: 'read',
+        purpose: 'input',
+        ...(context === undefined ? {} : { context }),
+      });
+      resolvedImages.push(resolved.realPath);
+    }
+    stitch = await stitchScreenshots(resolvedImages, {
       ...(options.maxShift === undefined ? {} : { maxShift: options.maxShift }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
+      safeFs,
+      ...(context === undefined ? {} : { context }),
+      maxPixels: maxImagePixels,
     });
     sourceKind = 'screenshots';
     Object.assign(timings, stitch.timings);
@@ -378,8 +421,8 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     renders: { withCharacters: 'map.characters.png' },
     source: {
       kind: sourceKind,
-      images: sourceImages,
-      ...(options.stitchedPath === undefined ? {} : { stitched: options.stitchedPath }),
+      images: sourceImages.map((path) => basename(path)),
+      ...(options.stitchedPath === undefined ? {} : { stitched: basename(options.stitchedPath) }),
       ...(options.sourceScale === undefined
         ? {}
         : {
@@ -445,7 +488,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     version: 1,
     evidence: 'image-build',
   });
-  const regionOverrides = await loadRegionOverrides(options.id, options.outDir ?? 'maps');
+  const regionOverrides = await loadRegionOverrides(options.id, outDir, safeFs);
   const derived = deriveMap(
     { base, walkable: terrain.walkable, terrain: Uint8Array.from(terrain.kinds) },
     { ...(regionOverrides === undefined ? {} : { regionOverrides }) },
@@ -483,19 +526,24 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   visualManifest.timings = timings;
   visualManifest.warnings = warnings;
   const writeStart = performance.now();
-  await writeVisualArtifacts(store, saved.id, {
-    manifest: visualManifest,
-    visualBin,
-    visualPng,
-    charactersPng,
-  });
+  await writeVisualArtifacts(
+    store,
+    saved.id,
+    {
+      manifest: visualManifest,
+      visualBin,
+      visualPng,
+      charactersPng,
+    },
+    safeFs,
+  );
   timings.write = roundMs(performance.now() - writeStart);
   const finalizeStart = performance.now();
   await finalizeMap(store, saved.id);
   timings.finalize = roundMs(performance.now() - finalizeStart);
   timings.total = roundMs(performance.now() - totalStart);
   visualManifest.timings = timings;
-  await updateVisualManifest(store, saved.id, visualManifest);
+  await updateVisualManifest(store, saved.id, visualManifest, safeFs);
 
   return {
     base: saved,

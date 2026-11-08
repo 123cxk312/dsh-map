@@ -192,6 +192,8 @@ mapforge status <id> [--out maps]
 mapforge list [--out maps]
 ```
 
+所有命令都支持 `--allow-read DIR` / `--allow-write DIR`（可重复或逗号分隔）追加安全 root。
+
 ## 截图建图
 
 当前 `rpg_dungeon_2` v11 的 canonical 入口是已拼好的中间图：
@@ -318,6 +320,8 @@ dsh web --no-open
 
 地图根目录解析顺序：`DSH_MAP_ROOT` > `config.root` > 当前目录 `maps/` > 包内 `../maps` > `$DSH_HOME/dsh-map/maps`。
 
+插件配置可用 `security`（`SecurityConfigInput` 的部分字段，如 `mode`、`roots`、`deny`、`limits`、`audit`）覆盖默认安全策略。
+
 工具：
 
 - `map`：`status|list|card|near|search|where`
@@ -341,6 +345,15 @@ dsh web --no-open
 - `rpg_dungeon_2` v11：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C1 `[1,3]`、C2 `[8,15]`；4 regions、7 chokes、3 routes；纹理 22/201；content `sha256:0ff4355b…`、visual `sha256:54ecdb62…`。
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5 DYN/VAR/LOG、M6 多视角/UI 尚未完成。
+
+## 安全 / 文件访问（Security / file access）
+
+- 所有文件读写经 `SafeFs`（`src/security/`）：路径规范化、root 边界、symlink/junction 逃逸检查、读/写/目录大小限制。
+- 默认 root：store root（默认 `maps/`）读写，同级 `config/` 只读；`DSH_MAP_ROOT` 或 `config.root` 指向的目录就是 store root。
+- 默认 deny：凭据/密钥（`.credentials.yaml`、`auth.json`、`.env*`、`*.pem`、`*.key`、`id_rsa`、`.npmrc` 等）和游戏存档（`*.sav`、`save*`、`saves/**`）；`.dsh-dev/.credentials.yaml` 也被 deny。
+- `.audit/security.jsonl` 是安全审计日志：`MapStore.list` 忽略它，content/files hash 排除 `.audit`；它不是地图数据，不要手工编辑。
+- 插件默认 `ask` 模式：读取 root 外的 input 需要 DSH approval；`ctx.approval` 缺失时 fail closed（`FS_APPROVAL_UNAVAILABLE`）。
+- CLI 使用 `strict` 并关闭审计。显式输入（`--input`、`--stitched`、import 文件、视频文件、`--overrides`）自动获得只读 root；`preview --file` 的父目录自动获得写 root；额外 root 用 `--allow-read DIR` / `--allow-write DIR`。
 
 ## 安全边界
 

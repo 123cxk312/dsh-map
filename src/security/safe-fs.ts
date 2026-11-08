@@ -112,7 +112,10 @@ export class SafeFs {
     if (!info.isFile()) {
       throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
     }
-    const max = request.maxBytes ?? this.limits.maxReadBytes;
+    const max = Math.min(
+      request.maxBytes ?? this.limits.maxReadBytes,
+      this.limits.maxReadBytes,
+    );
     if (info.size > max) {
       throw new FsDeniedError(
         'FS_TOO_LARGE',
@@ -217,6 +220,14 @@ export class SafeFs {
     options: { recursive?: boolean; force?: boolean } = {},
   ): Promise<void> {
     const resolved = await this.resolve({ ...request, mode: 'write' });
+    if (resolved.relative === '.' || resolved.realPath === resolved.root) {
+      throw new FsDeniedError(
+        'FS_DENIED_WRITE',
+        resolved.realPath,
+        'refusing to remove a granted root',
+        resolved.root,
+      );
+    }
     await rm(resolved.realPath, {
       recursive: options.recursive ?? false,
       force: options.force ?? false,
@@ -225,6 +236,15 @@ export class SafeFs {
 
   async createReadStream(request: AccessRequest): Promise<ReadStream> {
     const resolved = await this.resolve({ ...request, mode: 'read' });
+    const info = await stat(resolved.realPath);
+    if (info.size > this.limits.maxReadBytes) {
+      throw new FsDeniedError(
+        'FS_TOO_LARGE',
+        resolved.realPath,
+        `file is ${info.size} bytes, limit is ${this.limits.maxReadBytes}`,
+        resolved.root,
+      );
+    }
     return createReadStream(resolved.realPath);
   }
 
@@ -314,8 +334,9 @@ export class SafeFs {
       let info;
       try {
         info = await lstat(current);
-      } catch {
-        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
       }
       if (info.isSymbolicLink()) {
         throw new FsDeniedError(
@@ -358,7 +379,9 @@ export class SafeFs {
       decision,
       code,
       ...(root === undefined ? {} : { root }),
-      ...(relativePath === undefined ? {} : { relative: relativePath }),
+      ...(code === 'FS_SECRET_DENIED' || relativePath === undefined
+        ? {}
+        : { relative: relativePath }),
       pathHash: this.pathHash(path),
     });
   }

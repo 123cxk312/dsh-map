@@ -69,6 +69,14 @@
 - `config/<map_id>.regions.json` 优先级最高；自动 regions 只在没有覆盖时使用。
 - 切图固定按全局 64×64 网格，不做单 tile bbox/居中；去重必须用 pHash + 直方图 + 平移容忍 SSIM，并做传递闭包聚类，`dedupAuditPairs` 必须为 0。
 
+### 安全与文件访问
+
+- 所有文件读写必须经 `SafeFs`（`src/security/`）；禁止在业务代码里新增直接 `node:fs` 读写。
+- `.audit/` 只存安全审计日志（`security.jsonl`），永远不是地图数据；不要写入 base/visual，也不要手工编辑。
+- 不读取、不输出、不提交凭据/密钥/存档：`.env*`、`.credentials.yaml`、`auth.json`、`*.pem`、`*.key`、`*.sav`、`saves/**`、`.dsh-dev` 下的凭据。
+- 显式 CLI 输入才可追加 root；额外 root 只通过 `--allow-read` / `--allow-write` 授权，不要放宽默认策略。
+- 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
+
 ### 视觉建图输出契约
 
 - 地图和角色不分家：角色写入同一份 `base.json` / `visual.json` / `visual.bin`。

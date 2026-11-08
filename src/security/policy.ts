@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import type { AccessMode, PolicyDecision, RootGrant } from './types.ts';
 import { FsDeniedError } from './types.ts';
@@ -27,6 +28,7 @@ const RESERVED_DEVICE_NAMES = new Set([
   'LPT9',
   'CONIN$',
   'CONOUT$',
+  'CLOCK$',
 ]);
 
 const GLOB_CACHE = new Map<string, RegExp>();
@@ -126,15 +128,7 @@ export class PathPolicy {
   }
 
   isWithin(root: string, target: string): boolean {
-    const foldedRoot = this.caseFold(root);
-    const foldedTarget = this.caseFold(target);
-    const relativePath = this.pathImpl.relative(foldedRoot, foldedTarget);
-    return (
-      relativePath === '' ||
-      (relativePath !== '..' &&
-        !relativePath.startsWith(`..${this.pathImpl.sep}`) &&
-        !this.pathImpl.isAbsolute(relativePath))
-    );
+    return this.matchingRootPath(root, target) !== undefined;
   }
 
   matchDeny(relativePath: string): string | undefined {
@@ -152,9 +146,14 @@ export class PathPolicy {
     const root =
       this.findRoot(this.roots, normalized) ??
       (callId === undefined ? undefined : this.findRoot(this.oneShot.get(callId) ?? [], normalized));
+    const rootPath = root === undefined ? undefined : this.matchingRootPath(root.path, normalized);
     const relative =
-      root === undefined ? undefined : this.pathImpl.relative(root.path, normalized) || '.';
-    const denied = this.matchDeny(relative ?? this.pathImpl.basename(normalized));
+      rootPath === undefined ? undefined : this.pathImpl.relative(rootPath, normalized) || '.';
+    const denied =
+      root === undefined
+        ? (this.matchDeny(normalized.replace(/\\/g, '/')) ??
+          this.matchDeny(this.pathImpl.basename(normalized)))
+        : this.matchDeny(relative ?? this.pathImpl.basename(normalized));
     if (denied !== undefined) {
       return {
         allowed: false,
@@ -241,6 +240,41 @@ export class PathPolicy {
     return this.platform === 'win32' ? value.toLowerCase() : value;
   }
 
+  private isWithinPath(root: string, target: string): boolean {
+    const foldedRoot = this.caseFold(root);
+    const foldedTarget = this.caseFold(target);
+    const relativePath = this.pathImpl.relative(foldedRoot, foldedTarget);
+    return (
+      relativePath === '' ||
+      (relativePath !== '..' &&
+        !relativePath.startsWith(`..${this.pathImpl.sep}`) &&
+        !this.pathImpl.isAbsolute(relativePath))
+    );
+  }
+
+  /** Returns the original or canonical root that contains the target. */
+  private matchingRootPath(root: string, target: string): string | undefined {
+    if (this.isWithinPath(root, target)) return root;
+    const canonical = this.canonicalRoot(root);
+    if (canonical !== root && this.isWithinPath(canonical, target)) return canonical;
+    return undefined;
+  }
+
+  private readonly canonicalCache = new Map<string, string>();
+
+  private canonicalRoot(path: string): string {
+    const cached = this.canonicalCache.get(path);
+    if (cached !== undefined) return cached;
+    let canonical = path;
+    try {
+      canonical = realpathSync.native(path).replace(/^\\\\\?\\/, '');
+    } catch {
+      canonical = path;
+    }
+    this.canonicalCache.set(path, canonical);
+    return canonical;
+  }
+
   private assertSupported(raw: string, normalized: string): void {
     if (this.platform !== 'win32') return;
 
@@ -258,10 +292,10 @@ export class PathPolicy {
       if (segment.includes(':')) {
         throw new FsDeniedError('FS_UNSUPPORTED_PATH', raw, `alternate data stream in ${segment}`);
       }
-      if (/~\d+/.test(segment)) {
+      if (/~[0-9A-Za-z]/.test(segment)) {
         throw new FsDeniedError('FS_UNSUPPORTED_PATH', raw, `8.3 short name in ${segment}`);
       }
-      const stem = (segment.split('.')[0] ?? '').toUpperCase();
+      const stem = (segment.replace(/^\.+/, '').split('.')[0] ?? '').trim().toUpperCase();
       if (RESERVED_DEVICE_NAMES.has(stem)) {
         throw new FsDeniedError('FS_UNSUPPORTED_PATH', raw, `reserved device name ${segment}`);
       }

@@ -247,16 +247,16 @@ function visualProjection(manifest, binary) {
   };
 }
 
+function isAuditPath(path) {
+  return path
+    .split(/[\\/]+/)
+    .some((segment) => segment.toLowerCase() === '.audit');
+}
+
 function filesHash(files) {
   const hash = createHash('sha256');
   for (const path of Object.keys(files)
-    .filter(
-      (item) =>
-        !FILES_EXCLUDED.has(item) &&
-        item !== '.audit' &&
-        !item.startsWith('.audit/') &&
-        !item.startsWith('.audit\\'),
-    )
+    .filter((item) => !FILES_EXCLUDED.has(item) && !isAuditPath(item))
     .sort()) {
     hash.update(`${path}\0${files[path] ?? ''}\n`);
   }
@@ -343,13 +343,7 @@ async function main() {
   const issues = [];
   let filesChecked = 0;
   for (const [relative, expected] of Object.entries(files)) {
-    if (
-      relative === '.audit' ||
-      relative.startsWith('.audit/') ||
-      relative.startsWith('.audit\\')
-    ) {
-      continue;
-    }
+    if (isAuditPath(relative)) continue;
     filesChecked++;
     const file = safeJoin(dir, relative);
     try {

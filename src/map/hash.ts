@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isAuditPath } from '../security/types.ts';
 import type { BaseMap } from './types.ts';
 
 export type HashProfile = 'dsh-map/hash/1' | 'dsh-map/hash/2';
@@ -160,13 +161,7 @@ export function freezeHash(content: string, visual: string | null | undefined): 
 export function filesHash(files: Record<string, string>): string {
   const excluded = new Set<string>(FILES_HASH_EXCLUDED);
   const paths = Object.keys(files)
-    .filter(
-      (path) =>
-        !excluded.has(path) &&
-        path !== '.audit' &&
-        !path.startsWith('.audit/') &&
-        !path.startsWith('.audit\\'),
-    )
+    .filter((path) => !excluded.has(path) && !isAuditPath(path))
     .sort();
   const hash = createHash('sha256');
   for (const path of paths) {

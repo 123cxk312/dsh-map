@@ -22,6 +22,7 @@ export const DEFAULT_DENY_PATTERNS: readonly string[] = [
   '**/saves/**',
   '**/*.dpapi',
   '**/secrets.dpapi',
+  '**/.audit/**',
   '**/id_rsa',
   '**/id_ed25519',
   '**/.npmrc',

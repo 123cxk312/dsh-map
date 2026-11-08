@@ -1,6 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { ensureEntityAudit } from '../map/audit.ts';
+import { createDefaultSafeFs } from '../security/index.ts';
+import type { SafeFs } from '../security/index.ts';
 import { importCsv } from './csv.ts';
 import { importLdtk } from './ldtk.ts';
 import { importJson } from './json.ts';
@@ -12,6 +13,7 @@ export type ImportFormat = 'csv' | 'json' | 'tmx' | 'ldtk';
 export interface ImportFileOptions extends ImportOptions {
   walkableMode?: 'solid' | 'open';
   levelId?: string;
+  maxBytes?: number;
 }
 
 export function importText(text: string, format: ImportFormat, options: ImportFileOptions): ImportResult {
@@ -53,9 +55,16 @@ export async function importFile(
   path: string,
   options: ImportFileOptions,
   format?: ImportFormat,
+  safeFs?: SafeFs,
 ): Promise<ImportResult> {
-  const text = await readFile(path, 'utf8');
-  return importText(text, format ?? formatFromPath(path), options);
+  const fs = safeFs ?? createDefaultSafeFs(process.cwd());
+  const data = await fs.readFile({
+    path,
+    mode: 'read',
+    purpose: 'input',
+    ...(options.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }),
+  });
+  return importText(data.toString('utf8'), format ?? formatFromPath(path), options);
 }
 
 export { importCsv, importJson, importTmx, importLdtk };

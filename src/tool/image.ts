@@ -58,6 +58,10 @@ async function build(
     dedupPercent: typeof args.dedup === 'number' ? args.dedup : undefined,
     sourceScale: typeof args.source_scale === 'number' ? args.source_scale : undefined,
     signal: exec.signal,
+    safeFs: store.safeFs,
+    context: exec,
+  }).finally(() => {
+    if (exec.callId !== undefined) store.safeFs.release(exec.callId);
   });
   const characters = result.base.entities.pois?.map((poi) => `${poi.id} ${poi.kind} (${poi.pos[0]},${poi.pos[1]})`) ?? [];
   const text = [

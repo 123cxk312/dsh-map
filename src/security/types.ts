@@ -15,6 +15,13 @@ export type FsErrorCode =
 
 export const SECURITY_AUDIT_DIR = '.audit';
 
+/** True when any path segment is the audit directory (case-insensitive). */
+export function isAuditPath(path: string): boolean {
+  return path
+    .split(/[\\/]+/)
+    .some((segment) => segment.toLowerCase() === SECURITY_AUDIT_DIR);
+}
+
 export interface RootGrant {
   readonly path: string;
   readonly read: boolean;

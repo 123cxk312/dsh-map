@@ -1,10 +1,10 @@
-import { access } from 'node:fs/promises';
-import { join } from 'node:path';
-import { writeFileAtomic } from '../image/io.ts';
+import { dirname, join } from 'node:path';
 import { dijkstra } from '../nav/astar.ts';
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
+import { createDefaultSafeFs } from '../security/index.ts';
+import type { SafeFs } from '../security/index.ts';
 import { missingAuditCount } from './audit.ts';
 import { roundTripStats } from './coord.ts';
 import { contentHash, freezeHash, hashProfileOf, hashSpec, HASH_PROFILE, sha256 } from './hash.ts';
@@ -59,11 +59,11 @@ function check(
   return { id, name, status, ...options };
 }
 
-async function exists(path: string | undefined): Promise<boolean> {
+async function exists(path: string | undefined, safeFs?: SafeFs): Promise<boolean> {
   if (path === undefined) return false;
+  const fs = safeFs ?? createDefaultSafeFs(dirname(path));
   try {
-    await access(path);
-    return true;
+    return await fs.exists({ path, mode: 'stat', purpose: 'map' });
   } catch {
     return false;
   }
@@ -200,6 +200,7 @@ function checkRegionBounds(loaded: LoadedMap): { total: number; bad: number; ove
 export async function runValidationReport(
   loaded: LoadedMap,
   options: ValidationOptions = {},
+  safeFs?: SafeFs,
 ): Promise<ValidationReport> {
   const base = loaded.base;
   const schemaIssues = validateSchema(base);
@@ -220,8 +221,8 @@ export async function runValidationReport(
   const routeCheck = checkRoutes(loaded);
   const distanceCheck = checkDistanceMatrix(loaded);
   const auditMissing = missingAuditCount(base);
-  const previewExists = await exists(options.previewPath);
-  const readmeExists = await exists(options.readmePath);
+  const previewExists = await exists(options.previewPath, safeFs);
+  const readmeExists = await exists(options.readmePath, safeFs);
   const memoryBytes =
     (loaded.walkable?.byteLength ?? 0) +
     (loaded.solid?.byteLength ?? 0) +
@@ -452,7 +453,7 @@ export async function writeValidationReport(
 ): Promise<string> {
   const text = `${JSON.stringify(report, null, 2)}\n`;
   const path = join(store.dirFor(id), 'validation.json');
-  await writeFileAtomic(path, text);
+  await store.safeFs.writeFileAtomic({ path, mode: 'write', purpose: 'map' }, text);
   await store.updateManifest(id, {
     files: { 'validation.json': sha256(text) },
     validation: report.summary,

@@ -22,6 +22,13 @@ test('MapStore.list ignores the .audit directory', async () => {
       maps.map((map) => map.id),
       ['audit_skip'],
     );
+    await store.updateManifest('audit_skip', {
+      files: {
+        '.audit/security.jsonl': 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
+        'sub/.audit/other.jsonl': 'sha256:1111111111111111111111111111111111111111111111111111111111111111',
+        '.AUDIT/UPPER.jsonl': 'sha256:2222222222222222222222222222222222222222222222222222222222222222',
+      },
+    });
     assert.equal((await store.verify('audit_skip')).ok, true);
   } finally {
     await cleanup(dir);
@@ -33,9 +40,13 @@ test('filesHash ignores .audit paths', () => {
     'base.json': 'sha256:a',
     'chunks/0_0/walkable.bin': 'sha256:b',
   };
-  assert.equal(
-    filesHash({ ...base, '.audit/security.jsonl': 'sha256:c' }),
-    filesHash(base),
-  );
-  assert.equal(filesHash({ ...base, '.audit': 'sha256:d' }), filesHash(base));
+  for (const auditPath of [
+    '.audit',
+    '.audit/security.jsonl',
+    './.audit/security.jsonl',
+    'sub/.audit/security.jsonl',
+    '.AUDIT/security.jsonl',
+  ]) {
+    assert.equal(filesHash({ ...base, [auditPath]: 'sha256:c' }), filesHash(base), auditPath);
+  }
 });

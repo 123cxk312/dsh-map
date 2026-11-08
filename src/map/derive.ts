@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { createDefaultSafeFs } from '../security/index.ts';
+import type { SafeFs } from '../security/index.ts';
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
@@ -389,12 +390,31 @@ export function deriveRoutes(loaded: LoadedMap, maxRoutes = 12): {
 }
 
 export async function loadRegionOverrides(
+  path: string,
+  safeFs?: SafeFs,
+): Promise<Region[] | undefined>;
+export async function loadRegionOverrides(
   mapId: string,
   mapsRoot: string,
+  safeFs?: SafeFs,
+): Promise<Region[] | undefined>;
+export async function loadRegionOverrides(
+  pathOrId: string,
+  safeFsOrRoot?: SafeFs | string,
+  safeFs?: SafeFs,
 ): Promise<Region[] | undefined> {
-  const path = join(dirname(mapsRoot), 'config', `${mapId}.regions.json`);
+  const legacy = typeof safeFsOrRoot === 'string';
+  const path = legacy
+    ? join(dirname(safeFsOrRoot), 'config', `${pathOrId}.regions.json`)
+    : pathOrId;
+  const fs =
+    safeFs ??
+    (legacy ? undefined : safeFsOrRoot) ??
+    createDefaultSafeFs(dirname(path));
   try {
-    const parsed = JSON.parse(await readFile(path, 'utf8')) as { regions?: Region[] };
+    const raw = await fs.tryReadFile({ path, mode: 'read', purpose: 'config' });
+    if (raw === undefined) return undefined;
+    const parsed = JSON.parse(raw.toString('utf8')) as { regions?: Region[] };
     if (Array.isArray(parsed.regions)) return parsed.regions;
   } catch {
     return undefined;

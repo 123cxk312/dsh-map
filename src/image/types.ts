@@ -1,4 +1,5 @@
 import type { BaseMap, Calibration, Pos } from '../map/types.ts';
+import type { AccessContext, SafeFs } from '../security/index.ts';
 
 export interface RgbImage {
   width: number;
@@ -168,6 +169,9 @@ export interface BuildImageOptions {
   cropToContent?: boolean;
   dedupPercent?: number;
   sourceScale?: number;
+  safeFs?: SafeFs;
+  context?: AccessContext;
+  maxImagePixels?: number;
 }
 
 export interface BuildImageResult {

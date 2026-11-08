@@ -40,7 +40,11 @@ test('rejects unsupported Windows path forms', () => {
     'C:relative',
     `${ROOT}\\file.txt:stream`,
     `${ROOT}\\CON`,
+    `${ROOT}\\.CON`,
+    `${ROOT}\\CLOCK$`,
+    `${ROOT}\\COM1 .txt`,
     `${ROOT}\\PROGRA~1\\x`,
+    `${ROOT}\\AUTH~A.JSO`,
     `${ROOT}\\trailing.`,
     `${ROOT}\\trailing `,
     `${ROOT}\\a\0b`,
@@ -80,6 +84,10 @@ test('deny patterns win over allowed roots', () => {
   assert.equal(p.decide(`${ROOT}\\nested\\.env`, 'read').code, 'FS_SECRET_DENIED');
   assert.equal(p.decide(`${ROOT}\\cert.pem`, 'read').code, 'FS_SECRET_DENIED');
   assert.equal(p.decide(`${ROOT}\\slot1.sav`, 'read').code, 'FS_SECRET_DENIED');
+  assert.equal(
+    p.decide('C:\\work\\outside\\.dsh-dev\\.credentials.yaml', 'read').code,
+    'FS_SECRET_DENIED',
+  );
   assert.equal(p.decide(`${ROOT}\\map.json`, 'read').allowed, true);
 });
 

@@ -1,7 +1,5 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { writeFileAtomic } from '../image/io.ts';
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
@@ -143,52 +141,77 @@ export async function writePreviewArtifacts(
   const visualPath = join(dir, 'visual.json');
   let visual: { canvas?: [number, number]; tileSize?: number; renders?: { withCharacters?: string } } | undefined;
   try {
-    visual = JSON.parse(await readFile(visualPath, 'utf8')) as typeof visual;
+    const raw = await store.safeFs.tryReadFile({
+      path: visualPath,
+      mode: 'read',
+      purpose: 'visual',
+    });
+    if (raw !== undefined) visual = JSON.parse(raw.toString('utf8')) as typeof visual;
   } catch {
     visual = undefined;
   }
-  const imageName = visual?.renders?.withCharacters ?? 'map.characters.png';
+  const requestedImage = visual?.renders?.withCharacters;
+  const imageName =
+    typeof requestedImage === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(requestedImage)
+      ? requestedImage
+      : 'map.characters.png';
   const imagePath = join(dir, imageName);
+  let imageBytes: Buffer | undefined;
+  try {
+    imageBytes = await store.safeFs.tryReadFile({
+      path: imagePath,
+      mode: 'read',
+      purpose: 'visual',
+    });
+  } catch {
+    imageBytes = undefined;
+  }
   let scale = options.scale;
   let imageWidth = 0;
   let imageHeight = 0;
-  try {
-    const metadata = await sharp(imagePath).metadata();
-    imageWidth = metadata.width ?? 0;
-    imageHeight = metadata.height ?? 0;
-    if (scale === undefined && imageWidth > 0 && visual?.canvas?.[0] !== undefined) {
-      scale = visual.tileSize ?? imageWidth / loaded.base.coord.size[0];
+  if (imageBytes !== undefined) {
+    try {
+      const metadata = await sharp(imageBytes).metadata();
+      imageWidth = metadata.width ?? 0;
+      imageHeight = metadata.height ?? 0;
+      if (scale === undefined && imageWidth > 0 && visual?.canvas?.[0] !== undefined) {
+        scale = visual.tileSize ?? imageWidth / loaded.base.coord.size[0];
+      }
+    } catch {
+      imageWidth = 0;
+      imageHeight = 0;
     }
-  } catch {
-    imageWidth = 0;
-    imageHeight = 0;
   }
   if (scale === undefined) scale = 8;
   const path = routePath(loaded.base, loaded, options);
   const elements = overlayElements(loaded, scale, path);
   const svgPath = join(dir, 'preview.svg');
   const pngPath = join(dir, 'preview.png');
-  if (imageWidth > 0 && imageHeight > 0) {
+  if (imageBytes !== undefined && imageWidth > 0 && imageHeight > 0) {
     const overlaySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}">${elements}</svg>`;
     const vectorSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}"><image href="${imageName}" width="${imageWidth}" height="${imageHeight}"/>${elements}</svg>`;
-    const baseImage = await sharp(imagePath).png().toBuffer();
+    const baseImage = await sharp(imageBytes).png().toBuffer();
     const png = await sharp(baseImage)
       .composite([{ input: Buffer.from(overlaySvg) }])
       .png()
       .toBuffer();
-    await writeFileAtomic(pngPath, png);
-    await writeFileAtomic(svgPath, `${vectorSvg}\n`);
+    await store.safeFs.writeFileAtomic({ path: pngPath, mode: 'write', purpose: 'map' }, png);
+    await store.safeFs.writeFileAtomic({ path: svgPath, mode: 'write', purpose: 'map' }, `${vectorSvg}\n`);
   } else {
     const { renderSvg } = await import('./preview.ts');
     const svg = renderSvg(loaded, { scale });
     const png = await sharp(Buffer.from(svg)).png().toBuffer();
-    await writeFileAtomic(pngPath, png);
-    await writeFileAtomic(svgPath, `${svg}\n`);
+    await store.safeFs.writeFileAtomic({ path: pngPath, mode: 'write', purpose: 'map' }, png);
+    await store.safeFs.writeFileAtomic({ path: svgPath, mode: 'write', purpose: 'map' }, `${svg}\n`);
   }
   await store.updateManifest(loaded.base.id, {
     files: {
-      'preview.png': sha256(await readFile(pngPath)),
-      'preview.svg': sha256(await readFile(svgPath)),
+      'preview.png': sha256(
+        await store.safeFs.readFile({ path: pngPath, mode: 'read', purpose: 'map' }),
+      ),
+      'preview.svg': sha256(
+        await store.safeFs.readFile({ path: svgPath, mode: 'read', purpose: 'map' }),
+      ),
     },
   });
   return { pngPath, svgPath };
