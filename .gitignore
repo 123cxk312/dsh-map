@@ -9,5 +9,6 @@ tools/ffmpeg-runtime/
 exports/
 *.dpapi
 *.log
+audit.jsonl
 .audit/
 maps/.audit/

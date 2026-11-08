@@ -230,8 +230,10 @@ export async function handleNav(
 ): Promise<ToolResult> {
   checkAborted(exec);
   const input = (args !== null && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const scopedStore = store.withContext(exec);
   const op = stringArg(input.op) ?? 'route';
   try {
+    store = scopedStore;
     if (op === 'route') return await route(store, config, input, false);
     if (op === 'why') return await route(store, config, input, true);
     if (op === 'reach') return await reach(store, config, input);

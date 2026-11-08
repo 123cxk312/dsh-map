@@ -204,8 +204,10 @@ export async function handleMap(
 ): Promise<ToolResult> {
   checkAborted(exec);
   const input = (args !== null && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const scopedStore = store.withContext(exec);
   const op = stringArg(input.op) ?? 'status';
   try {
+    store = scopedStore;
     if (op === 'list') return await listMaps(store);
     if (op === 'status') {
       const requested = stringArg(input.map_id);

@@ -159,6 +159,14 @@ export class MapStore {
     return join(this.root, checkMapId(id));
   }
 
+  /** Read-only scoped view used by map/nav tools for per-call audit context. */
+  withContext(context: AccessContext): MapStore {
+    return new MapStore(this.root, {
+      safeFs: this.safeFs,
+      context,
+    });
+  }
+
   private contextFields(): { context?: AccessContext } {
     return this.context === undefined ? {} : { context: this.context };
   }

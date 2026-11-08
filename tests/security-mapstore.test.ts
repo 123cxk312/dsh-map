@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanup, fixture, tempDir } from './helpers.ts';
 import { filesHash } from '../src/map/hash.ts';
 import { MapStore } from '../src/map/store.ts';
+import { createSafeFs, resolveSecurityConfig } from '../src/security/index.ts';
 
 test('MapStore.list ignores the .audit directory', async () => {
   const dir = await tempDir();
@@ -30,6 +31,36 @@ test('MapStore.list ignores the .audit directory', async () => {
       },
     });
     assert.equal((await store.verify('audit_skip')).ok, true);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('withContext records tool and call id in audit events', async () => {
+  const dir = await tempDir();
+  try {
+    const safeFs = createSafeFs(
+      resolveSecurityConfig({
+        storeRoot: dir,
+        audit: { enabled: true, file: 'audit.jsonl' },
+      }),
+    );
+    const store = new MapStore(dir, { safeFs }).withContext({
+      toolName: 'map',
+      callId: 'call-1',
+    });
+    const result = fixture('rooms', { width: 21, height: 15, id: 'audit_context' });
+    await store.save(result.base, result);
+    await store.load('audit_context');
+
+    const lines = (await readFile(join(dir, 'audit.jsonl'), 'utf8')).trim().split(/\r?\n/);
+    assert.ok(
+      lines.some((line) => {
+        const event = JSON.parse(line) as { tool?: string; callId?: string };
+        return event.tool === 'map' && event.callId === 'call-1';
+      }),
+      lines.join('\n'),
+    );
   } finally {
     await cleanup(dir);
   }

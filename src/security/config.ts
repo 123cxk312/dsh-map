@@ -69,11 +69,11 @@ export function resolveSecurityConfig(input: SecurityConfigInput): SecurityConfi
     limits: { ...DEFAULT_SECURITY_LIMITS, ...input.limits },
     audit: {
       enabled: true,
-      file: auditFile,
       redactPaths: true,
       maxBytes: 10 * 1024 * 1024,
       maxFiles: 5,
       ...input.audit,
+      file: auditFile,
     },
   };
 }
