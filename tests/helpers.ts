@@ -5,6 +5,8 @@ import { generateFixture } from '../src/fixtures/generate.ts';
 import type { FixtureKind, FixtureOptions } from '../src/fixtures/generate.ts';
 import type { ImportResult } from '../src/import/common.ts';
 
+process.env.NODE_ENV ??= 'test';
+
 export async function tempDir(prefix = 'dsh-map-test-'): Promise<string> {
   return mkdtemp(join(tmpdir(), prefix));
 }

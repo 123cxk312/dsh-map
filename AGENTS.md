@@ -77,6 +77,8 @@
 - `.audit/` 只存安全审计日志（`security.jsonl`），永远不是地图数据；不要写入 base/visual，也不要手工编辑。
 - 不读取、不输出、不提交凭据/密钥/存档：`.env*`、`.credentials.yaml`、`auth.json`、`*.pem`、`*.key`、`*.sav`、`saves/**`、`.dsh-dev` 下的凭据。
 - 显式 CLI 输入才可追加 root；额外 root 只通过 `--allow-read` / `--allow-write` 授权，不要放宽默认策略。
+- 库函数（`importFile`、`loadRgb/loadRgba`、`listImages`、`stitchFromImage`、`readFrames`）生产环境必须传 `safeFs`；未传抛 `ERR_UNSAFE_FS_REQUIRED`。测试用 `NODE_ENV=test` 或 `allowUnsafeFallback: true`。
+- `MapStore.list()` 已 deprecated；生产根目录失败抛 `MAP_STORE_DEGRADED`，内部调用一律用 `listWithStatus()`。
 - 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
 
 ### 视觉建图输出契约

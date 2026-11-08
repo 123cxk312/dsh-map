@@ -478,8 +478,23 @@ export class MapStore {
     return base;
   }
 
+  /**
+   * @deprecated Use `listWithStatus()` so degraded roots are handled explicitly.
+   * Production throws `MAP_STORE_DEGRADED`; development/test warn and return [].
+   */
   async list(): Promise<MapSummary[]> {
-    return (await this.listWithStatus()).maps;
+    const result = await this.listWithStatus();
+    if (result.degraded) {
+      const message = result.error?.message ?? 'map store is degraded';
+      if (process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development') {
+        console.warn(
+          `[dsh-map] MapStore.list() is deprecated; use listWithStatus(). ${message}`,
+        );
+      } else {
+        throw new MapStoreError('MAP_STORE_DEGRADED', message);
+      }
+    }
+    return result.maps;
   }
 
   async listWithStatus(): Promise<MapListResult> {

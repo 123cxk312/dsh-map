@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
+import { assertSafeFsOrFallback } from '../security/index.ts';
 import type { AccessContext, SafeFs } from '../security/index.ts';
 import type { VisionConfig } from './types.ts';
 
@@ -11,6 +12,7 @@ export interface ReadFramesOptions {
   context?: AccessContext;
   maxFrames?: number;
   maxDurationSec?: number;
+  allowUnsafeFallback?: boolean;
 }
 
 const BUNDLED_FFMPEG_ROOT = resolve('tools/ffmpeg');
@@ -74,6 +76,7 @@ export async function* readFrames(
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(video)) {
     throw new Error('remote video URLs are not supported');
   }
+  assertSafeFsOrFallback(options.safeFs, 'readFrames', options);
   const ffmpeg =
     options.ffmpeg === undefined ? findFfmpeg() : assertAllowedFfmpeg(options.ffmpeg);
   let input = video;

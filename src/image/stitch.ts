@@ -7,6 +7,7 @@ export interface ImageReadOptions {
   safeFs?: SafeFs;
   context?: AccessContext;
   maxPixels?: number;
+  allowUnsafeFallback?: boolean;
 }
 
 export interface StitchOptions extends ImageReadOptions {
@@ -250,6 +251,9 @@ export async function stitchScreenshots(
         ...(options.safeFs === undefined ? {} : { safeFs: options.safeFs }),
         ...(options.context === undefined ? {} : { context: options.context }),
         ...(options.maxPixels === undefined ? {} : { maxPixels: options.maxPixels }),
+        ...(options.allowUnsafeFallback === undefined
+          ? {}
+          : { allowUnsafeFallback: options.allowUnsafeFallback }),
       }),
     );
   }

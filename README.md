@@ -354,6 +354,8 @@ dsh web --no-open
 - 默认 root：store root（默认 `maps/`）读写，同级 `config/` 只读；`DSH_MAP_ROOT` 或 `config.root` 指向的目录就是 store root。
 - 默认 deny：凭据/密钥（`.credentials.yaml`、`auth.json`、`.env*`、`*.pem`、`*.key`、`id_rsa`、`.npmrc` 等）和游戏存档（`*.sav`、`save*`、`saves/**`）；`.dsh-dev/.credentials.yaml` 也被 deny。
 - `.audit/security.jsonl` 是安全审计日志：`MapStore.list` 忽略它，content/files hash 排除 `.audit`；它不是地图数据，不要手工编辑。根目录不可读时 `MapStore.listWithStatus()` 返回 `degraded: true` 并写审计，工具结果会显示 `DEGRADED`，不会静默空列表。
+- `MapStore.list()` 已标记 deprecated；生产环境（非 `NODE_ENV=test|development`）根目录失败抛 `MAP_STORE_DEGRADED`，开发/测试只 warn 并返回 `[]`。内部调用已改用 `listWithStatus()`。
+- 库函数 `importFile` / `loadRgb` / `loadRgba` / `listImages` / `stitchFromImage` / `readFrames` 在生产环境必须传 `safeFs`，否则抛 `ERR_UNSAFE_FS_REQUIRED`；测试用 `NODE_ENV=test` 或显式 `allowUnsafeFallback: true` 才允许原生 fallback。
 - 插件默认 `ask` 模式：读取 root 外的 input 需要 DSH approval；`ctx.approval` 缺失时 fail closed（`FS_APPROVAL_UNAVAILABLE`）。
 - CLI 使用 `strict` 并关闭审计。显式输入（`--input`、`--stitched`、import 文件、视频文件、`--overrides`）自动获得只读 root；`preview --file` 的父目录自动获得写 root；额外 root 用 `--allow-read DIR` / `--allow-write DIR`。
 

@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanup, fixture, tempDir } from './helpers.ts';
 import { filesHash } from '../src/map/hash.ts';
-import { MapStore } from '../src/map/store.ts';
+import { MapStore, MapStoreError } from '../src/map/store.ts';
 import { createSafeFs, resolveSecurityConfig } from '../src/security/index.ts';
 
 test('MapStore.list ignores the .audit directory', async () => {
@@ -60,6 +60,45 @@ test('listWithStatus reports degraded and audits an unreadable root', async () =
       lines.join('\n'),
     );
   } finally {
+    await cleanup(dir);
+  }
+});
+
+test('MapStore.list throws MAP_STORE_DEGRADED in production', async () => {
+  const dir = await tempDir();
+  const previous = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'production';
+    const store = new MapStore(join(dir, 'missing-root'));
+    await assert.rejects(
+      () => store.list(),
+      (error: unknown) =>
+        error instanceof MapStoreError && error.code === 'MAP_STORE_DEGRADED',
+    );
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+    await cleanup(dir);
+  }
+});
+
+test('MapStore.list warns and returns [] in test mode', async () => {
+  const dir = await tempDir();
+  const previous = process.env.NODE_ENV;
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  try {
+    process.env.NODE_ENV = 'test';
+    console.warn = (message?: unknown) => {
+      warnings.push(String(message));
+    };
+    const store = new MapStore(join(dir, 'missing-root'));
+    assert.deepEqual(await store.list(), []);
+    assert.ok(warnings.some((line) => line.includes('listWithStatus')));
+  } finally {
+    console.warn = originalWarn;
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
     await cleanup(dir);
   }
 });

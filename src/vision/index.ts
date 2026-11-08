@@ -21,6 +21,7 @@ export interface VisionOptions {
   context?: AccessContext;
   maxFrames?: number;
   maxDurationSec?: number;
+  allowUnsafeFallback?: boolean;
 }
 
 function detectFlagpole(
@@ -75,6 +76,9 @@ export async function buildVisionMapFromVideo(
     ...(options.context === undefined ? {} : { context: options.context }),
     maxFrames: options.maxFrames ?? DEFAULT_SECURITY_LIMITS.maxVideoFrames,
     maxDurationSec: options.maxDurationSec ?? DEFAULT_SECURITY_LIMITS.maxVideoDurationSec,
+    ...(options.allowUnsafeFallback === undefined
+      ? {}
+      : { allowUnsafeFallback: options.allowUnsafeFallback }),
   })) {
     const profile = columnProfile(frame, frameWidth, frameHeight, config);
     if (previousProfile !== undefined) {

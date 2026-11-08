@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import sharp from 'sharp';
+import { assertSafeFsOrFallback } from '../security/index.ts';
 import type { AccessContext, SafeFs } from '../security/index.ts';
 import type { RgbImage, RgbaImage } from './types.ts';
 
@@ -16,6 +17,7 @@ export interface ListImagesOptions {
   safeFs?: SafeFs;
   maxFiles?: number;
   context?: AccessContext;
+  allowUnsafeFallback?: boolean;
 }
 
 export async function listImages(
@@ -23,6 +25,7 @@ export async function listImages(
   pattern = '*.png',
   options: ListImagesOptions = {},
 ): Promise<string[]> {
+  assertSafeFsOrFallback(options.safeFs, 'listImages', options);
   const root = resolve(dir);
   const safeFs = options.safeFs;
   const context = options.context;
@@ -64,6 +67,7 @@ export interface LoadImageOptions {
   safeFs?: SafeFs;
   maxPixels?: number;
   context?: AccessContext;
+  allowUnsafeFallback?: boolean;
 }
 
 async function readImageInput(
@@ -84,6 +88,7 @@ export async function loadRgb(
   input: string | Buffer,
   options: LoadImageOptions = {},
 ): Promise<RgbImage> {
+  assertSafeFsOrFallback(options.safeFs, 'loadRgb', options);
   const source = await readImageInput(input, options.safeFs, options.context);
   const pipeline = sharp(
     source,
@@ -100,6 +105,7 @@ export async function loadRgba(
   input: string | Buffer,
   options: LoadImageOptions = {},
 ): Promise<RgbaImage> {
+  assertSafeFsOrFallback(options.safeFs, 'loadRgba', options);
   const source = await readImageInput(input, options.safeFs, options.context);
   const { data, info } = await sharp(
     source,

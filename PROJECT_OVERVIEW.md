@@ -334,6 +334,7 @@ interface ValidationReport {
 - 读取使用 open-handle + `fstat`/重新 `realpath`；硬链接 `nlink > 1` 返回 `FS_HARD_LINK`。
 - ffmpeg 只允许 `tools/ffmpeg/` 或 `DSH_MAP_FFMPEG_ROOT`；视频 URL 拒绝。
 - `.audit/` 是安全审计目录，`MapStore.list` 忽略、hash 排除，不作为地图数据；根目录不可读时 `listWithStatus()` 返回 `degraded: true` 并写审计。
+- 库函数生产环境必须传 `SafeFs`，否则 `ERR_UNSAFE_FS_REQUIRED`；测试用 `NODE_ENV=test` 或 `allowUnsafeFallback`。`MapStore.list()` deprecated，生产根失败抛 `MAP_STORE_DEGRADED`。
 - 地图 ID `^[a-z0-9][a-z0-9_]*$`；chunk 目录由整数坐标生成。
 - 不注入游戏进程、不读游戏内存、不绕过 DRM/反作弊。
 - 视觉建图只读用户提供的截图/视频。
@@ -353,6 +354,7 @@ interface ValidationReport {
 
 - Security Phase 1：新增 `src/security/`（PathPolicy、SafeFs、limits、audit、approval、config）；插件与 CLI 的 `MapStore` 读写全部经 SafeFs；插件默认 `ask` 并桥接 DSH approval（缺失 fail closed），CLI 使用 `strict` + 关闭审计 + `--allow-read/--allow-write`；`.audit/` 只存审计日志，不参与地图数据与 hash。
 - Security Phase 1.5：open-handle 读取 + 重校验 realpath、硬链接拒绝、ffmpeg allowlist（`DSH_MAP_FFMPEG_ROOT`）、`MapStore.listWithStatus()` degraded 审计、audit 文件路径/symlink 校验、JSON 解析错误脱敏。
+- Security Phase 1.6：库函数 `ERR_UNSAFE_FS_REQUIRED` 强制 SafeFs；`MapStore.list()` deprecated，生产根失败抛 `MAP_STORE_DEGRADED`；CLI/showcase 全部改用 `listWithStatus()`。
 - 新增 hash profile `dsh-map/hash/2`：content hash 物理删除 `hash/meta/version/name/ext` 及 meta 内 8 个元数据键；confidence/source/author 不再影响内容 hash。
 - 新增 `visual_hash` 语义投影（visual.bin terrain + characters），`freeze_hash = content + visual` 复合；`meta.files` 逐文件校验。
 - 新增 `mapforge verify` / `mapforge rehash`、`tools/verify-map.mjs`、B-19..B-22、`hash_spec`、每图 README 哈希规范。

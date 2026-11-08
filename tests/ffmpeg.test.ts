@@ -23,6 +23,7 @@ test('readFrames rejects a missing ffmpeg instead of crashing the process', asyn
     async () => {
       for await (const _frame of readFrames('missing.mp4', config(), {
         ffmpeg: 'dsh-map-definitely-missing-ffmpeg',
+        allowUnsafeFallback: true,
       })) {
         // no frames expected
       }
@@ -39,6 +40,7 @@ test('readFrames honors an already-aborted signal', async () => {
       for await (const _frame of readFrames('missing.mp4', config(), {
         ffmpeg: 'dsh-map-definitely-missing-ffmpeg',
         signal: controller.signal,
+        allowUnsafeFallback: true,
       })) {
         // no frames expected
       }

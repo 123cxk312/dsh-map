@@ -1,6 +1,6 @@
 import { extname } from 'node:path';
 import { ensureEntityAudit } from '../map/audit.ts';
-import { createDefaultSafeFs } from '../security/index.ts';
+import { assertSafeFsOrFallback, createDefaultSafeFs } from '../security/index.ts';
 import type { SafeFs } from '../security/index.ts';
 import { importCsv } from './csv.ts';
 import { importLdtk } from './ldtk.ts';
@@ -14,6 +14,7 @@ export interface ImportFileOptions extends ImportOptions {
   walkableMode?: 'solid' | 'open';
   levelId?: string;
   maxBytes?: number;
+  allowUnsafeFallback?: boolean;
 }
 
 export function importText(text: string, format: ImportFormat, options: ImportFileOptions): ImportResult {
@@ -57,6 +58,7 @@ export async function importFile(
   format?: ImportFormat,
   safeFs?: SafeFs,
 ): Promise<ImportResult> {
+  assertSafeFsOrFallback(safeFs, 'importFile', options);
   const fs = safeFs ?? createDefaultSafeFs(process.cwd());
   const data = await fs.readFile({
     path,

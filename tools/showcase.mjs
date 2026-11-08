@@ -5,7 +5,15 @@ import { MapStore, renderSvg } from '../lib/index.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const store = new MapStore(join(root, 'maps'));
-const maps = await store.list();
+const listed = await store.listWithStatus();
+if (listed.degraded) {
+  console.warn(
+    `[showcase] map store degraded: ${listed.error?.code ?? 'MAP_STORE_DEGRADED'} ${
+      listed.error?.message ?? ''
+    }`,
+  );
+}
+const maps = listed.maps;
 
 const escapeHtml = (value) =>
   String(value).replace(/[<>&"']/g, (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char]);

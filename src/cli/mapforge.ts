@@ -193,6 +193,17 @@ function printMap(base: BaseMap): void {
   );
 }
 
+async function listMapIds(store: MapStore): Promise<string[]> {
+  const listed = await store.listWithStatus();
+  if (listed.degraded) {
+    throw new MapStoreError(
+      listed.error?.code ?? 'MAP_STORE_DEGRADED',
+      listed.error?.message ?? 'map store is degraded',
+    );
+  }
+  return listed.maps.map((map) => map.id);
+}
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
@@ -449,7 +460,7 @@ async function main(): Promise<void> {
     const all = values.all === true;
     const dryRun = values['dry-run'] === true;
     const ids = all
-      ? (await store.list()).map((map) => map.id)
+      ? await listMapIds(store)
       : [requirePositional(positionals, 1, 'map id')];
     for (const id of ids) {
       const loaded = await store.load(id, { allowLegacySchema: true });
@@ -502,7 +513,7 @@ async function main(): Promise<void> {
   if (command === 'migrate-layout') {
     const all = values.all === true;
     const ids = all
-      ? (await store.list()).map((map) => map.id)
+      ? await listMapIds(store)
       : [requirePositional(positionals, 1, 'map id')];
     for (const id of ids) {
       const raw = JSON.parse(
@@ -533,7 +544,7 @@ async function main(): Promise<void> {
   if (command === 'finalize') {
     const all = values.all === true;
     const ids = all
-      ? (await store.list()).map((map) => map.id)
+      ? await listMapIds(store)
       : [requirePositional(positionals, 1, 'map id')];
     for (const id of ids) {
       const { validation, preview } = await finalizeMap(store, id);
@@ -547,7 +558,7 @@ async function main(): Promise<void> {
   if (command === 'derive') {
     const all = values.all === true;
     const ids = all
-      ? (await store.list()).map((map) => map.id)
+      ? await listMapIds(store)
       : [requirePositional(positionals, 1, 'map id')];
     for (const id of ids) {
       const loaded = await store.load(id);
@@ -575,7 +586,7 @@ async function main(): Promise<void> {
   if (command === 'verify') {
     const all = values.all === true;
     const ids = all
-      ? (await store.list()).map((map) => map.id)
+      ? await listMapIds(store)
       : [requirePositional(positionals, 1, 'map id')];
     const expected = str(values.expect);
     if (all && expected !== undefined) {
@@ -617,7 +628,7 @@ async function main(): Promise<void> {
   if (command === 'rehash') {
     const all = values.all === true;
     const ids = all
-      ? (await store.list()).map((map) => map.id)
+      ? await listMapIds(store)
       : [requirePositional(positionals, 1, 'map id')];
     const dryRun = values['dry-run'] === true;
     for (const id of ids) {
@@ -714,9 +725,18 @@ async function main(): Promise<void> {
   }
 
   if (command === 'list') {
-    const maps = await store.list();
+    const listed = await store.listWithStatus();
+    if (listed.degraded) {
+      console.error(
+        `DEGRADED ${listed.error?.code ?? 'MAP_STORE_DEGRADED'}: ${
+          listed.error?.message ?? 'map store is degraded'
+        }`,
+      );
+      process.exitCode = 1;
+    }
+    const maps = listed.maps;
     if (maps.length === 0) {
-      console.log('NO MAPS');
+      console.log(listed.degraded ? 'NO MAPS (DEGRADED)' : 'NO MAPS');
       return;
     }
     for (const map of maps) {
