@@ -127,7 +127,7 @@ export class SafeFs {
           resolved.root,
         );
       }
-      await this.assertUnchanged(resolved);
+      await this.assertUnchanged(resolved, info);
       return await handle.readFile();
     } finally {
       await handle.close();
@@ -259,7 +259,7 @@ export class SafeFs {
           resolved.root,
         );
       }
-      await this.assertUnchanged(resolved);
+      await this.assertUnchanged(resolved, info);
       handedOff = true;
       return handle.createReadStream();
     } finally {
@@ -299,13 +299,26 @@ export class SafeFs {
     }
   }
 
-  private async assertUnchanged(resolved: ResolvedPath): Promise<void> {
-    const current = await realpath(resolved.realPath);
-    if (!this.samePath(current, resolved.realPath)) {
+  private async assertUnchanged(resolved: ResolvedPath, opened: Stats): Promise<void> {
+    const currentPath = await realpath(resolved.realPath);
+    if (!this.samePath(currentPath, resolved.realPath)) {
       throw new FsDeniedError(
         'FS_SYMLINK_ESCAPE',
         resolved.realPath,
         'path changed between resolution and open',
+        resolved.root,
+      );
+    }
+    const current = await stat(resolved.realPath);
+    if (
+      opened.ino !== 0 &&
+      current.ino !== 0 &&
+      (opened.ino !== current.ino || opened.dev !== current.dev)
+    ) {
+      throw new FsDeniedError(
+        'FS_SYMLINK_ESCAPE',
+        resolved.realPath,
+        'file identity changed after open',
         resolved.root,
       );
     }
