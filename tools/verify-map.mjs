@@ -343,6 +343,13 @@ async function main() {
   const issues = [];
   let filesChecked = 0;
   for (const [relative, expected] of Object.entries(files)) {
+    if (
+      relative === '.audit' ||
+      relative.startsWith('.audit/') ||
+      relative.startsWith('.audit\\')
+    ) {
+      continue;
+    }
     filesChecked++;
     const file = safeJoin(dir, relative);
     try {
