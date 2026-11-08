@@ -19,13 +19,22 @@ import {
 const MAP_OPS = ['status', 'list', 'card', 'near', 'search', 'where'] as const;
 
 async function listMaps(store: MapStore): Promise<ToolResult> {
-  const maps = await store.list();
-  if (maps.length === 0) return errorResult('NO_MAPS', 'map store is empty', 'map({op:"list"})');
+  const listed = await store.listWithStatus();
+  const maps = listed.maps;
+  if (maps.length === 0) {
+    if (listed.degraded) {
+      return errorResult(
+        listed.error?.code ?? 'MAP_STORE_DEGRADED',
+        listed.error?.message ?? 'map store is degraded',
+      );
+    }
+    return errorResult('NO_MAPS', 'map store is empty', 'map({op:"list"})');
+  }
   const lines = maps.map(
     (map) => `${map.id} v${map.version} ${map.status} ${map.size[0]}x${map.size[1]} ${map.name}`,
   );
   return {
-    text: `MAPS ${maps.length}\n${lines.join('\n')}`,
+    text: `MAPS ${maps.length}${listed.degraded ? ' DEGRADED' : ''}\n${lines.join('\n')}`,
     meta: {
       maps: maps.map((map) => ({
         id: map.id,
@@ -35,6 +44,9 @@ async function listMaps(store: MapStore): Promise<ToolResult> {
         status: map.status,
         size: map.size,
       })),
+      ...(listed.degraded
+        ? { degraded: true, error: listed.error ?? null }
+        : {}),
     },
   };
 }

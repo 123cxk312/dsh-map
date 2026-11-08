@@ -11,7 +11,8 @@ export type FsErrorCode =
   | 'FS_APPROVAL_REQUIRED'
   | 'FS_APPROVAL_UNAVAILABLE'
   | 'FS_TOO_LARGE'
-  | 'FS_UNSUPPORTED_TYPE';
+  | 'FS_UNSUPPORTED_TYPE'
+  | 'FS_HARD_LINK';
 
 export const SECURITY_AUDIT_DIR = '.audit';
 

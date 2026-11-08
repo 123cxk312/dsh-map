@@ -72,6 +72,8 @@
 ### 安全与文件访问
 
 - 所有文件读写必须经 `SafeFs`（`src/security/`）；禁止在业务代码里新增直接 `node:fs` 读写。
+- 读取必须走 open-handle + `fstat`/重新 `realpath`；硬链接（`nlink > 1`）拒绝，返回 `FS_HARD_LINK`。
+- ffmpeg 只允许 `tools/ffmpeg/` 或 `DSH_MAP_FFMPEG_ROOT` 下的程序；`--ffmpeg` / `DSH_FFMPEG` 越界返回 `FFMPEG_NOT_ALLOWED`，视频 URL 拒绝。
 - `.audit/` 只存安全审计日志（`security.jsonl`），永远不是地图数据；不要写入 base/visual，也不要手工编辑。
 - 不读取、不输出、不提交凭据/密钥/存档：`.env*`、`.credentials.yaml`、`auth.json`、`*.pem`、`*.key`、`*.sav`、`saves/**`、`.dsh-dev` 下的凭据。
 - 显式 CLI 输入才可追加 root；额外 root 只通过 `--allow-read` / `--allow-write` 授权，不要放宽默认策略。

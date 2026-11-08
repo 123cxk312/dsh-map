@@ -36,6 +36,34 @@ test('MapStore.list ignores the .audit directory', async () => {
   }
 });
 
+test('listWithStatus reports degraded and audits an unreadable root', async () => {
+  const dir = await tempDir();
+  try {
+    const safeFs = createSafeFs(
+      resolveSecurityConfig({
+        storeRoot: dir,
+        audit: { enabled: true, file: 'audit.jsonl' },
+      }),
+    );
+    const store = new MapStore(join(dir, 'missing-root'), { safeFs });
+    const listed = await store.listWithStatus();
+    assert.equal(listed.degraded, true);
+    assert.deepEqual(listed.maps, []);
+    assert.equal(listed.error?.code, 'FS_DENIED_READ');
+
+    const lines = (await readFile(join(dir, 'audit.jsonl'), 'utf8')).trim().split(/\r?\n/);
+    assert.ok(
+      lines.some((line) => {
+        const event = JSON.parse(line) as { decision?: string; op?: string };
+        return event.decision === 'degrade' && event.op === 'list';
+      }),
+      lines.join('\n'),
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('withContext records tool and call id in audit events', async () => {
   const dir = await tempDir();
   try {

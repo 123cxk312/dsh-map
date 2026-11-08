@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import type { AccessContext, SafeFs } from '../security/index.ts';
 import type { VisionConfig } from './types.ts';
 
@@ -13,18 +13,52 @@ export interface ReadFramesOptions {
   maxDurationSec?: number;
 }
 
+const BUNDLED_FFMPEG_ROOT = resolve('tools/ffmpeg');
+
+function allowedFfmpegRoots(): string[] {
+  const roots = [BUNDLED_FFMPEG_ROOT];
+  const configured = process.env.DSH_MAP_FFMPEG_ROOT?.trim();
+  if (configured !== undefined && configured.length > 0) roots.push(resolve(configured));
+  return roots;
+}
+
+/** Only bundled ffmpeg, or an executable under DSH_MAP_FFMPEG_ROOT, is trusted. */
+export function assertAllowedFfmpeg(candidate: string): string {
+  if (!/[\\/]/.test(candidate)) {
+    throw new Error(`FFMPEG_NOT_ALLOWED: ${candidate} must be an explicit file path`);
+  }
+  let executable: string;
+  try {
+    executable = realpathSync(resolve(candidate));
+  } catch {
+    throw new Error(`FFMPEG_NOT_FOUND: ${candidate}`);
+  }
+  for (const root of allowedFfmpegRoots()) {
+    let realRoot: string;
+    try {
+      realRoot = realpathSync(root);
+    } catch {
+      continue;
+    }
+    const rel = relative(realRoot, executable);
+    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return executable;
+  }
+  throw new Error(`FFMPEG_NOT_ALLOWED: ${candidate}`);
+}
+
 export function findFfmpeg(): string {
   const fromEnv = process.env.DSH_FFMPEG?.trim();
-  if (fromEnv !== undefined && fromEnv.length > 0 && existsSync(fromEnv)) return fromEnv;
+  if (fromEnv !== undefined && fromEnv.length > 0) return assertAllowedFfmpeg(fromEnv);
   const candidates = [
     resolve('tools/ffmpeg/package/ffmpeg.exe'),
     resolve('tools/ffmpeg/ffmpeg.exe'),
-    'ffmpeg',
   ];
   for (const candidate of candidates) {
-    if (candidate === 'ffmpeg' || existsSync(candidate)) return candidate;
+    if (existsSync(candidate)) return assertAllowedFfmpeg(candidate);
   }
-  return 'ffmpeg';
+  throw new Error(
+    'FFMPEG_NOT_FOUND: bundled ffmpeg is missing; set DSH_MAP_FFMPEG_ROOT to an allowed directory',
+  );
 }
 
 export function frameSize(config: VisionConfig): number {
@@ -40,7 +74,8 @@ export async function* readFrames(
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(video)) {
     throw new Error('remote video URLs are not supported');
   }
-  const ffmpeg = options.ffmpeg ?? findFfmpeg();
+  const ffmpeg =
+    options.ffmpeg === undefined ? findFfmpeg() : assertAllowedFfmpeg(options.ffmpeg);
   let input = video;
   if (options.safeFs !== undefined) {
     const resolved = await options.safeFs.resolve({

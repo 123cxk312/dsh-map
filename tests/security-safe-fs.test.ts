@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanup, tempDir } from './helpers.ts';
 import { createJsonlAuditSink } from '../src/security/audit.ts';
@@ -176,6 +176,26 @@ test('refuses to remove a granted root', async () => {
       denied('FS_DENIED_WRITE'),
     );
     assert.ok((await readdir(workspace)).includes('ok.txt'));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('rejects hard-linked files', async (t) => {
+  const { dir, workspace, safe } = await setup();
+  try {
+    const source = join(workspace, 'ok.txt');
+    const hardLink = join(workspace, 'ok-hard.txt');
+    try {
+      await link(source, hardLink);
+    } catch {
+      t.skip('hard links are not permitted');
+      return;
+    }
+    await assert.rejects(
+      () => safe.readText({ path: hardLink, mode: 'read', purpose: 'map' }),
+      denied('FS_HARD_LINK'),
+    );
   } finally {
     await cleanup(dir);
   }

@@ -88,9 +88,18 @@ export async function resolveMapId(
       // Ignore an invalid defaultMap and fall back to store discovery.
     }
   }
-  const maps = await store.list();
+  const listed = await store.listWithStatus();
+  const maps = listed.maps;
   if (maps.length === 1) return maps[0]!.id;
-  if (maps.length === 0) return errorResult('NO_MAPS', 'map store is empty', 'map({op:"list"})');
+  if (maps.length === 0) {
+    if (listed.degraded) {
+      return errorResult(
+        listed.error?.code ?? 'MAP_STORE_DEGRADED',
+        listed.error?.message ?? 'map store is degraded',
+      );
+    }
+    return errorResult('NO_MAPS', 'map store is empty', 'map({op:"list"})');
+  }
   return errorResult(
     'MAP_REQUIRED',
     `multiple maps: ${maps.map((map) => map.id).join(', ')}`,

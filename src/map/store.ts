@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
-import { createDefaultSafeFs, DEFAULT_SECURITY_LIMITS } from '../security/index.ts';
-import type { AccessContext, SafeFs } from '../security/index.ts';
+import { createDefaultSafeFs, DEFAULT_SECURITY_LIMITS, FsDeniedError } from '../security/index.ts';
+import type { AccessContext, FsErrorCode, SafeFs } from '../security/index.ts';
 import { isAuditPath } from '../security/types.ts';
 import { ensureEntityAudit } from './audit.ts';
 import { bitboardStride, decodeWalkable, encodeWalkable } from './bitboard.ts';
@@ -31,6 +31,15 @@ export interface StoreValidationOptions {
 export interface MapStoreOptions {
   readonly safeFs?: SafeFs;
   readonly context?: AccessContext;
+}
+
+export interface MapListResult {
+  readonly maps: MapSummary[];
+  readonly degraded: boolean;
+  readonly error?: {
+    readonly code: string;
+    readonly message: string;
+  };
 }
 
 export interface FileIssue {
@@ -470,6 +479,10 @@ export class MapStore {
   }
 
   async list(): Promise<MapSummary[]> {
+    return (await this.listWithStatus()).maps;
+  }
+
+  async listWithStatus(): Promise<MapListResult> {
     let entries;
     try {
       entries = await this.safeFs.readdir({
@@ -478,10 +491,29 @@ export class MapStore {
         purpose: 'map',
         ...this.contextFields(),
       });
-    } catch {
-      return [];
+    } catch (error) {
+      const code: FsErrorCode =
+        error instanceof FsDeniedError ? error.code : 'FS_DENIED_READ';
+      this.safeFs.record({
+        level: 'warn',
+        tool: this.context?.toolName,
+        callId: this.context?.callId,
+        op: 'list',
+        decision: 'degrade',
+        code,
+        root: this.root,
+        rootLabel: 'workspace',
+      });
+      return {
+        maps: [],
+        degraded: true,
+        error: { code, message: 'map root is unreadable' },
+      };
     }
+
     const summaries: MapSummary[] = [];
+    let degraded = false;
+    let firstError: { code: string; message: string } | undefined;
     for (const entry of entries) {
       if (
         !entry.isDirectory() ||
@@ -502,11 +534,30 @@ export class MapStore {
           size: base.coord.size,
           path: join(this.root, entry.name),
         });
-      } catch {
+      } catch (error) {
+        const code: FsErrorCode =
+          error instanceof FsDeniedError ? error.code : 'FS_DENIED_READ';
+        degraded = true;
+        firstError ??= { code, message: `map ${entry.name} is unreadable` };
+        this.safeFs.record({
+          level: 'warn',
+          tool: this.context?.toolName,
+          callId: this.context?.callId,
+          op: 'list',
+          decision: 'degrade',
+          code,
+          root: this.root,
+          rootLabel: 'workspace',
+          relative: entry.name,
+        });
         continue;
       }
     }
-    return summaries.sort((a, b) => a.id.localeCompare(b.id));
+    return {
+      maps: summaries.sort((a, b) => a.id.localeCompare(b.id)),
+      degraded,
+      ...(firstError === undefined ? {} : { error: firstError }),
+    };
   }
 
   private assertChunkedLayout(

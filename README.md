@@ -349,9 +349,11 @@ dsh web --no-open
 ## 安全 / 文件访问（Security / file access）
 
 - 所有文件读写经 `SafeFs`（`src/security/`）：路径规范化、root 边界、symlink/junction 逃逸检查、读/写/目录大小限制。
+- 读取使用 open-handle：打开后重新 `realpath` 并 `fstat`，路径在解析与打开之间变化会拒绝；`nlink > 1` 的硬链接文件返回 `FS_HARD_LINK`。
+- ffmpeg 只信任 `tools/ffmpeg/` 自带程序或 `DSH_MAP_FFMPEG_ROOT` 指定目录；`--ffmpeg` / `DSH_FFMPEG` 指向其他目录会返回 `FFMPEG_NOT_ALLOWED`，视频 URL 直接拒绝。
 - 默认 root：store root（默认 `maps/`）读写，同级 `config/` 只读；`DSH_MAP_ROOT` 或 `config.root` 指向的目录就是 store root。
 - 默认 deny：凭据/密钥（`.credentials.yaml`、`auth.json`、`.env*`、`*.pem`、`*.key`、`id_rsa`、`.npmrc` 等）和游戏存档（`*.sav`、`save*`、`saves/**`）；`.dsh-dev/.credentials.yaml` 也被 deny。
-- `.audit/security.jsonl` 是安全审计日志：`MapStore.list` 忽略它，content/files hash 排除 `.audit`；它不是地图数据，不要手工编辑。
+- `.audit/security.jsonl` 是安全审计日志：`MapStore.list` 忽略它，content/files hash 排除 `.audit`；它不是地图数据，不要手工编辑。根目录不可读时 `MapStore.listWithStatus()` 返回 `degraded: true` 并写审计，工具结果会显示 `DEGRADED`，不会静默空列表。
 - 插件默认 `ask` 模式：读取 root 外的 input 需要 DSH approval；`ctx.approval` 缺失时 fail closed（`FS_APPROVAL_UNAVAILABLE`）。
 - CLI 使用 `strict` 并关闭审计。显式输入（`--input`、`--stitched`、import 文件、视频文件、`--overrides`）自动获得只读 root；`preview --file` 的父目录自动获得写 root；额外 root 用 `--allow-read DIR` / `--allow-write DIR`。
 

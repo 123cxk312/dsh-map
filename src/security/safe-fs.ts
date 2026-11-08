@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, type ReadStream } from 'node:fs';
+import type { ReadStream } from 'node:fs';
 import type { Dirent, Stats } from 'node:fs';
 import {
   access,
   lstat,
   mkdir,
-  readFile,
+  open,
   readdir,
   realpath,
   rename,
@@ -108,23 +108,30 @@ export class SafeFs {
 
   async readFile(request: AccessRequest): Promise<Buffer> {
     const resolved = await this.resolve({ ...request, mode: 'read' });
-    const info = await stat(resolved.realPath);
-    if (!info.isFile()) {
-      throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
-    }
-    const max = Math.min(
-      request.maxBytes ?? this.limits.maxReadBytes,
-      this.limits.maxReadBytes,
-    );
-    if (info.size > max) {
-      throw new FsDeniedError(
-        'FS_TOO_LARGE',
-        resolved.realPath,
-        `file is ${info.size} bytes, limit is ${max}`,
-        resolved.root,
+    const handle = await open(resolved.realPath, 'r');
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) {
+        throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
+      }
+      this.assertHardLink(info, resolved);
+      const max = Math.min(
+        request.maxBytes ?? this.limits.maxReadBytes,
+        this.limits.maxReadBytes,
       );
+      if (info.size > max) {
+        throw new FsDeniedError(
+          'FS_TOO_LARGE',
+          resolved.realPath,
+          `file is ${info.size} bytes, limit is ${max}`,
+          resolved.root,
+        );
+      }
+      await this.assertUnchanged(resolved);
+      return await handle.readFile();
+    } finally {
+      await handle.close();
     }
-    return readFile(resolved.realPath);
   }
 
   async tryReadFile(request: AccessRequest): Promise<Buffer | undefined> {
@@ -236,16 +243,28 @@ export class SafeFs {
 
   async createReadStream(request: AccessRequest): Promise<ReadStream> {
     const resolved = await this.resolve({ ...request, mode: 'read' });
-    const info = await stat(resolved.realPath);
-    if (info.size > this.limits.maxReadBytes) {
-      throw new FsDeniedError(
-        'FS_TOO_LARGE',
-        resolved.realPath,
-        `file is ${info.size} bytes, limit is ${this.limits.maxReadBytes}`,
-        resolved.root,
-      );
+    const handle = await open(resolved.realPath, 'r');
+    let handedOff = false;
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) {
+        throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
+      }
+      this.assertHardLink(info, resolved);
+      if (info.size > this.limits.maxReadBytes) {
+        throw new FsDeniedError(
+          'FS_TOO_LARGE',
+          resolved.realPath,
+          `file is ${info.size} bytes, limit is ${this.limits.maxReadBytes}`,
+          resolved.root,
+        );
+      }
+      await this.assertUnchanged(resolved);
+      handedOff = true;
+      return handle.createReadStream();
+    } finally {
+      if (!handedOff) await handle.close();
     }
-    return createReadStream(resolved.realPath);
   }
 
   async exists(request: AccessRequest): Promise<boolean> {
@@ -262,6 +281,40 @@ export class SafeFs {
 
   release(callId: string): void {
     this.policy.clearOneShotGrants(callId);
+  }
+
+  /** Record a security decision from a caller that is not performing a file operation. */
+  record(event: Omit<AuditEvent, 'ts'>): void {
+    this.log(event);
+  }
+
+  private assertHardLink(info: Stats, resolved: ResolvedPath): void {
+    if (info.isFile() && info.nlink > 1) {
+      throw new FsDeniedError(
+        'FS_HARD_LINK',
+        resolved.realPath,
+        `hard-linked file is not allowed (nlink=${info.nlink})`,
+        resolved.root,
+      );
+    }
+  }
+
+  private async assertUnchanged(resolved: ResolvedPath): Promise<void> {
+    const current = await realpath(resolved.realPath);
+    if (!this.samePath(current, resolved.realPath)) {
+      throw new FsDeniedError(
+        'FS_SYMLINK_ESCAPE',
+        resolved.realPath,
+        'path changed between resolution and open',
+        resolved.root,
+      );
+    }
+  }
+
+  private samePath(left: string, right: string): boolean {
+    return process.platform === 'win32'
+      ? left.toLowerCase() === right.toLowerCase()
+      : left === right;
   }
 
   private async askApproval(realPath: string, request: AccessRequest): Promise<ResolvedPath> {
