@@ -1,4 +1,5 @@
 export * from './map/types.ts';
+export * from './security/index.ts';
 export { MapStore, MapStoreError } from './map/store.ts';
 export type { FileIssue, StoreValidationOptions, VerifyReport } from './map/store.ts';
 export { errorsOnly, formatIssues, validateBase } from './map/validate.ts';

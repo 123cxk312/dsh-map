@@ -1,0 +1,370 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, type ReadStream } from 'node:fs';
+import type { Dirent, Stats } from 'node:fs';
+import {
+  access,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { basename, dirname, join, relative, sep } from 'node:path';
+import type { AuditEvent, AuditSink } from './audit.ts';
+import type { ApprovalBridge } from './approval.ts';
+import { PathPolicy } from './policy.ts';
+import type {
+  AccessRequest,
+  FsErrorCode,
+  ResolvedPath,
+  SecurityLimits,
+} from './types.ts';
+import { FsDeniedError } from './types.ts';
+
+export interface SafeFsOptions {
+  readonly policy: PathPolicy;
+  readonly limits: SecurityLimits;
+  readonly mode?: 'strict' | 'ask' | 'permissive';
+  readonly audit?: AuditSink;
+  readonly approval?: ApprovalBridge;
+}
+
+export class SafeFs {
+  private readonly policy: PathPolicy;
+  private readonly limits: SecurityLimits;
+  private readonly mode: 'strict' | 'ask' | 'permissive';
+  private readonly audit: AuditSink | undefined;
+  private readonly approval: ApprovalBridge | undefined;
+
+  constructor(options: SafeFsOptions) {
+    this.policy = options.policy;
+    this.limits = options.limits;
+    this.mode = options.mode ?? 'strict';
+    this.audit = options.audit;
+    this.approval = options.approval;
+  }
+
+  async resolve(request: AccessRequest): Promise<ResolvedPath> {
+    const normalized = this.policy.normalize(request.path, request.base);
+    const callId = request.context?.callId;
+    const initial = this.policy.decide(normalized, request.mode, callId);
+    const realPath = await this.realPathAllowMissing(normalized);
+    const actual = this.policy.decide(realPath, request.mode, callId);
+
+    if (initial.allowed && actual.allowed) {
+      await this.assertNoSymlinkComponents(actual.root!.path, realPath);
+      this.logAllow(request, {
+        realPath,
+        root: actual.root!.path,
+        ...(actual.root!.label === undefined ? {} : { rootLabel: actual.root!.label }),
+        relative: actual.relative ?? '.',
+        mode: request.mode,
+      });
+      return {
+        realPath,
+        root: actual.root!.path,
+        ...(actual.root!.label === undefined ? {} : { rootLabel: actual.root!.label }),
+        relative: actual.relative ?? '.',
+        mode: request.mode,
+      };
+    }
+
+    if (initial.code === 'FS_SECRET_DENIED' || actual.code === 'FS_SECRET_DENIED') {
+      const code: FsErrorCode = 'FS_SECRET_DENIED';
+      this.logDeny(request, normalized, code, initial.root?.path, initial.relative);
+      throw new FsDeniedError(code, normalized, initial.reason ?? actual.reason ?? 'path is denied');
+    }
+
+    if (initial.allowed && !actual.allowed) {
+      const code: FsErrorCode = 'FS_SYMLINK_ESCAPE';
+      this.logDeny(request, realPath, code, initial.root?.path, initial.relative);
+      throw new FsDeniedError(
+        code,
+        realPath,
+        'path escapes an allowed root through a symlink or junction',
+        initial.root?.path,
+      );
+    }
+
+    if (request.mode !== 'write' && request.purpose === 'input' && this.mode === 'ask') {
+      return this.askApproval(realPath, request);
+    }
+
+    if (this.mode === 'permissive' && request.mode !== 'write') {
+      const root = dirname(realPath);
+      const relativePath = basename(realPath);
+      this.logDeny(request, realPath, actual.code ?? 'FS_OUTSIDE_ROOT', root, relativePath, 'degrade');
+      return { realPath, root, relative: relativePath, mode: request.mode };
+    }
+
+    const code = actual.code ?? initial.code ?? 'FS_OUTSIDE_ROOT';
+    this.logDeny(request, normalized, code, actual.root?.path, actual.relative);
+    throw new FsDeniedError(code, normalized, actual.reason ?? initial.reason ?? 'path is not allowed');
+  }
+
+  async readFile(request: AccessRequest): Promise<Buffer> {
+    const resolved = await this.resolve({ ...request, mode: 'read' });
+    const info = await stat(resolved.realPath);
+    if (!info.isFile()) {
+      throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
+    }
+    const max = request.maxBytes ?? this.limits.maxReadBytes;
+    if (info.size > max) {
+      throw new FsDeniedError(
+        'FS_TOO_LARGE',
+        resolved.realPath,
+        `file is ${info.size} bytes, limit is ${max}`,
+        resolved.root,
+      );
+    }
+    return readFile(resolved.realPath);
+  }
+
+  async tryReadFile(request: AccessRequest): Promise<Buffer | undefined> {
+    try {
+      return await this.readFile(request);
+    } catch (error) {
+      if (error instanceof FsDeniedError) {
+        this.log({
+          level: 'warn',
+          tool: request.context?.toolName,
+          callId: request.context?.callId,
+          op: 'read',
+          decision: 'degrade',
+          code: error.code,
+          root: error.root,
+          pathHash: this.pathHash(error.path),
+        });
+        return undefined;
+      }
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        this.log({
+          level: 'warn',
+          tool: request.context?.toolName,
+          callId: request.context?.callId,
+          op: 'read',
+          decision: 'degrade',
+          pathHash: this.pathHash(request.path),
+        });
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  async readText(request: AccessRequest, encoding: BufferEncoding = 'utf8'): Promise<string> {
+    return (await this.readFile(request)).toString(encoding);
+  }
+
+  async readdir(request: AccessRequest): Promise<Dirent[]> {
+    const resolved = await this.resolve({ ...request, mode: 'list' });
+    const info = await stat(resolved.realPath);
+    if (!info.isDirectory()) {
+      throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a directory');
+    }
+    const entries = await readdir(resolved.realPath, { withFileTypes: true });
+    if (entries.length > this.limits.maxFilesPerDir) {
+      throw new FsDeniedError(
+        'FS_TOO_LARGE',
+        resolved.realPath,
+        `directory has ${entries.length} entries, limit is ${this.limits.maxFilesPerDir}`,
+        resolved.root,
+      );
+    }
+    return entries;
+  }
+
+  async stat(request: AccessRequest): Promise<Stats> {
+    const resolved = await this.resolve({ ...request, mode: 'stat' });
+    return stat(resolved.realPath);
+  }
+
+  async writeFileAtomic(request: AccessRequest, data: string | Uint8Array): Promise<void> {
+    const resolved = await this.resolve({ ...request, mode: 'write' });
+    const bytes = typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength;
+    if (bytes > this.limits.maxWriteBytes) {
+      throw new FsDeniedError(
+        'FS_TOO_LARGE',
+        resolved.realPath,
+        `write is ${bytes} bytes, limit is ${this.limits.maxWriteBytes}`,
+        resolved.root,
+      );
+    }
+    const directory = dirname(resolved.realPath);
+    await mkdir(directory, { recursive: true });
+    const temp = join(directory, `.${basename(resolved.realPath)}.${process.pid}.${randomUUID()}.tmp`);
+    try {
+      await writeFile(temp, data);
+      await rename(temp, resolved.realPath);
+    } catch (error) {
+      await rm(temp, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async mkdir(request: AccessRequest): Promise<void> {
+    const resolved = await this.resolve({ ...request, mode: 'write' });
+    await mkdir(resolved.realPath, { recursive: true });
+  }
+
+  async remove(request: AccessRequest, options: { recursive?: boolean } = {}): Promise<void> {
+    const resolved = await this.resolve({ ...request, mode: 'write' });
+    await rm(resolved.realPath, {
+      recursive: options.recursive ?? false,
+      force: false,
+    });
+  }
+
+  async createReadStream(request: AccessRequest): Promise<ReadStream> {
+    const resolved = await this.resolve({ ...request, mode: 'read' });
+    return createReadStream(resolved.realPath);
+  }
+
+  async exists(request: AccessRequest): Promise<boolean> {
+    try {
+      const resolved = await this.resolve({ ...request, mode: 'stat' });
+      await access(resolved.realPath);
+      return true;
+    } catch (error) {
+      if (error instanceof FsDeniedError) return false;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+
+  release(callId: string): void {
+    this.policy.clearOneShotGrants(callId);
+  }
+
+  private async askApproval(realPath: string, request: AccessRequest): Promise<ResolvedPath> {
+    const callId = request.context?.callId;
+    if (callId === undefined) {
+      throw new FsDeniedError(
+        'FS_APPROVAL_UNAVAILABLE',
+        realPath,
+        'approval requires a tool call id',
+      );
+    }
+    if (this.approval === undefined) {
+      throw new FsDeniedError(
+        'FS_APPROVAL_UNAVAILABLE',
+        realPath,
+        'no approval service is available',
+      );
+    }
+    const outcome = await this.approval.request({
+      path: realPath,
+      reason: request.reason ?? `read ${request.purpose} input`,
+      ...(request.context?.toolName === undefined ? {} : { toolName: request.context.toolName }),
+      callId,
+      ...(request.context?.agent === undefined ? {} : { agent: request.context.agent }),
+      ...(request.context?.signal === undefined ? {} : { signal: request.context.signal }),
+    });
+    if (outcome !== 'allowed-once') {
+      throw new FsDeniedError('FS_DENIED_READ', realPath, `approval ${outcome}`);
+    }
+
+    this.policy.addOneShotGrant(callId, realPath);
+    const decision = this.policy.decide(realPath, request.mode, callId);
+    if (!decision.allowed) {
+      throw new FsDeniedError(
+        decision.code ?? 'FS_DENIED_READ',
+        realPath,
+        decision.reason ?? 'approval grant did not apply',
+      );
+    }
+    await this.assertNoSymlinkComponents(decision.root!.path, realPath);
+    const resolved: ResolvedPath = {
+      realPath,
+      root: decision.root!.path,
+      ...(decision.root!.label === undefined ? {} : { rootLabel: decision.root!.label }),
+      relative: decision.relative ?? '.',
+      mode: request.mode,
+    };
+    this.logAllow(request, resolved);
+    return resolved;
+  }
+
+  private async realPathAllowMissing(path: string): Promise<string> {
+    try {
+      return await realpath(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      const parent = dirname(path);
+      if (parent === path) throw error;
+      const realParent = await this.realPathAllowMissing(parent);
+      return join(realParent, basename(path));
+    }
+  }
+
+  private async assertNoSymlinkComponents(root: string, target: string): Promise<void> {
+    const relativePath = relative(root, target);
+    if (relativePath === '' || relativePath.startsWith('..')) return;
+    let current = root;
+    for (const part of relativePath.split(sep)) {
+      current = join(current, part);
+      let info;
+      try {
+        info = await lstat(current);
+      } catch {
+        return;
+      }
+      if (info.isSymbolicLink()) {
+        throw new FsDeniedError(
+          'FS_SYMLINK_ESCAPE',
+          current,
+          'symlink or junction inside an allowed root',
+          root,
+        );
+      }
+    }
+  }
+
+  private logAllow(request: AccessRequest, resolved: ResolvedPath): void {
+    this.log({
+      level: 'info',
+      tool: request.context?.toolName,
+      callId: request.context?.callId,
+      op: request.mode,
+      decision: 'allow',
+      root: resolved.root,
+      ...(resolved.rootLabel === undefined ? {} : { rootLabel: resolved.rootLabel }),
+      relative: resolved.relative,
+      pathHash: this.pathHash(resolved.realPath),
+    });
+  }
+
+  private logDeny(
+    request: AccessRequest,
+    path: string,
+    code: FsErrorCode,
+    root?: string,
+    relativePath?: string,
+    decision: 'deny' | 'degrade' = 'deny',
+  ): void {
+    this.log({
+      level: decision === 'deny' ? 'warn' : 'info',
+      tool: request.context?.toolName,
+      callId: request.context?.callId,
+      op: request.mode,
+      decision,
+      code,
+      ...(root === undefined ? {} : { root }),
+      ...(relativePath === undefined ? {} : { relative: relativePath }),
+      pathHash: this.pathHash(path),
+    });
+  }
+
+  private log(event: Omit<AuditEvent, 'ts'>): void {
+    this.audit?.write({ ts: new Date().toISOString(), ...event });
+  }
+
+  private pathHash(value: string): string {
+    return createHash('sha256').update(value).digest('hex').slice(0, 16);
+  }
+}

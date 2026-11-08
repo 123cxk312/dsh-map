@@ -7,9 +7,8 @@ export interface ToolConfig {
   defaultMap?: string;
 }
 
-export interface ToolExec {
-  signal?: AbortSignal;
-}
+/** Tool-execution fields forwarded to SafeFs; approval uses agent/callId. */
+export type ToolExec = import('../security/types.ts').AccessContext;
 
 export interface TextContent {
   type: 'text';

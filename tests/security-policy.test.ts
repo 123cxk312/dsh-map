@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PathPolicy } from '../src/security/policy.ts';
+import { FsDeniedError } from '../src/security/types.ts';
+
+const ROOT = 'C:\\work\\maps';
+const INPUT = 'C:\\work\\input';
+
+function policy(): PathPolicy {
+  return new PathPolicy({
+    roots: [{ path: ROOT, read: true, write: true, label: 'workspace' }],
+    inputRoots: [INPUT],
+    deny: [
+      '**/.dsh-dev/.credentials.yaml',
+      '**/auth.json',
+      '**/.env',
+      '**/*.pem',
+      '**/*.sav',
+    ],
+    platform: 'win32',
+  });
+}
+
+function denied(code: string) {
+  return (error: unknown): boolean => error instanceof FsDeniedError && error.code === code;
+}
+
+test('normalizes Windows paths and resolves dot segments', () => {
+  const p = policy();
+  assert.equal(p.normalize(`${ROOT}\\a\\..\\b`), `${ROOT}\\b`);
+  assert.equal(p.normalize('..\\evil', ROOT), 'C:\\work\\evil');
+  assert.equal(p.normalize('C:/work/maps/a'), 'C:\\work\\maps\\a');
+});
+
+test('rejects unsupported Windows path forms', () => {
+  const p = policy();
+  for (const value of [
+    '\\\\server\\share\\x',
+    '\\\\?\\C:\\work\\maps\\x',
+    'C:relative',
+    `${ROOT}\\file.txt:stream`,
+    `${ROOT}\\CON`,
+    `${ROOT}\\PROGRA~1\\x`,
+    `${ROOT}\\trailing.`,
+    `${ROOT}\\trailing `,
+    `${ROOT}\\a\0b`,
+  ]) {
+    assert.throws(() => p.normalize(value), denied('FS_UNSUPPORTED_PATH'), value);
+  }
+});
+
+test('isWithin uses path segments, not string prefixes', () => {
+  const p = policy();
+  assert.equal(p.isWithin(ROOT, `${ROOT}\\a`), true);
+  assert.equal(p.isWithin(ROOT, ROOT), true);
+  assert.equal(p.isWithin(ROOT, 'C:\\work\\maps-evil\\a'), false);
+  assert.equal(p.isWithin(ROOT, 'C:\\WORK\\MAPS\\a'), true);
+  assert.equal(p.isWithin(ROOT, 'C:\\work'), false);
+});
+
+test('root capabilities distinguish read from write', () => {
+  const p = policy();
+  assert.equal(p.decide(`${ROOT}\\a.txt`, 'read').allowed, true);
+  assert.equal(p.decide(`${ROOT}\\a.txt`, 'write').allowed, true);
+
+  const input = p.decide(`${INPUT}\\shot.png`, 'read');
+  assert.equal(input.allowed, true);
+  assert.equal(input.root?.label, 'input');
+  assert.equal(p.decide(`${INPUT}\\shot.png`, 'write').code, 'FS_DENIED_WRITE');
+  assert.equal(p.decide('C:\\work\\other\\x', 'read').code, 'FS_OUTSIDE_ROOT');
+});
+
+test('deny patterns win over allowed roots', () => {
+  const p = policy();
+  assert.equal(
+    p.decide(`${ROOT}\\.dsh-dev\\.credentials.yaml`, 'read').code,
+    'FS_SECRET_DENIED',
+  );
+  assert.equal(p.decide(`${ROOT}\\auth.json`, 'read').code, 'FS_SECRET_DENIED');
+  assert.equal(p.decide(`${ROOT}\\nested\\.env`, 'read').code, 'FS_SECRET_DENIED');
+  assert.equal(p.decide(`${ROOT}\\cert.pem`, 'read').code, 'FS_SECRET_DENIED');
+  assert.equal(p.decide(`${ROOT}\\slot1.sav`, 'read').code, 'FS_SECRET_DENIED');
+  assert.equal(p.decide(`${ROOT}\\map.json`, 'read').allowed, true);
+});
+
+test('one-shot grants are scoped by call id and are read-only', () => {
+  const p = policy();
+  const outside = 'C:\\work\\outside';
+  p.addOneShotGrant('call-1', outside);
+
+  assert.equal(p.decide(`${outside}\\a.txt`, 'read', 'call-1').allowed, true);
+  assert.equal(p.decide(`${outside}\\a.txt`, 'write', 'call-1').code, 'FS_DENIED_WRITE');
+  assert.equal(p.decide(`${outside}\\a.txt`, 'read', 'call-2').code, 'FS_OUTSIDE_ROOT');
+
+  p.clearOneShotGrants('call-1');
+  assert.equal(p.decide(`${outside}\\a.txt`, 'read', 'call-1').code, 'FS_OUTSIDE_ROOT');
+});
+
+test('longest root wins when roots overlap', () => {
+  const p = policy();
+  p.addRoot({ path: `${ROOT}\\special`, read: true, write: false, label: 'special-readonly' });
+  assert.equal(p.decide(`${ROOT}\\special\\a.txt`, 'read').allowed, true);
+  assert.equal(p.decide(`${ROOT}\\special\\a.txt`, 'write').code, 'FS_DENIED_WRITE');
+  assert.equal(p.decide(`${ROOT}\\other\\a.txt`, 'write').allowed, true);
+});

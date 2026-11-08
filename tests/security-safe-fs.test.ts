@@ -1,0 +1,264 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { cleanup, tempDir } from './helpers.ts';
+import { createJsonlAuditSink } from '../src/security/audit.ts';
+import type { ApprovalBridge } from '../src/security/approval.ts';
+import { DEFAULT_DENY_PATTERNS } from '../src/security/config.ts';
+import { DEFAULT_SECURITY_LIMITS } from '../src/security/limits.ts';
+import { PathPolicy } from '../src/security/policy.ts';
+import { SafeFs } from '../src/security/safe-fs.ts';
+import { FsDeniedError } from '../src/security/types.ts';
+
+function denied(code: string) {
+  return (error: unknown): boolean => error instanceof FsDeniedError && error.code === code;
+}
+
+interface Setup {
+  readonly dir: string;
+  readonly workspace: string;
+  readonly outside: string;
+  readonly policy: PathPolicy;
+  readonly safe: SafeFs;
+}
+
+async function setup(): Promise<Setup> {
+  const dir = await tempDir();
+  const workspace = join(dir, 'workspace');
+  const outside = join(dir, 'outside');
+  await mkdir(workspace);
+  await mkdir(outside);
+  await writeFile(join(workspace, 'ok.txt'), 'hello');
+  await writeFile(join(workspace, 'big.txt'), 'x'.repeat(32));
+  await writeFile(join(workspace, 'auth.json'), '{}');
+  await writeFile(join(outside, 'secret.txt'), 'outside');
+  const policy = new PathPolicy({
+    roots: [{ path: workspace, read: true, write: true, label: 'workspace' }],
+    deny: DEFAULT_DENY_PATTERNS,
+    platform: process.platform,
+  });
+  const safe = new SafeFs({
+    policy,
+    limits: { ...DEFAULT_SECURITY_LIMITS, maxReadBytes: 16 },
+    mode: 'strict',
+  });
+  return { dir, workspace, outside, policy, safe };
+}
+
+test('reads inside the workspace and denies outside reads and writes', async () => {
+  const { dir, workspace, outside, safe } = await setup();
+  try {
+    assert.equal(
+      await safe.readText({ path: join(workspace, 'ok.txt'), mode: 'read', purpose: 'map' }),
+      'hello',
+    );
+
+    await assert.rejects(
+      () => safe.readText({ path: join(outside, 'secret.txt'), mode: 'read', purpose: 'map' }),
+      denied('FS_OUTSIDE_ROOT'),
+    );
+    await assert.rejects(
+      () =>
+        safe.writeFileAtomic(
+          { path: join(outside, 'new.txt'), mode: 'write', purpose: 'map' },
+          'no',
+        ),
+      denied('FS_OUTSIDE_ROOT'),
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('denies secrets even inside an allowed root', async () => {
+  const { dir, workspace, safe } = await setup();
+  try {
+    await assert.rejects(
+      () => safe.readText({ path: join(workspace, 'auth.json'), mode: 'read', purpose: 'map' }),
+      denied('FS_SECRET_DENIED'),
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('enforces read size limits and returns undefined for optional reads', async () => {
+  const { dir, workspace, safe } = await setup();
+  try {
+    await assert.rejects(
+      () => safe.readText({ path: join(workspace, 'big.txt'), mode: 'read', purpose: 'map' }),
+      denied('FS_TOO_LARGE'),
+    );
+    assert.equal(
+      await safe.tryReadFile({
+        path: join(workspace, 'missing.txt'),
+        mode: 'read',
+        purpose: 'map',
+      }),
+      undefined,
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('writes atomically and leaves no temp files', async () => {
+  const { dir, workspace, safe } = await setup();
+  try {
+    const target = join(workspace, 'out.txt');
+    await safe.writeFileAtomic({ path: target, mode: 'write', purpose: 'map' }, 'written');
+    assert.equal(await readFile(target, 'utf8'), 'written');
+    const entries = await readdir(workspace);
+    assert.ok(entries.includes('out.txt'));
+    assert.ok(!entries.some((entry) => entry.endsWith('.tmp')), entries.join(','));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('limits directory entry counts', async () => {
+  const { dir, workspace } = await setup();
+  try {
+    const many = join(workspace, 'many');
+    await mkdir(many);
+    await writeFile(join(many, 'a.txt'), 'a');
+    await writeFile(join(many, 'b.txt'), 'b');
+    await writeFile(join(many, 'c.txt'), 'c');
+
+    const policy = new PathPolicy({
+      roots: [{ path: workspace, read: true, write: true, label: 'workspace' }],
+      deny: DEFAULT_DENY_PATTERNS,
+      platform: process.platform,
+    });
+    const safe = new SafeFs({
+      policy,
+      limits: { ...DEFAULT_SECURITY_LIMITS, maxFilesPerDir: 2 },
+      mode: 'strict',
+    });
+    await assert.rejects(
+      () => safe.readdir({ path: many, mode: 'list', purpose: 'map' }),
+      denied('FS_TOO_LARGE'),
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('rejects symlink and junction escapes', async (t) => {
+  const { dir, workspace, outside, safe } = await setup();
+  try {
+    const link = join(workspace, 'link');
+    try {
+      await symlink(outside, link, 'junction');
+    } catch {
+      t.skip('junction creation is not permitted');
+      return;
+    }
+    await assert.rejects(
+      () => safe.readText({ path: join(link, 'secret.txt'), mode: 'read', purpose: 'map' }),
+      denied('FS_SYMLINK_ESCAPE'),
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('approval grants a directory for one tool call only', async () => {
+  const { dir, outside, policy } = await setup();
+  try {
+    await writeFile(join(outside, 'a.txt'), 'a');
+    await writeFile(join(outside, 'b.txt'), 'b');
+
+    let allow = true;
+    let calls = 0;
+    const approval: ApprovalBridge = {
+      async request() {
+        calls++;
+        return allow ? 'allowed-once' : 'rejected';
+      },
+    };
+    const safe = new SafeFs({
+      policy,
+      limits: { ...DEFAULT_SECURITY_LIMITS, maxReadBytes: 16 },
+      mode: 'ask',
+      approval,
+    });
+    const context = { callId: 'call-1', toolName: 'map_image' };
+
+    const entries = await safe.readdir({
+      path: outside,
+      mode: 'list',
+      purpose: 'input',
+      context,
+    });
+    assert.ok(entries.some((entry) => entry.name === 'a.txt'));
+    assert.equal(calls, 1);
+
+    assert.equal(
+      await safe.readText({
+        path: join(outside, 'a.txt'),
+        mode: 'read',
+        purpose: 'input',
+        context,
+      }),
+      'a',
+    );
+    assert.equal(calls, 1);
+
+    safe.release('call-1');
+    allow = false;
+    await assert.rejects(
+      () =>
+        safe.readText({
+          path: join(outside, 'b.txt'),
+          mode: 'read',
+          purpose: 'input',
+          context,
+        }),
+      denied('FS_DENIED_READ'),
+    );
+    assert.equal(calls, 2);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('audit records denials without leaking absolute paths', async () => {
+  const { dir, workspace, outside, policy } = await setup();
+  try {
+    const auditFile = join(dir, '.audit', 'security.jsonl');
+    const audit = createJsonlAuditSink(auditFile, {
+      redactPaths: true,
+      maxBytes: 1024 * 1024,
+      maxFiles: 3,
+    });
+    const safe = new SafeFs({
+      policy,
+      limits: { ...DEFAULT_SECURITY_LIMITS, maxReadBytes: 16 },
+      mode: 'strict',
+      audit,
+    });
+
+    await assert.rejects(
+      () => safe.readText({ path: join(outside, 'secret.txt'), mode: 'read', purpose: 'map' }),
+      denied('FS_OUTSIDE_ROOT'),
+    );
+    await safe.readText({ path: join(workspace, 'ok.txt'), mode: 'read', purpose: 'map' });
+
+    const lines = (await readFile(auditFile, 'utf8')).trim().split(/\r?\n/);
+    assert.ok(lines.length >= 2);
+    const deniedLine = lines.find((line) => line.includes('"decision":"deny"'));
+    assert.ok(deniedLine);
+    assert.ok(!deniedLine.includes(outside), deniedLine);
+    const event = JSON.parse(deniedLine) as { pathHash?: string; root?: string };
+    assert.ok(event.pathHash);
+    assert.ok(!event.root?.includes(outside));
+
+    const allowedLine = lines.find((line) => line.includes('"decision":"allow"'));
+    assert.ok(allowedLine);
+    assert.ok(!allowedLine.includes(workspace), allowedLine);
+  } finally {
+    await cleanup(dir);
+  }
+});
