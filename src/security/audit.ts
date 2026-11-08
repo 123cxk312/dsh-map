@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { AccessMode, FsErrorCode } from './types.ts';
 
@@ -69,6 +77,13 @@ function rotate(file: string, maxFiles: number): void {
  */
 export function createJsonlAuditSink(file: string, options: JsonlAuditOptions): AuditSink {
   const target = resolve(file);
+  try {
+    if (lstatSync(target).isSymbolicLink()) {
+      throw new Error(`audit file is a symlink: ${target}`);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   let warned = false;
   return {
     write(event: AuditEvent): void {

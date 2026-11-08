@@ -1,4 +1,4 @@
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createJsonlAuditSink } from './audit.ts';
 import type { AuditSink } from './audit.ts';
 import type { ApprovalBridge } from './approval.ts';
@@ -56,6 +56,10 @@ export function resolveSecurityConfig(input: SecurityConfigInput): SecurityConfi
     storeRoot,
     input.audit?.file ?? join(SECURITY_AUDIT_DIR, 'security.jsonl'),
   );
+  const auditRelative = relative(storeRoot, auditFile);
+  if (auditRelative.startsWith('..') || isAbsolute(auditRelative)) {
+    throw new Error('security.audit.file must stay inside the store root');
+  }
 
   return {
     mode: input.mode ?? 'ask',
