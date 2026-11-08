@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Game map">
+  <rect width="64" height="64" rx="14" fill="#0d1b2a"/>
+  <g stroke="#3d6fa8" stroke-width="1.5" opacity="0.55">
+    <path d="M16 8v48M32 8v48M48 8v48M8 16h48M8 32h48M8 48h48"/>
+  </g>
+  <path d="M11 51 L21 41 L29 45 L39 31 L47 35 L53 25" fill="none" stroke="#ffd166" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="11" cy="51" r="4.5" fill="#2ecc71"/>
+  <path d="M51.5 25V13.5l10 5.5-10 5.5z" fill="#ff5a5f"/>
+  <rect x="50" y="25" width="3" height="10" rx="1.5" fill="#e8ecf1"/>
+</svg>

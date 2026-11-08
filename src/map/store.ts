@@ -1,0 +1,1034 @@
+import { access, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join, resolve } from 'node:path';
+import { ensureEntityAudit } from './audit.ts';
+import { bitboardStride, decodeWalkable, encodeWalkable } from './bitboard.ts';
+import {
+  contentHash,
+  filesHash,
+  freezeHash,
+  hashProfileOf,
+  HASH_PROFILE,
+  sha256,
+} from './hash.ts';
+import { decodeRle, encodeRle } from './rle.ts';
+import { validateSchema } from './schema.ts';
+import { errorsOnly, formatIssues, validateBase } from './validate.ts';
+import { visualHashFromBuffers } from './visual-hash.ts';
+import type { VisualManifest } from '../image/types.ts';
+import type { BaseMap, BinaryLayers, Issue, LoadedMap, MapSummary } from './types.ts';
+
+const MAP_ID = /^[a-z0-9][a-z0-9_]*$/;
+const LAYER_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const CRITICAL_FILES = new Set(['base.json', 'visual.json', 'visual.bin', 'vision.json']);
+
+export interface StoreValidationOptions {
+  allowLegacySchema?: boolean;
+  verifyFiles?: 'none' | 'critical' | 'all';
+}
+
+export interface FileIssue {
+  path: string;
+  code: 'FILE_MISSING' | 'FILES_HASH_MISMATCH';
+  expected?: string;
+  actual?: string;
+}
+
+export interface VerifyReport {
+  ok: boolean;
+  map_id: string;
+  hash_profile: string;
+  hashes: {
+    content: string;
+    visual: string | null;
+    files: string | null;
+    freeze: string | null;
+  };
+  issues: FileIssue[];
+  files_checked: number;
+}
+
+function isCalibrationIssue(issue: Issue): boolean {
+  return (
+    issue.path === 'coord.calibration' ||
+    issue.path.startsWith('coord.calibration.') ||
+    issue.path === 'coord.screen'
+  );
+}
+
+function blockingIssues(issues: Issue[], options: StoreValidationOptions): Issue[] {
+  return issues.filter(
+    (issue) =>
+      issue.level === 'error' && (!options.allowLegacySchema || !isCalibrationIssue(issue)),
+  );
+}
+
+interface MapManifest {
+  schema?: string;
+  map_id?: string;
+  version?: number;
+  status?: string;
+  hash?: string;
+  hash_profile?: string;
+  hashes?: {
+    content?: string;
+    visual?: string | null;
+    files?: string | null;
+    freeze?: string | null;
+  };
+  freeze_hash?: string | null;
+  source?: string;
+  game?: string;
+  created_at?: string;
+  updated_at?: string;
+  tool?: { name: string; version: string };
+  validation?: Record<string, unknown>;
+  visual?: Record<string, unknown>;
+  files?: Record<string, string>;
+}
+
+interface VisualArtifacts {
+  manifest: VisualManifest;
+  binary: Buffer;
+  hash: string;
+}
+
+const TOOL_NAME = 'dsh-map';
+const TOOL_VERSION = '0.1.0';
+const CHUNK_DIR = 'chunks';
+const LEGACY_LAYER_FILES = ['walkable.bin', 'solid.bin', 'terrain.rle'] as const;
+
+export class MapStoreError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'MapStoreError';
+    this.code = code;
+  }
+}
+
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function writeAtomic(path: string, data: string | Uint8Array): Promise<void> {
+  const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  await writeFile(tmp, data);
+  await rename(tmp, path);
+}
+
+function checkMapId(id: string): string {
+  if (typeof id !== 'string' || !MAP_ID.test(id)) {
+    throw new MapStoreError('INVALID_MAP_ID', `invalid map id: ${String(id)}`);
+  }
+  return id;
+}
+
+function layerPath(dir: string, refPath: unknown, label: string): string {
+  if (typeof refPath !== 'string' || !LAYER_FILE.test(refPath)) {
+    throw new MapStoreError('INVALID_LAYER_PATH', `invalid ${label} layer path: ${String(refPath)}`);
+  }
+  return join(dir, refPath);
+}
+
+export class MapStore {
+  readonly root: string;
+  private readonly locks = new Map<string, Promise<void>>();
+
+  constructor(root = 'maps') {
+    this.root = resolve(root);
+  }
+
+  private async withLock<T>(id: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.locks.get(id) ?? Promise.resolve();
+    const task = previous.then(run, run);
+    const tail = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.locks.set(id, tail);
+    try {
+      return await task;
+    } finally {
+      if (this.locks.get(id) === tail) this.locks.delete(id);
+    }
+  }
+
+  dirFor(id: string): string {
+    return join(this.root, checkMapId(id));
+  }
+
+  async exists(id: string): Promise<boolean> {
+    return fileExists(join(this.dirFor(id), 'base.json'));
+  }
+
+  async load(id: string, options: StoreValidationOptions = {}): Promise<LoadedMap> {
+    const mapId = checkMapId(id);
+    return this.withLock(mapId, () => this.loadUnlocked(mapId, options));
+  }
+
+  private async loadUnlocked(id: string, options: StoreValidationOptions = {}): Promise<LoadedMap> {
+    const dir = this.dirFor(id);
+    const basePath = join(dir, 'base.json');
+    if (!(await fileExists(basePath))) {
+      throw new MapStoreError('MAP_NOT_FOUND', `no base.json for map ${id}`);
+    }
+    let base: BaseMap;
+    try {
+      base = JSON.parse(await readFile(basePath, 'utf8')) as BaseMap;
+    } catch (error) {
+      throw new MapStoreError('MAP_INVALID', `base.json is not valid JSON: ${(error as Error).message}`);
+    }
+    const schemaIssues = blockingIssues(validateSchema(base), options);
+    if (schemaIssues.length > 0) {
+      throw new MapStoreError('MAP_INVALID', formatIssues(schemaIssues));
+    }
+    if (base.id !== id) {
+      throw new MapStoreError('MAP_INVALID', `base.id ${String(base.id)} does not match directory ${id}`);
+    }
+    const manifest = await this.readManifest(dir, id);
+    const freezeEvidence =
+      (base.meta.freeze_hash !== undefined && base.meta.freeze_hash !== null) ||
+      (manifest?.freeze_hash !== undefined && manifest.freeze_hash !== null) ||
+      manifest?.status === 'completed';
+    if (freezeEvidence && base.meta.status !== 'completed') {
+      throw new MapStoreError(
+        'FREEZE_STATE_INVALID',
+        `map ${id} has freeze evidence but status is ${base.meta.status}`,
+      );
+    }
+
+    const walkable = await this.readWalkable(base, dir);
+    const solid = await this.readSolid(base, dir);
+    const terrain = await this.readTerrain(base, dir);
+    const profile = hashProfileOf(base);
+    const actual = contentHash(base, { walkable, solid, terrain }, { profile });
+    const visual = await this.readVisualArtifacts(dir, base.ext?.visual !== undefined);
+    const visualHash = visual?.hash ?? null;
+    if (base.meta.status === 'completed') {
+      const expected = profile === HASH_PROFILE ? freezeHash(actual, visualHash) : actual;
+      if (base.meta.freeze_hash !== expected) {
+        throw new MapStoreError('FREEZE_HASH_MISMATCH', `freeze_hash mismatch for map ${id}`);
+      }
+    }
+    const verifyMode = options.verifyFiles ?? (base.meta.status === 'completed' ? 'critical' : 'none');
+    if (verifyMode !== 'none') {
+      const fileIssues = await this.verifyManifestFiles(dir, manifest, verifyMode);
+      if (fileIssues.length > 0) {
+        const first = fileIssues[0]!;
+        throw new MapStoreError(first.code, `${first.path}: expected ${first.expected ?? '?'} got ${first.actual ?? 'missing'}`);
+      }
+    }
+    const issues = blockingIssues(
+      errorsOnly(
+        validateBase(
+          base,
+          { walkable, solid, terrain },
+          { checkReachability: false, visualHash },
+        ),
+      ),
+      options,
+    );
+    if (issues.length > 0) {
+      throw new MapStoreError('MAP_INVALID', formatIssues(issues));
+    }
+    base.hash = actual;
+    return {
+      base,
+      walkable,
+      solid,
+      terrain,
+      hash_profile: profile,
+      visual_hash: visualHash,
+      files_hash: manifest?.hashes?.files ?? null,
+    };
+  }
+
+  async save(
+    base: BaseMap,
+    layers: BinaryLayers = {},
+    options: StoreValidationOptions = {},
+  ): Promise<BaseMap> {
+    const mapId = checkMapId(base.id);
+    return this.withLock(mapId, () => this.saveUnlocked(base, layers, options));
+  }
+
+  private async saveUnlocked(
+    base: BaseMap,
+    layers: BinaryLayers = {},
+    options: StoreValidationOptions = {},
+  ): Promise<BaseMap> {
+    const dir = this.dirFor(base.id);
+    const previous = (await this.exists(base.id))
+      ? await this.loadUnlocked(base.id, { ...options, allowLegacySchema: true })
+      : undefined;
+    if (previous?.base.meta.status === 'completed') {
+      throw new MapStoreError('BASE_FROZEN', `map ${base.id} is completed and cannot be modified`);
+    }
+
+    const next: BaseMap = structuredClone(base);
+    next.meta.status = 'draft';
+    next.meta.freeze_hash = null;
+    next.meta.completed_at = null;
+    next.meta.completed_by = null;
+    next.meta.hash_profile = HASH_PROFILE;
+    delete next.meta.visual_hash;
+    next.version = previous ? Math.max(next.version, previous.base.version + 1) : Math.max(1, next.version);
+
+    const [width, height] = next.coord.size;
+    if (layers.walkable) {
+      if (layers.walkable.length !== width * height) {
+        throw new MapStoreError(
+          'WALKABLE_SIZE',
+          `walkable length ${layers.walkable.length} does not match ${width}x${height}`,
+        );
+      }
+      next.layers.walkable = {
+        ...(next.layers.walkable ?? {}),
+        format: 'bitboard',
+        path: CHUNK_DIR,
+        chunked: true,
+        stride: bitboardStride(next.chunk.size[0]),
+      };
+    }
+    if (layers.solid) {
+      if (layers.solid.length !== width * height) {
+        throw new MapStoreError(
+          'SOLID_SIZE',
+          `solid length ${layers.solid.length} does not match ${width}x${height}`,
+        );
+      }
+      next.layers.solid = {
+        ...(next.layers.solid ?? {}),
+        format: 'bitboard',
+        path: CHUNK_DIR,
+        chunked: true,
+        stride: bitboardStride(next.chunk.size[0]),
+      };
+    }
+    if (layers.terrain) {
+      if (layers.terrain.length !== width * height) {
+        throw new MapStoreError(
+          'TERRAIN_SIZE',
+          `terrain length ${layers.terrain.length} does not match ${width}x${height}`,
+        );
+      }
+      next.layers.terrain = {
+        ...(next.layers.terrain ?? {}),
+        format: 'rle',
+        path: CHUNK_DIR,
+        chunked: true,
+      };
+    }
+
+    const walkable = layers.walkable ?? previous?.walkable;
+    const solid = layers.solid ?? previous?.solid;
+    const terrain = layers.terrain ?? previous?.terrain;
+    if (next.layers.walkable && !walkable) {
+      throw new MapStoreError('LAYER_MISSING', 'walkable layer reference has no binary data');
+    }
+    if (next.layers.solid && !solid) {
+      throw new MapStoreError('LAYER_MISSING', 'solid layer reference has no binary data');
+    }
+    if (next.layers.terrain && !terrain) {
+      throw new MapStoreError('LAYER_MISSING', 'terrain layer reference has no binary data');
+    }
+    next.hash = contentHash(next, { walkable, solid, terrain }, { profile: HASH_PROFILE });
+    const issues = errorsOnly(validateBase(next, { walkable, solid, terrain }));
+    if (issues.length > 0) {
+      throw new MapStoreError('MAP_INVALID', formatIssues(issues));
+    }
+
+    await this.writeFiles(next, dir, { walkable, solid, terrain });
+    return next;
+  }
+
+  async freeze(id: string, by = 'mapforge'): Promise<BaseMap> {
+    const mapId = checkMapId(id);
+    return this.withLock(mapId, () => this.freezeUnlocked(mapId, by));
+  }
+
+  private async freezeUnlocked(id: string, by: string): Promise<BaseMap> {
+    const loaded = await this.loadUnlocked(id, { verifyFiles: 'critical' });
+    if (loaded.base.meta.status === 'completed') {
+      throw new MapStoreError('ALREADY_FROZEN', `map ${id} is already completed`);
+    }
+    const base = loaded.base;
+    base.meta.hash_profile = HASH_PROFILE;
+    base.meta.status = 'completed';
+    base.meta.completed_at = new Date().toISOString();
+    base.meta.completed_by = by;
+    const content = contentHash(
+      base,
+      { walkable: loaded.walkable, solid: loaded.solid, terrain: loaded.terrain },
+      { profile: HASH_PROFILE },
+    );
+    const visualHash = loaded.visual_hash ?? null;
+    base.hash = content;
+    base.meta.visual_hash = visualHash;
+    base.meta.freeze_hash = freezeHash(content, visualHash);
+
+    const issues = errorsOnly(
+      validateBase(
+        base,
+        {
+          walkable: loaded.walkable,
+          solid: loaded.solid,
+          terrain: loaded.terrain,
+        },
+        { visualHash },
+      ),
+    );
+    if (issues.length > 0) {
+      throw new MapStoreError('MAP_INVALID', formatIssues(issues));
+    }
+    await this.writeFiles(base, this.dirFor(id), {
+      walkable: loaded.walkable,
+      solid: loaded.solid,
+      terrain: loaded.terrain,
+    });
+    return base;
+  }
+
+  async list(): Promise<MapSummary[]> {
+    let entries;
+    try {
+      entries = await readdir(this.root, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const summaries: MapSummary[] = [];
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !MAP_ID.test(entry.name)) continue;
+      try {
+        const raw = await readFile(join(this.root, entry.name, 'base.json'), 'utf8');
+        const base = JSON.parse(raw) as BaseMap;
+        summaries.push({
+          id: entry.name,
+          name: base.name,
+          game: base.game,
+          version: base.version,
+          status: base.meta?.status ?? 'draft',
+          size: base.coord.size,
+          path: join(this.root, entry.name),
+        });
+      } catch {
+        continue;
+      }
+    }
+    return summaries.sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  private assertChunkedLayout(
+    base: BaseMap,
+    ref: NonNullable<BaseMap['layers']['walkable']>,
+    label: string,
+  ): void {
+    if (ref.chunked !== true || ref.path !== CHUNK_DIR) {
+      throw new MapStoreError(
+        'LEGACY_LAYOUT',
+        `map ${base.id} ${label} layer is not chunked; run mapforge migrate-layout ${base.id}`,
+      );
+    }
+  }
+
+  private chunkedLayerPath(dir: string, cx: number, cy: number, file: string): string {
+    return join(dir, CHUNK_DIR, `${cx}_${cy}`, file);
+  }
+
+  private async readChunkedLayer(
+    base: BaseMap,
+    dir: string,
+    file: string,
+    label: string,
+    decode: (buffer: Uint8Array, width: number, height: number) => Uint8Array,
+  ): Promise<Uint8Array> {
+    const [width, height] = base.coord.size;
+    const [chunkWidth, chunkHeight] = base.chunk.size;
+    const [countX, countY] = base.chunk.count;
+    const out = new Uint8Array(width * height);
+    for (let cy = 0; cy < countY; cy++) {
+      for (let cx = 0; cx < countX; cx++) {
+        const path = this.chunkedLayerPath(dir, cx, cy, file);
+        if (!(await fileExists(path))) {
+          throw new MapStoreError(
+            'FILE_MISSING',
+            `${label} chunk missing: ${CHUNK_DIR}/${cx}_${cy}/${file}`,
+          );
+        }
+        const chunk = decode(
+          new Uint8Array(await readFile(path)),
+          chunkWidth,
+          chunkHeight,
+        );
+        const copyWidth = Math.min(chunkWidth, width - cx * chunkWidth);
+        const copyHeight = Math.min(chunkHeight, height - cy * chunkHeight);
+        for (let y = 0; y < copyHeight; y++) {
+          for (let x = 0; x < copyWidth; x++) {
+            out[(cy * chunkHeight + y) * width + cx * chunkWidth + x] =
+              chunk[y * chunkWidth + x]!;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  private async readWalkable(base: BaseMap, dir: string): Promise<Uint8Array | undefined> {
+    const ref = base.layers.walkable;
+    if (!ref) return undefined;
+    this.assertChunkedLayout(base, ref, 'walkable');
+    return this.readChunkedLayer(base, dir, 'walkable.bin', 'walkable', (buffer, w, h) =>
+      decodeWalkable(buffer, w, h),
+    );
+  }
+
+  private async readSolid(base: BaseMap, dir: string): Promise<Uint8Array | undefined> {
+    const ref = base.layers.solid;
+    if (!ref) return undefined;
+    this.assertChunkedLayout(base, ref, 'solid');
+    return this.readChunkedLayer(base, dir, 'solid.bin', 'solid', (buffer, w, h) =>
+      decodeWalkable(buffer, w, h),
+    );
+  }
+
+  private async readTerrain(base: BaseMap, dir: string): Promise<Uint8Array | undefined> {
+    const ref = base.layers.terrain;
+    if (!ref) return undefined;
+    this.assertChunkedLayout(base, ref, 'terrain');
+    return this.readChunkedLayer(base, dir, 'terrain.rle', 'terrain', (buffer, w, h) =>
+      decodeRle(buffer, w * h),
+    );
+  }
+
+  private async readManifest(dir: string, id: string): Promise<MapManifest | undefined> {
+    const path = join(dir, 'meta.json');
+    if (!(await fileExists(path))) return undefined;
+    try {
+      return JSON.parse(await readFile(path, 'utf8')) as MapManifest;
+    } catch (error) {
+      throw new MapStoreError('MAP_INVALID', `meta.json is not valid JSON for map ${id}: ${(error as Error).message}`);
+    }
+  }
+
+  private async readVisualArtifacts(
+    dir: string,
+    required: boolean,
+  ): Promise<VisualArtifacts | undefined> {
+    const manifestPath = join(dir, 'visual.json');
+    const binaryPath = join(dir, 'visual.bin');
+    const [hasManifest, hasBinary] = await Promise.all([
+      fileExists(manifestPath),
+      fileExists(binaryPath),
+    ]);
+    if (!hasManifest && !hasBinary) {
+      if (required) {
+        throw new MapStoreError('VISUAL_MISSING', 'visual.json and visual.bin are required');
+      }
+      return undefined;
+    }
+    if (!hasManifest || !hasBinary) {
+      throw new MapStoreError('VISUAL_MISSING', 'visual.json and visual.bin must both exist');
+    }
+    let manifest: VisualManifest;
+    try {
+      manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as VisualManifest;
+    } catch (error) {
+      throw new MapStoreError('VISUAL_INVALID', `visual.json is not valid JSON: ${(error as Error).message}`);
+    }
+    const binary = await readFile(binaryPath);
+    try {
+      return {
+        manifest,
+        binary,
+        hash: visualHashFromBuffers(manifest, binary),
+      };
+    } catch (error) {
+      const code =
+        typeof (error as Error & { code?: unknown }).code === 'string'
+          ? String((error as Error & { code: string }).code)
+          : 'VISUAL_INVALID';
+      throw new MapStoreError(code, (error as Error).message);
+    }
+  }
+
+  private safeManifestPath(dir: string, relative: string): string {
+    const root = resolve(dir);
+    const target = resolve(dir, relative);
+    if (target !== root && !target.startsWith(`${root}\\`) && !target.startsWith(`${root}/`)) {
+      throw new MapStoreError('INVALID_LAYER_PATH', `manifest path escapes the map directory: ${relative}`);
+    }
+    return target;
+  }
+
+  private async verifyManifestFiles(
+    dir: string,
+    manifest: MapManifest | undefined,
+    mode: 'critical' | 'all',
+  ): Promise<FileIssue[]> {
+    if (manifest?.files === undefined) return [];
+    const entries = Object.entries(manifest.files);
+    const selected =
+      mode === 'all' ? entries : entries.filter(([relative]) => CRITICAL_FILES.has(relative));
+    const issues: FileIssue[] = [];
+    for (const [relative, expected] of selected) {
+      const path = this.safeManifestPath(dir, relative);
+      if (!(await fileExists(path))) {
+        issues.push({ path: relative, code: 'FILE_MISSING', expected });
+        continue;
+      }
+      const actual = sha256(new Uint8Array(await readFile(path)));
+      if (actual !== expected) {
+        issues.push({ path: relative, code: 'FILES_HASH_MISMATCH', expected, actual });
+      }
+    }
+    return issues;
+  }
+
+  async refreshManifestHashes(id: string): Promise<void> {
+    const mapId = checkMapId(id);
+    await this.withLock(mapId, async () => {
+      const dir = this.dirFor(mapId);
+      const manifest = await this.readManifest(dir, mapId);
+      if (manifest === undefined) return;
+      const visual = await this.readVisualArtifacts(dir, false);
+      manifest.hashes = {
+        content: manifest.hash,
+        visual: visual?.hash ?? null,
+        files: filesHash(manifest.files ?? {}),
+        freeze: manifest.freeze_hash ?? null,
+      };
+      await writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    });
+  }
+
+  async rehash(id: string): Promise<BaseMap> {
+    const mapId = checkMapId(id);
+    return this.withLock(mapId, async () => {
+      const loaded = await this.loadUnlocked(mapId, { allowLegacySchema: true });
+      if (loaded.base.meta.status === 'completed') {
+        throw new MapStoreError('BASE_FROZEN', `map ${mapId} is completed and cannot be rehashed`);
+      }
+      const base = loaded.base;
+      base.meta.hash_profile = HASH_PROFILE;
+      delete base.meta.visual_hash;
+      base.hash = contentHash(
+        base,
+        { walkable: loaded.walkable, solid: loaded.solid, terrain: loaded.terrain },
+        { profile: HASH_PROFILE },
+      );
+      const issues = errorsOnly(
+        validateBase(
+          base,
+          { walkable: loaded.walkable, solid: loaded.solid, terrain: loaded.terrain },
+          { visualHash: loaded.visual_hash ?? null },
+        ),
+      );
+      if (issues.length > 0) {
+        throw new MapStoreError('MAP_INVALID', formatIssues(issues));
+      }
+      await this.writeFiles(base, this.dirFor(mapId), {
+        walkable: loaded.walkable,
+        solid: loaded.solid,
+        terrain: loaded.terrain,
+      });
+      return base;
+    });
+  }
+
+  async verify(id: string): Promise<VerifyReport> {
+    const mapId = checkMapId(id);
+    return this.withLock(mapId, async () => {
+      const dir = this.dirFor(mapId);
+      const basePath = join(dir, 'base.json');
+      if (!(await fileExists(basePath))) {
+        throw new MapStoreError('MAP_NOT_FOUND', `no base.json for map ${mapId}`);
+      }
+      const base = JSON.parse(await readFile(basePath, 'utf8')) as BaseMap;
+      const manifest = await this.readManifest(dir, mapId);
+      const walkable = await this.readWalkable(base, dir);
+      const solid = await this.readSolid(base, dir);
+      const terrain = await this.readTerrain(base, dir);
+      const profile = hashProfileOf(base);
+      const content = contentHash(
+        base,
+        { walkable, solid, terrain },
+        { profile },
+      );
+      const visual = await this.readVisualArtifacts(dir, base.ext?.visual !== undefined);
+      const visualHash = visual?.hash ?? null;
+      const files = manifest?.files ?? {};
+      const filesDigest = filesHash(files);
+      const completed = base.meta.status === 'completed' || manifest?.status === 'completed';
+      const freeze = completed
+        ? profile === HASH_PROFILE
+          ? freezeHash(content, visualHash)
+          : content
+        : null;
+      const issues = await this.verifyManifestFiles(dir, manifest, 'all');
+      if (manifest === undefined) {
+        issues.push({ path: 'meta.json', code: 'FILE_MISSING' });
+      }
+      if (base.hash !== content) {
+        issues.push({
+          path: 'base.json#hash',
+          code: 'FILES_HASH_MISMATCH',
+          expected: base.hash,
+          actual: content,
+        });
+      }
+      if (manifest?.hash !== undefined && manifest.hash !== content) {
+        issues.push({
+          path: 'meta.json#hash',
+          code: 'FILES_HASH_MISMATCH',
+          expected: manifest.hash,
+          actual: content,
+        });
+      }
+      if (manifest?.hash_profile !== undefined && manifest.hash_profile !== profile) {
+        issues.push({
+          path: 'meta.json#hash_profile',
+          code: 'FILES_HASH_MISMATCH',
+          expected: manifest.hash_profile,
+          actual: profile,
+        });
+      }
+      if (
+        manifest?.hashes?.content !== undefined &&
+        manifest.hashes.content !== content
+      ) {
+        issues.push({
+          path: 'meta.json#hashes.content',
+          code: 'FILES_HASH_MISMATCH',
+          expected: manifest.hashes.content,
+          actual: content,
+        });
+      }
+      if (
+        manifest?.hashes?.visual !== undefined &&
+        manifest.hashes.visual !== visualHash
+      ) {
+        issues.push({
+          path: 'meta.json#hashes.visual',
+          code: 'FILES_HASH_MISMATCH',
+          expected: manifest.hashes.visual ?? 'null',
+          actual: visualHash ?? 'null',
+        });
+      }
+      if (manifest?.hashes?.files !== undefined && manifest.hashes.files !== filesDigest) {
+        issues.push({
+          path: 'meta.json#hashes.files',
+          code: 'FILES_HASH_MISMATCH',
+          expected: manifest.hashes.files ?? 'null',
+          actual: filesDigest,
+        });
+      }
+      const manifestHashes = manifest?.hashes;
+      if (completed) {
+        if (base.meta.freeze_hash !== freeze) {
+          issues.push({
+            path: 'base.json#freeze_hash',
+            code: 'FILES_HASH_MISMATCH',
+            expected: base.meta.freeze_hash ?? 'null',
+            actual: freeze ?? 'null',
+          });
+        }
+        if (manifest?.freeze_hash !== undefined && manifest.freeze_hash !== freeze) {
+          issues.push({
+            path: 'meta.json#freeze_hash',
+            code: 'FILES_HASH_MISMATCH',
+            expected: manifest.freeze_hash ?? 'null',
+            actual: freeze ?? 'null',
+          });
+        }
+        if (manifestHashes?.freeze !== undefined && manifestHashes.freeze !== freeze) {
+          issues.push({
+            path: 'meta.json#hashes.freeze',
+            code: 'FILES_HASH_MISMATCH',
+            expected: manifestHashes.freeze ?? 'null',
+            actual: freeze ?? 'null',
+          });
+        }
+      }
+      return {
+        ok: issues.length === 0,
+        map_id: mapId,
+        hash_profile: profile,
+        hashes: {
+          content,
+          visual: visualHash,
+          files: filesDigest,
+          freeze,
+        },
+        issues,
+        files_checked: Object.keys(files).length,
+      };
+    });
+  }
+
+  private chunkLayer(
+    base: BaseMap,
+    layer: Uint8Array,
+    cx: number,
+    cy: number,
+  ): Uint8Array {
+    const [width, height] = base.coord.size;
+    const [chunkWidth, chunkHeight] = base.chunk.size;
+    const out = new Uint8Array(chunkWidth * chunkHeight);
+    for (let y = 0; y < chunkHeight; y++) {
+      const sourceY = cy * chunkHeight + y;
+      if (sourceY >= height) break;
+      for (let x = 0; x < chunkWidth; x++) {
+        const sourceX = cx * chunkWidth + x;
+        if (sourceX >= width) break;
+        out[y * chunkWidth + x] = layer[sourceY * width + sourceX]!;
+      }
+    }
+    return out;
+  }
+
+  private async writeChunkLayer(
+    base: BaseMap,
+    dir: string,
+    layer: Uint8Array,
+    file: string,
+    encode: (chunk: Uint8Array, width: number, height: number) => Uint8Array,
+    files: Record<string, string>,
+  ): Promise<void> {
+    const [chunkWidth, chunkHeight] = base.chunk.size;
+    const [countX, countY] = base.chunk.count;
+    for (let cy = 0; cy < countY; cy++) {
+      for (let cx = 0; cx < countX; cx++) {
+        const chunk = this.chunkLayer(base, layer, cx, cy);
+        const encoded = encode(chunk, chunkWidth, chunkHeight);
+        const chunkDir = join(dir, CHUNK_DIR, `${cx}_${cy}`);
+        await mkdir(chunkDir, { recursive: true });
+        const relative = `${CHUNK_DIR}/${cx}_${cy}/${file}`;
+        await writeAtomic(join(dir, relative), encoded);
+        files[relative] = sha256(encoded);
+      }
+    }
+  }
+
+  private async writeFiles(base: BaseMap, dir: string, layers: BinaryLayers): Promise<void> {
+    await mkdir(dir, { recursive: true });
+    const files: Record<string, string> = {};
+    await rm(join(dir, CHUNK_DIR), { recursive: true, force: true });
+    if (layers.walkable) {
+      await this.writeChunkLayer(
+        base,
+        dir,
+        layers.walkable,
+        'walkable.bin',
+        (chunk, width, height) => encodeWalkable(chunk, width, height),
+        files,
+      );
+    }
+    if (layers.solid) {
+      await this.writeChunkLayer(
+        base,
+        dir,
+        layers.solid,
+        'solid.bin',
+        (chunk, width, height) => encodeWalkable(chunk, width, height),
+        files,
+      );
+    }
+    if (layers.terrain) {
+      await this.writeChunkLayer(
+        base,
+        dir,
+        layers.terrain,
+        'terrain.rle',
+        (chunk) => encodeRle(chunk),
+        files,
+      );
+    }
+    for (const legacy of LEGACY_LAYER_FILES) {
+      await rm(join(dir, legacy), { force: true });
+    }
+
+    const baseText = `${JSON.stringify(base, null, 2)}\n`;
+    await writeAtomic(join(dir, 'base.json'), baseText);
+    files['base.json'] = sha256(baseText);
+
+    const previous = await this.readManifest(dir, base.id);
+    const now = new Date().toISOString();
+    const mergedFiles: Record<string, string> = { ...(previous?.files ?? {}) };
+    for (const legacy of LEGACY_LAYER_FILES) delete mergedFiles[legacy];
+    Object.assign(mergedFiles, files);
+    for (const relative of Object.keys(mergedFiles)) {
+      const path = this.safeManifestPath(dir, relative);
+      if (!(await fileExists(path))) delete mergedFiles[relative];
+    }
+    const visual = await this.readVisualArtifacts(dir, false);
+    const manifest: MapManifest = {
+      schema: 'dsh-map/manifest/1',
+      map_id: base.id,
+      version: base.version,
+      status: base.meta.status,
+      hash: base.hash,
+      hash_profile: base.meta.hash_profile,
+      hashes: {
+        content: base.hash,
+        visual: visual?.hash ?? null,
+        files: filesHash(mergedFiles),
+        freeze: base.meta.freeze_hash ?? null,
+      },
+      freeze_hash: base.meta.freeze_hash ?? null,
+      source: base.meta.source,
+      game: base.game,
+      created_at: previous?.created_at ?? now,
+      updated_at: now,
+      tool: { name: TOOL_NAME, version: TOOL_VERSION },
+      validation: previous?.validation,
+      visual: previous?.visual,
+      files: mergedFiles,
+    };
+    await writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  }
+
+  async migrateLayout(
+    id: string,
+    options: { game?: string; gameName?: string; evidence?: string } = {},
+  ): Promise<BaseMap> {
+    const mapId = checkMapId(id);
+    return this.withLock(mapId, async () => {
+      const dir = this.dirFor(mapId);
+      const basePath = join(dir, 'base.json');
+      if (!(await fileExists(basePath))) {
+        throw new MapStoreError('MAP_NOT_FOUND', `no base.json for map ${mapId}`);
+      }
+      const base = JSON.parse(await readFile(basePath, 'utf8')) as BaseMap;
+      if (base.id !== mapId) {
+        throw new MapStoreError('MAP_INVALID', `base.id ${String(base.id)} does not match directory ${mapId}`);
+      }
+      if (base.meta.status === 'completed') {
+        throw new MapStoreError('BASE_FROZEN', `map ${mapId} is completed and cannot be migrated`);
+      }
+      const [width, height] = base.coord.size;
+      const readLayer = async (
+        ref: NonNullable<BaseMap['layers']['walkable']>,
+        file: string,
+        label: string,
+        decode: (buffer: Uint8Array, w: number, h: number) => Uint8Array,
+      ): Promise<Uint8Array> => {
+        if (ref.chunked === true && ref.path === CHUNK_DIR) {
+          return this.readChunkedLayer(base, dir, file, label, decode);
+        }
+        const path = layerPath(dir, ref.path, label);
+        if (!(await fileExists(path))) {
+          throw new MapStoreError('FILE_MISSING', `${label} file missing: ${ref.path}`);
+        }
+        return decode(new Uint8Array(await readFile(path)), width, height);
+      };
+
+      const walkable = base.layers.walkable
+        ? await readLayer(base.layers.walkable, 'walkable.bin', 'walkable', (buffer, w, h) =>
+            decodeWalkable(buffer, w, h),
+          )
+        : undefined;
+      const solid = base.layers.solid
+        ? await readLayer(base.layers.solid, 'solid.bin', 'solid', (buffer, w, h) =>
+            decodeWalkable(buffer, w, h),
+          )
+        : undefined;
+      const terrain = base.layers.terrain
+        ? await readLayer(base.layers.terrain, 'terrain.rle', 'terrain', (buffer, w, h) =>
+            decodeRle(buffer, w * h),
+          )
+        : undefined;
+
+      const oldGameName = typeof base.game === 'string' ? base.game : undefined;
+      if (options.game !== undefined) {
+        base.game = options.game;
+      } else if (typeof base.game !== 'string' || !/^[a-z0-9][a-z0-9_.-]*$/.test(base.game)) {
+        base.game = 'dsh_demo';
+      }
+      const ext = { ...(base.ext ?? {}) };
+      ext.game = {
+        name: options.gameName ?? oldGameName ?? base.name,
+        migrated_from: oldGameName,
+        evidence: options.evidence ?? 'migrate-layout',
+      };
+      base.ext = ext;
+
+      if (base.layers.walkable) {
+        base.layers.walkable = {
+          ...base.layers.walkable,
+          format: 'bitboard',
+          path: CHUNK_DIR,
+          chunked: true,
+          stride: bitboardStride(base.chunk.size[0]),
+        };
+      }
+      if (base.layers.solid) {
+        base.layers.solid = {
+          ...base.layers.solid,
+          format: 'bitboard',
+          path: CHUNK_DIR,
+          chunked: true,
+          stride: bitboardStride(base.chunk.size[0]),
+        };
+      }
+      if (base.layers.terrain) {
+        base.layers.terrain = {
+          ...base.layers.terrain,
+          format: 'rle',
+          path: CHUNK_DIR,
+          chunked: true,
+        };
+      }
+      base.version = Math.max(1, base.version + 1);
+      base.meta.hash_profile = HASH_PROFILE;
+      base.meta.verified_at = new Date().toISOString();
+      ensureEntityAudit(base, {
+        version: base.version,
+        evidence: options.evidence ?? 'migrate-layout',
+      });
+      base.hash = contentHash(base, { walkable, solid, terrain }, { profile: HASH_PROFILE });
+      const issues = errorsOnly(validateBase(base, { walkable, solid, terrain }));
+      if (issues.length > 0) {
+        throw new MapStoreError('MAP_INVALID', formatIssues(issues));
+      }
+      await this.writeFiles(base, dir, { walkable, solid, terrain });
+      return base;
+    });
+  }
+
+  async updateManifest(
+    id: string,
+    patch: {
+      files?: Record<string, string>;
+      validation?: Record<string, unknown>;
+    },
+  ): Promise<void> {
+    const mapId = checkMapId(id);
+    await this.withLock(mapId, async () => {
+      const dir = this.dirFor(mapId);
+      const manifest = (await this.readManifest(dir, mapId)) ?? {
+        map_id: mapId,
+        files: {},
+        tool: { name: TOOL_NAME, version: TOOL_VERSION },
+        updated_at: new Date().toISOString(),
+      };
+      manifest.files = { ...(manifest.files ?? {}), ...(patch.files ?? {}) };
+      if (patch.validation !== undefined) manifest.validation = patch.validation;
+      const visual = await this.readVisualArtifacts(dir, false);
+      manifest.hashes = {
+        content: manifest.hash,
+        visual: visual?.hash ?? null,
+        files: filesHash(manifest.files),
+        freeze: manifest.freeze_hash ?? null,
+      };
+      manifest.updated_at = new Date().toISOString();
+      await writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    });
+  }
+}

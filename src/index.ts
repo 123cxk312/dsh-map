@@ -1,0 +1,98 @@
+export * from './map/types.ts';
+export { MapStore, MapStoreError } from './map/store.ts';
+export type { FileIssue, StoreValidationOptions, VerifyReport } from './map/store.ts';
+export { errorsOnly, formatIssues, validateBase } from './map/validate.ts';
+export { validateSchema } from './map/schema.ts';
+export {
+  affineCalibration,
+  calibrationFromGrid,
+  isMetricCalibration,
+  maxRoundTripError,
+  project,
+  roundTripStats,
+  unproject,
+  validateCalibration,
+} from './map/coord.ts';
+export type { RoundTripStats } from './map/coord.ts';
+export {
+  calibrationFromVisionSummary,
+  calibrationFromVisualManifest,
+  deriveCalibration,
+} from './map/calibrate.ts';
+export type { CalibrationPatch } from './map/calibrate.ts';
+export { ensureEntityAudit, missingAuditCount } from './map/audit.ts';
+export {
+  applyDerived,
+  deriveChokes,
+  deriveMap,
+  deriveRegions,
+  deriveRoutes,
+} from './map/derive.ts';
+export type { DeriveOptions, DeriveResult } from './map/derive.ts';
+export { finalizeMap, writeMapReadme } from './map/deliverables.ts';
+export { writePreviewArtifacts } from './map/preview-image.ts';
+export { runValidationReport, writeValidationReport } from './map/validation-report.ts';
+export type { ValidationCheck, ValidationReport } from './map/validation-report.ts';
+export {
+  canonicalJson,
+  contentHash,
+  filesHash,
+  freezeHash,
+  hashProfileOf,
+  hashSpec,
+  HASH_PROFILE,
+  sha256,
+} from './map/hash.ts';
+export type { ContentHashOptions, HashLayers, HashProfile } from './map/hash.ts';
+export { visualHashFromBuffers, visualSemanticProjection, VISUAL_HASH_SCHEMA } from './map/visual-hash.ts';
+export { bitboardStride, decodeWalkable, encodeWalkable } from './map/bitboard.ts';
+export { decodeRle, encodeRle } from './map/rle.ts';
+export { defaultProfile, validateProfile } from './map/profile.ts';
+export { renderSvg } from './map/preview.ts';
+export { importFile, importText, formatFromPath, importCsv, importJson, importTmx, importLdtk } from './import/index.ts';
+export type { ImportFileOptions, ImportFormat } from './import/index.ts';
+export { generateFixture } from './fixtures/generate.ts';
+export type { FixtureKind, FixtureOptions } from './fixtures/generate.ts';
+export { astar, dijkstra } from './nav/astar.ts';
+export type { PathOptions, PathResult } from './nav/astar.ts';
+export { computeRoute } from './nav/route.ts';
+export type { RouteOptions, RouteResult } from './nav/route.ts';
+export { computePlatformRoute } from './nav/platform.ts';
+export type { PlatformRouteOptions, PlatformRouteResult } from './nav/platform.ts';
+export { MapIndex, MapQueryError } from './query/index.ts';
+export type { IndexedEntity, NearResult, PointRef, ResolvedPoint } from './query/index.ts';
+export { renderCard } from './card/index.ts';
+export type { CardOptions } from './card/index.ts';
+export { buildImageMap, parseCharacterSeeds } from './image/build.ts';
+export { contentBounds, cropStitch } from './image/stitch.ts';
+export type { ContentBoundsOptions, PixelBounds } from './image/stitch.ts';
+export { classifyTileKind } from './image/tile-model.ts';
+export {
+  buildTextureSignature,
+  clusterTextureCells,
+  textureSimilarity,
+} from './image/dedup.ts';
+export type {
+  DedupOptions,
+  TextureClusterResult,
+  TextureKind,
+  TextureSignature,
+  TextureSimilarity,
+} from './image/dedup.ts';
+export { renderMapImage } from './image/render.ts';
+export { buildVisualAtlas, decodeVisualBinary, encodeVisualBinary } from './image/visual-format.ts';
+export type {
+  AtlasEntry,
+  BuildImageOptions,
+  BuildImageResult,
+  CharacterRecord,
+  CharacterSeed,
+  GridSpec,
+  RawVisualBinary,
+  RgbImage,
+  RgbaImage,
+  StitchFrame,
+  StitchResult,
+  TerrainModel,
+  VisualManifest,
+} from './image/types.ts';

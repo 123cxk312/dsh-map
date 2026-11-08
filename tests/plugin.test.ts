@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { apply } from '../src/plugin.ts';
+import { MapStore } from '../src/map/store.ts';
+import type { ToolDefinition, ToolExec } from '../src/tool/definitions.ts';
+import { cleanup, fixture, tempDir } from './helpers.ts';
+
+function fakeContext(): {
+  tools: ToolDefinition[];
+  sections: string[];
+  disposed: string[];
+  ctx: Parameters<typeof apply>[0];
+} {
+  const tools: ToolDefinition[] = [];
+  const sections: string[] = [];
+  const disposed: string[] = [];
+  const ctx = {
+    tools: {
+      register(definition: ToolDefinition) {
+        tools.push(definition);
+        return () => disposed.push(definition.name);
+      },
+    },
+    systemPrompt: {
+      section(options: { name: string }) {
+        sections.push(options.name);
+        return () => disposed.push(options.name);
+      },
+    },
+  };
+  return { tools, sections, disposed, ctx };
+}
+
+test('plugin registers map/nav/map_image tools and disposes them', () => {
+  const { tools, sections, disposed, ctx } = fakeContext();
+  const dispose = apply(ctx);
+  assert.deepEqual(tools.map((tool) => tool.name), ['map', 'nav', 'map_image']);
+  assert.deepEqual(sections, ['tool:dsh-map']);
+  dispose();
+  assert.deepEqual(disposed.sort(), ['map', 'map_image', 'nav', 'tool:dsh-map']);
+});
+
+test('DSH_MAP_ROOT takes precedence over config.root', async () => {
+  const dir = await tempDir();
+  const previous = process.env.DSH_MAP_ROOT;
+  try {
+    const store = new MapStore(dir);
+    const result = fixture('empty', { width: 10, height: 10, id: 'plugin_map' });
+    await store.save(result.base, result);
+    process.env.DSH_MAP_ROOT = dir;
+    const { tools, ctx } = fakeContext();
+    const dispose = apply(ctx, { root: join(dir, 'missing') });
+    const map = tools.find((tool) => tool.name === 'map');
+    assert.ok(map);
+    const status = await map.execute({ op: 'status', map_id: 'plugin_map' }, {} as ToolExec);
+    assert.match((status as { text: string }).text, /^MAP plugin_map v1 draft 10x10/);
+    dispose();
+  } finally {
+    if (previous === undefined) delete process.env.DSH_MAP_ROOT;
+    else process.env.DSH_MAP_ROOT = previous;
+    await cleanup(dir);
+  }
+});

@@ -1,0 +1,314 @@
+export const SCHEMA_ID = 'dsh-map/1';
+
+export interface Issue {
+  path: string;
+  message: string;
+  level: 'error' | 'warning';
+}
+
+export type CoordType =
+  | 'grid2d'
+  | 'world2d'
+  | 'isometric2d'
+  | 'hex2d'
+  | 'graph2d'
+  | 'lane2d'
+  | 'normalized2d';
+
+export type Perspective =
+  | 'top_down'
+  | 'isometric'
+  | 'side_view'
+  | 'sandbox'
+  | 'first_person'
+  | 'point_click'
+  | 'lane';
+
+export type Movement = 'grid4' | 'grid8' | 'free2d' | 'platformer' | 'hex' | 'graph' | 'lane';
+
+export type Interaction = 'proximity' | 'raycast' | 'mouse' | 'graph';
+
+export type ViewKind = 'top_down' | 'isometric' | 'side_view' | 'grid_fp' | 'point_click';
+
+export type MapStatus = 'draft' | 'completed';
+
+export type SourceKind = 'manual' | 'import' | 'vision' | 'ai' | 'hybrid';
+
+export interface EntityAudit {
+  source: SourceKind;
+  confidence: number;
+  version: number;
+  evidence?: string;
+}
+
+export interface AuditedEntity {
+  audit?: EntityAudit;
+}
+
+export type Pos = [number, number];
+
+export interface MapProfile {
+  perspective: Perspective;
+  movement: Movement;
+  gravity: boolean;
+  abilities: string[];
+  interaction: Interaction;
+  view: ViewKind;
+  canonical: CoordType;
+}
+
+export interface ChunkSpec {
+  size: [number, number];
+  count: [number, number];
+}
+
+export interface Calibration {
+  type: 'affine2d' | 'homography3x3' | 'none';
+  matrix: number[];
+  rmse: number;
+  method?: 'grid' | 'manual' | 'vision';
+}
+
+export interface CoordSpec {
+  type: CoordType;
+  unit: string;
+  size: [number, number];
+  origin: Pos;
+  screen?: Pos;
+  calibration?: Calibration;
+}
+
+export interface LayerRef {
+  format: 'bitboard' | 'rle' | 'json';
+  path: string;
+  chunked?: boolean;
+  stride?: number;
+  legend?: string[];
+}
+
+export interface Region extends AuditedEntity {
+  id: string;
+  name: string;
+  polygon: Pos[];
+  tags?: string[];
+}
+
+export interface Spawn extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  lane?: string;
+  interval?: number;
+}
+
+export interface Slot extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  build?: string[];
+}
+
+export interface Resource extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  kind: string;
+  amount?: number;
+}
+
+export interface Objective extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  kind: string;
+  hp?: number;
+  name?: string;
+}
+
+export interface Poi extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  kind: string;
+  name?: string;
+  open?: string;
+}
+
+export interface Hotspot extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  kind?: string;
+  shape?: { type: 'rect'; x: number; y: number; w: number; h: number };
+  verbs?: string[];
+  requires?: unknown[];
+  result?: unknown;
+  view?: string;
+  confidence?: number;
+}
+
+export interface Platform extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  size: [number, number];
+  one_way?: boolean;
+  kind?: string;
+}
+
+export interface Pipe extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  size?: [number, number];
+  direction?: 'up' | 'down' | 'left' | 'right';
+  target?: string;
+}
+
+export interface Portal extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  size?: [number, number];
+  kind?: string;
+  target?: string;
+}
+
+export interface JumpLink extends AuditedEntity {
+  from: string;
+  to: string;
+  type: 'jump' | 'drop' | 'dash' | 'wall_jump' | 'climb' | 'glide' | 'grapple';
+  dx: number;
+  dy: number;
+  maxJumpHeight?: number;
+  maxJumpDistance?: number;
+  duration?: number;
+  clearance?: number;
+  requires?: string[];
+  one_way?: boolean;
+  confidence?: number;
+  source?: string;
+  observed_at?: number;
+}
+
+export interface Lane extends AuditedEntity {
+  id: string;
+  waypoints?: Pos[];
+  width?: number;
+  direction?: 'forward' | 'backward' | 'both';
+}
+
+export interface Entities {
+  spawns?: Spawn[];
+  slots?: Slot[];
+  resources?: Resource[];
+  objectives?: Objective[];
+  pois?: Poi[];
+  hotspots?: Hotspot[];
+  jump_links?: JumpLink[];
+  lanes?: Lane[];
+  hazards?: Array<{ id: string; pos: Pos; kind?: string }>;
+  platforms?: Platform[];
+  pipes?: Pipe[];
+  portals?: Portal[];
+}
+
+export interface Choke extends AuditedEntity {
+  id: string;
+  pos: Pos;
+  width?: number;
+}
+
+export interface NamedRoute extends AuditedEntity {
+  id: string;
+  from: string;
+  to: string;
+  landmarks?: string[];
+  time?: number;
+  risk?: number;
+}
+
+export interface RegionAdjacency {
+  a: string;
+  b: string;
+  chokes?: string[];
+}
+
+export interface Derived {
+  chokes?: Choke[];
+  distances?: unknown;
+  routes?: NamedRoute[];
+  region_adjacency?: RegionAdjacency[];
+}
+
+export interface BaseMeta {
+  status: MapStatus;
+  source: SourceKind;
+  confidence: number;
+  verified_at?: string;
+  author?: string;
+  completed_at?: string | null;
+  completed_by?: string | null;
+  freeze_hash?: string | null;
+  hash_profile?: string;
+  visual_hash?: string | null;
+}
+
+export interface BaseRules {
+  fog: boolean;
+  team_size: number;
+  build_grid: number;
+  movement: Movement;
+  corner_cutting: boolean;
+  gravity: boolean;
+  abilities?: string[];
+  interaction?: Interaction;
+}
+
+export interface BaseLayers {
+  walkable?: LayerRef;
+  solid?: LayerRef | null;
+  terrain?: LayerRef;
+  liquids?: LayerRef | null;
+  one_way?: LayerRef | null;
+  ladders?: LayerRef | null;
+  regions?: Region[];
+  graph?: { nodes: string; edges: string } | null;
+  interaction?: { hotspots: string } | null;
+  lane?: LayerRef | null;
+}
+
+export interface BaseMap {
+  schema: typeof SCHEMA_ID;
+  id: string;
+  game: string;
+  name: string;
+  version: number;
+  hash: string;
+  profile: MapProfile;
+  chunk: ChunkSpec;
+  coord: CoordSpec;
+  layers: BaseLayers;
+  entities: Entities;
+  rules: BaseRules;
+  derived?: Derived;
+  meta: BaseMeta;
+  ext?: Record<string, unknown>;
+}
+
+export interface BinaryLayers {
+  walkable?: Uint8Array;
+  solid?: Uint8Array;
+  terrain?: Uint8Array;
+}
+
+export interface LoadedMap {
+  base: BaseMap;
+  walkable?: Uint8Array;
+  solid?: Uint8Array;
+  terrain?: Uint8Array;
+  hash_profile?: string;
+  visual_hash?: string | null;
+  files_hash?: string | null;
+}
+
+export interface MapSummary {
+  id: string;
+  name: string;
+  game: string;
+  version: number;
+  status: MapStatus;
+  size: Pos;
+  path: string;
+}

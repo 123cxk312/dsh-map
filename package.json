@@ -1,0 +1,54 @@
+{
+  "name": "dsh-map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "description": "2D map database for DSH: BASE data layer",
+  "exports": {
+    ".": "./lib/index.js",
+    "./plugin": "./lib/plugin.js",
+    "./plugin/locale/*.json": "./plugin/locale/*.json",
+    "./plugin/icon": "./plugin/icon.svg",
+    "./cli": "./lib/mapforge.js"
+  },
+  "bin": {
+    "mapforge": "./lib/mapforge.js"
+  },
+  "files": [
+    "lib",
+    "plugin",
+    "tools/verify-map.mjs",
+    "tools/hash-acceptance.mjs",
+    "cordis.patch.yml",
+    "README.md",
+    "PROJECT_OVERVIEW.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "verify": "node tools/verify-map.mjs",
+    "accept": "node tools/hash-acceptance.mjs",
+    "mapforge": "node --experimental-strip-types src/cli/mapforge.ts"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^4.5.0",
+    "sharp": "^0.35.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+lib/
+maps/
+*.tmp
+.work/
+.dsh-dev/
+tools/ffmpeg/
+tools/ffmpeg-runtime/
+exports/
+*.dpapi
+*.log
+maps/.audit/

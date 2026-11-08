@@ -1,0 +1,52 @@
+{
+  "levels": [
+    {
+      "identifier": "SimpleRoom",
+      "pxWid": 160,
+      "pxHei": 128,
+      "layerInstances": [
+        {
+          "__identifier": "Collision",
+          "__type": "IntGrid",
+          "__cWid": 10,
+          "__cHei": 8,
+          "__gridSize": 16,
+          "intGridCsv": [
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+            1, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            1, 0, 1, 1, 0, 0, 1, 1, 0, 1,
+            1, 0, 1, 0, 0, 0, 0, 1, 0, 1,
+            1, 0, 0, 0, 1, 1, 0, 0, 0, 1,
+            1, 1, 1, 0, 1, 0, 0, 1, 1, 1,
+            1, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+            1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+          ]
+        },
+        {
+          "__identifier": "Entities",
+          "__type": "Entities",
+          "entityInstances": [
+            {
+              "__identifier": "Player",
+              "__grid": [1, 1],
+              "px": [16, 16],
+              "width": 16,
+              "height": 16,
+              "fieldInstances": []
+            },
+            {
+              "__identifier": "Shop",
+              "__grid": [8, 6],
+              "px": [128, 96],
+              "width": 16,
+              "height": 16,
+              "fieldInstances": [
+                { "__identifier": "name", "__value": "Iron Shop" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

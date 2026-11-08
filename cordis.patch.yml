@@ -1,0 +1,5 @@
+- insert:
+    - id: dsh-map
+      name: dsh-map/plugin
+      config:
+        defaultMap: smb1_1_1

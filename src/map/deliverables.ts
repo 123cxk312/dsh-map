@@ -1,0 +1,193 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { writeFileAtomic } from '../image/io.ts';
+import { sha256 } from './hash.ts';
+import type { MapStore } from './store.ts';
+import type { LoadedMap } from './types.ts';
+import { writePreviewArtifacts } from './preview-image.ts';
+import { runValidationReport, writeValidationReport } from './validation-report.ts';
+import type { ValidationReport } from './validation-report.ts';
+
+interface VisualReadmeInfo {
+  tileSize?: number;
+  source?: { stitched?: string; images?: string[] };
+  characters?: Array<{
+    id: string;
+    kind: string;
+    pos: [number, number];
+    source?: { pixel?: [number, number] };
+  }>;
+}
+
+async function generationCommand(store: MapStore, loaded: LoadedMap): Promise<string> {
+  const base = loaded.base;
+  const visual = base.ext?.visual as Record<string, unknown> | undefined;
+  const vision = base.ext?.vision as { video?: string } | undefined;
+  if (visual) {
+    let manifest: VisualReadmeInfo = {};
+    try {
+      manifest = JSON.parse(
+        await readFile(join(store.dirFor(base.id), 'visual.json'), 'utf8'),
+      ) as VisualReadmeInfo;
+    } catch {
+      manifest = {};
+    }
+    const stitched = manifest.source?.stitched ?? 'samples/rpg-dungeon-2/stitched.png';
+    const characters = (manifest.characters ?? [])
+      .filter((record) => record.source?.pixel !== undefined)
+      .map(
+        (record) =>
+          `${record.id}:${record.kind}:screen:${record.source!.pixel![0]},${record.source!.pixel![1]}`,
+      )
+      .join(';');
+    return [
+      `node lib/mapforge.js build-image --id ${base.id} \\`,
+      `  --stitched ${stitched} \\`,
+      `  --characters "${characters}" --source-scale 2 --dedup 95 --out maps`,
+    ].join('\n');
+  }
+  if (vision?.video) {
+    return `node lib/mapforge.js vision <path-to-${vision.video}> --id ${base.id} --out maps`;
+  }
+  return `node lib/mapforge.js import <source-file> --id ${base.id} --out maps`;
+}
+
+export async function writeMapReadme(
+  store: MapStore,
+  loaded: LoadedMap,
+  report: ValidationReport,
+): Promise<string> {
+  const base = loaded.base;
+  let visualInfo: VisualReadmeInfo = {};
+  try {
+    visualInfo = JSON.parse(
+      await readFile(join(store.dirFor(base.id), 'visual.json'), 'utf8'),
+    ) as VisualReadmeInfo;
+  } catch {
+    visualInfo = {};
+  }
+  const visionInfo = base.ext?.vision as
+    | { tile?: { width?: number; height?: number } }
+    | undefined;
+  const tileSize =
+    visualInfo.tileSize ?? visionInfo?.tile?.width ?? (base.ext?.visual ? 64 : 1);
+  const rows = report.checks
+    .map((item) => `| ${item.id} | ${item.name} | ${item.status} | ${item.metric ?? ''} |`)
+    .join('\n');
+  const lines = [
+    `# ${base.id} v${base.version}`,
+    '',
+    `- game: \`${base.game}\``,
+    `- name: ${base.name}`,
+    `- status: ${base.meta.status}`,
+    `- size: ${base.coord.size[0]}x${base.coord.size[1]}`,
+    `- tile: ${tileSize}px`,
+    `- screen: ${base.coord.screen?.join('x') ?? 'n/a'}`,
+    `- calibration: ${base.coord.calibration?.type ?? 'none'} rmse=${base.coord.calibration?.rmse ?? 0}`,
+    `- chunk: ${base.chunk.size.join('x')} x ${base.chunk.count.join('x')}`,
+    `- hash profile: \`${base.meta.hash_profile ?? 'dsh-map/hash/1 (legacy)'}\``,
+    `- content hash: \`${base.hash}\``,
+    `- visual hash: \`${loaded.visual_hash ?? 'none'}\``,
+    `- files hash: \`${loaded.files_hash ?? 'none'}\``,
+    '',
+    '## Files',
+    '',
+    '- `base.json` — BASE metadata, entities, derived data',
+    '- `chunks/<cx>_<cy>/walkable.bin` — 64x64 walkable bitboards, stride 8',
+    '- `chunks/<cx>_<cy>/terrain.rle` — semantic terrain (void/floor/wall)',
+    '- `chunks/<cx>_<cy>/solid.bin` — side-view solid layer, when present',
+    '- `visual.json` / `visual.bin` / `visual.png` / `map.characters.png` — visual map, when present',
+    '- `vision.json` — vision source summary, when present',
+    '- `preview.png` — overlay preview (walls, roads, regions, routes, entities)',
+    '- `preview.svg` — vector/debug preview',
+    '- `validation.json` — B-01..B-22 results',
+    '- `meta.json` — manifest, hashes, tool version, timestamps',
+    '',
+    '## Hash recipe',
+    '',
+    '`content_hash` (profile `dsh-map/hash/2`):',
+    '',
+    '1. Parse `base.json`. Physically delete top-level `hash`, `meta`, `version`, `name`, `ext` (delete the keys; do not set them to `null`).',
+    '2. Inside `meta`, physically delete the 5 volatile keys `status`, `verified_at`, `completed_at`, `completed_by`, `freeze_hash`; additionally exclude `confidence`, `source`, `author`. `meta` then does not participate in the content hash.',
+    '3. Canonical JSON: recursively sort object keys by UTF-16 code unit, emit no whitespace, preserve array order, drop `undefined` object keys, serialize numbers with ECMAScript `JSON.stringify` (reject NaN/Infinity), encode as UTF-8.',
+    '4. Preimage: UTF-8 `"dsh-map/hash/2\\n"` + canonical JSON + UTF-8 `"\\n"`, then for each present layer in fixed order `walkable`, `solid`, `terrain`: UTF-8 `"<name>\\0<byteLength>\\0"` + decoded layer bytes.',
+    '5. Layers are `width*height`, row-major: walkable `0=blocked,1=walkable`; solid `0=empty,1=solid`; terrain `0=void,1=floor,2=wall`. The hash consumes decoded per-tile bytes; raw bitboard LSB-first packing (`bit = x & 7`), chunk padding and raw chunk bytes are storage-only and excluded.',
+    '6. SHA-256, lowercase hex, prefix `sha256:`.',
+    '',
+    '`visual_hash`: canonical JSON over `tileSize`, `origin`, `grid`, `screen`, `calibration`, the per-cell terrain texture hash (not atlas index), and characters sorted by id (`id/kind/pos/confidence/sprite hash`). Timings, warnings, PNG bytes and atlas layout are excluded. `visual.bin` terrain/character semantics are therefore covered.',
+    '',
+    '`freeze_hash`: `visual_hash == null ? content_hash : sha256("dsh-map/freeze/2\\n" + content_hash + "\\n" + visual_hash)`.',
+    '',
+    '`meta.files` records SHA-256 for every delivered file (including `visual.*`). Verify with `node lib/mapforge.js verify <id> --files` or `node tools/verify-map.mjs maps/<id>`.',
+    '',
+    '## Rebuild',
+    '',
+    '```powershell',
+    await generationCommand(store, loaded),
+    '```',
+    '',
+    '## Validation',
+    '',
+    `pass: ${report.summary.pass} | fail: ${report.summary.fail} | skip: ${report.summary.skip}`,
+    '',
+    '| check | name | status | metric |',
+    '|---|---|---|---|',
+    rows,
+    '',
+    '## Query',
+    '',
+    '```text',
+    `map({op:"status", map_id:"${base.id}"})`,
+    `map({op:"card", map_id:"${base.id}", scope:"brief"})`,
+    `nav({op:"route", map_id:"${base.id}", from:"${base.entities.spawns?.[0]?.id ?? 'S1'}", to:"${
+      (base.entities.objectives ?? []).find(
+        (item) =>
+          item.pos[0] !== (base.entities.spawns?.[0]?.pos[0] ?? -1) ||
+          item.pos[1] !== (base.entities.spawns?.[0]?.pos[1] ?? -1),
+      )?.id ??
+      (base.entities.pois ?? []).find(
+        (item) =>
+          item.pos[0] !== (base.entities.spawns?.[0]?.pos[0] ?? -1) ||
+          item.pos[1] !== (base.entities.spawns?.[0]?.pos[1] ?? -1),
+      )?.id ??
+      'P1'
+    }"})`,
+    '```',
+    '',
+    '## Known limitations',
+    '',
+    '- Screenshot reconstruction is a draft; verify doors/portals manually before freeze.',
+    '- Auto regions use erosion + connected components; override in `config/<map_id>.regions.json` if needed.',
+    '- Preview overlays are generated from BASE + visual artifacts; rerun `mapforge finalize <id>` after edits.',
+    '',
+  ];
+  const text = lines.join('\n');
+  const path = join(store.dirFor(base.id), 'README.md');
+  await writeFileAtomic(path, text);
+  await store.updateManifest(base.id, {
+    files: { 'README.md': sha256(text) },
+  });
+  return path;
+}
+
+export async function finalizeMap(
+  store: MapStore,
+  id: string,
+): Promise<{ validation: ValidationReport; preview: { pngPath: string; svgPath: string } }> {
+  const started = performance.now();
+  const loaded = await store.load(id);
+  const loadMs = performance.now() - started;
+  const preview = await writePreviewArtifacts(store, loaded);
+  const verification = await store.verify(id);
+  const fileIssues = verification.issues.filter(
+    (issue) => issue.path !== 'README.md' && issue.path !== 'validation.json',
+  );
+  const report = await runValidationReport(loaded, {
+    loadMs,
+    previewPath: preview.pngPath,
+    fileIssues,
+  });
+  await writeValidationReport(store, id, report);
+  await writeMapReadme(store, loaded, report);
+  return { validation: report, preview };
+}

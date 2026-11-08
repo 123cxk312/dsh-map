@@ -1,0 +1,195 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { writeFileAtomic } from '../image/io.ts';
+import { computePlatformRoute } from '../nav/platform.ts';
+import { computeRoute } from '../nav/route.ts';
+import { MapIndex } from '../query/index.ts';
+import { sha256 } from './hash.ts';
+import type { MapStore } from './store.ts';
+import type { BaseMap, LoadedMap, Pos } from './types.ts';
+
+export interface PreviewOptions {
+  scale?: number;
+  route?: { from: string; to: string };
+}
+
+const COLORS = {
+  spawn: '#1a9850',
+  poi: '#f08c00',
+  objective: '#1c7ed6',
+  choke: '#d6336c',
+  region: ['#4dabf7', '#f783ac', '#69db7c', '#ffd43b', '#b197fc', '#ffa94d'],
+  route: '#ffffff',
+};
+
+function escapeXml(value: string): string {
+  return value.replace(/[<>&"']/g, (char) => {
+    const map: Record<string, string> = {
+      '<': '&lt;',
+      '>': '&gt;',
+      '&': '&amp;',
+      '"': '&quot;',
+      "'": '&apos;',
+    };
+    return map[char] ?? char;
+  });
+}
+
+function routePath(base: BaseMap, loaded: LoadedMap, options: PreviewOptions): Pos[] {
+  const route =
+    options.route ??
+    (() => {
+      const spawn = base.entities.spawns?.[0];
+      if (spawn === undefined) return undefined;
+      const targets = [
+        ...(base.entities.objectives ?? []),
+        ...(base.entities.pois ?? []),
+      ];
+      const target =
+        targets.find((item) => item.pos[0] !== spawn.pos[0] || item.pos[1] !== spawn.pos[1]) ??
+        targets[0];
+      return target === undefined || target.id === spawn.id
+        ? undefined
+        : { from: spawn.id, to: target.id };
+    })();
+  if (route === undefined) return [];
+  const index = new MapIndex(loaded);
+  try {
+    if (base.profile.movement === 'platformer') {
+      const result = computePlatformRoute(index, route.from, route.to);
+      if (!result.found) return [];
+      const platforms = result.platforms;
+      return platforms
+        .map((id) => base.entities.platforms?.find((platform) => platform.id === id))
+        .filter((platform): platform is NonNullable<typeof platform> => platform !== undefined)
+        .map((platform) => [platform.pos[0] + platform.size[0] / 2, platform.pos[1]] as Pos);
+    }
+    const result = computeRoute(index, route.from, route.to);
+    return result.found ? result.path : [];
+  } catch {
+    return [];
+  }
+}
+
+function overlayElements(loaded: LoadedMap, scale: number, path: Pos[]): string {
+  const base = loaded.base;
+  const parts: string[] = [];
+  const [width, height] = base.coord.size;
+  if (loaded.walkable) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (loaded.walkable[y * width + x] === 1) {
+          parts.push(
+            `<rect x="${x * scale}" y="${y * scale}" width="${scale}" height="${scale}" fill="#1a9850" opacity="0.12"/>`,
+          );
+        }
+      }
+    }
+  }
+  const regions = base.layers.regions ?? [];
+  regions.forEach((region, index) => {
+    const points = region.polygon.map((point) => `${point[0] * scale},${point[1] * scale}`).join(' ');
+    parts.push(
+      `<polygon points="${points}" fill="${COLORS.region[index % COLORS.region.length]}" fill-opacity="0.08" stroke="${COLORS.region[index % COLORS.region.length]}" stroke-width="2"/>`,
+    );
+    const cx = region.polygon.reduce((sum, point) => sum + point[0], 0) / Math.max(1, region.polygon.length);
+    const cy = region.polygon.reduce((sum, point) => sum + point[1], 0) / Math.max(1, region.polygon.length);
+    parts.push(
+      `<text x="${cx * scale}" y="${cy * scale}" font-size="${Math.max(10, scale * 0.35)}" font-family="monospace" fill="#ffffff" stroke="#000000" stroke-width="2" paint-order="stroke">${escapeXml(region.id)}</text>`,
+    );
+  });
+  for (const choke of base.derived?.chokes ?? []) {
+    const x = (choke.pos[0] + 0.5) * scale;
+    const y = (choke.pos[1] + 0.5) * scale;
+    parts.push(`<circle cx="${x}" cy="${y}" r="${Math.max(3, scale * 0.2)}" fill="${COLORS.choke}"/>`);
+    parts.push(
+      `<text x="${x}" y="${y - Math.max(4, scale * 0.3)}" font-size="${Math.max(9, scale * 0.28)}" font-family="monospace" fill="#ffffff" stroke="#000000" stroke-width="2" paint-order="stroke">${escapeXml(choke.id)}</text>`,
+    );
+  }
+  if (path.length > 1) {
+    const points = path.map(([x, y]) => `${(x + 0.5) * scale},${(y + 0.5) * scale}`).join(' ');
+    parts.push(
+      `<polyline points="${points}" fill="none" stroke="${COLORS.route}" stroke-width="${Math.max(2, scale * 0.08)}" stroke-dasharray="${Math.max(4, scale * 0.16)},${Math.max(3, scale * 0.1)}"/>`,
+    );
+  }
+  const entity = (id: string, pos: Pos, color: string): void => {
+    const x = (pos[0] + 0.5) * scale;
+    const y = (pos[1] + 0.5) * scale;
+    parts.push(`<circle cx="${x}" cy="${y}" r="${Math.max(4, scale * 0.22)}" fill="${color}" stroke="#000000" stroke-width="1"/>`);
+    parts.push(
+      `<text x="${x + Math.max(3, scale * 0.2)}" y="${y - Math.max(3, scale * 0.2)}" font-size="${Math.max(10, scale * 0.3)}" font-family="monospace" fill="#ffffff" stroke="#000000" stroke-width="2" paint-order="stroke">${escapeXml(id)}</text>`,
+    );
+  };
+  for (const spawn of base.entities.spawns ?? []) entity(spawn.id, spawn.pos, COLORS.spawn);
+  for (const poi of base.entities.pois ?? []) entity(poi.id, poi.pos, COLORS.poi);
+  for (const objective of base.entities.objectives ?? []) entity(objective.id, objective.pos, COLORS.objective);
+  const legend = `${base.id} v${base.version} | ${base.game} | ${width}x${height} | scale ${scale}px/tile`;
+  parts.push(
+    `<rect x="8" y="8" width="${Math.min(width * scale - 16, 620)}" height="28" fill="#000000" opacity="0.65"/>`,
+  );
+  parts.push(
+    `<text x="16" y="28" font-size="14" font-family="monospace" fill="#ffffff">${escapeXml(legend)}</text>`,
+  );
+  return parts.join('\n');
+}
+
+export async function writePreviewArtifacts(
+  store: MapStore,
+  loaded: LoadedMap,
+  options: PreviewOptions = {},
+): Promise<{ pngPath: string; svgPath: string }> {
+  const dir = store.dirFor(loaded.base.id);
+  const visualPath = join(dir, 'visual.json');
+  let visual: { canvas?: [number, number]; tileSize?: number; renders?: { withCharacters?: string } } | undefined;
+  try {
+    visual = JSON.parse(await readFile(visualPath, 'utf8')) as typeof visual;
+  } catch {
+    visual = undefined;
+  }
+  const imageName = visual?.renders?.withCharacters ?? 'map.characters.png';
+  const imagePath = join(dir, imageName);
+  let scale = options.scale;
+  let imageWidth = 0;
+  let imageHeight = 0;
+  try {
+    const metadata = await sharp(imagePath).metadata();
+    imageWidth = metadata.width ?? 0;
+    imageHeight = metadata.height ?? 0;
+    if (scale === undefined && imageWidth > 0 && visual?.canvas?.[0] !== undefined) {
+      scale = visual.tileSize ?? imageWidth / loaded.base.coord.size[0];
+    }
+  } catch {
+    imageWidth = 0;
+    imageHeight = 0;
+  }
+  if (scale === undefined) scale = 8;
+  const path = routePath(loaded.base, loaded, options);
+  const elements = overlayElements(loaded, scale, path);
+  const svgPath = join(dir, 'preview.svg');
+  const pngPath = join(dir, 'preview.png');
+  if (imageWidth > 0 && imageHeight > 0) {
+    const overlaySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}">${elements}</svg>`;
+    const vectorSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}"><image href="${imageName}" width="${imageWidth}" height="${imageHeight}"/>${elements}</svg>`;
+    const baseImage = await sharp(imagePath).png().toBuffer();
+    const png = await sharp(baseImage)
+      .composite([{ input: Buffer.from(overlaySvg) }])
+      .png()
+      .toBuffer();
+    await writeFileAtomic(pngPath, png);
+    await writeFileAtomic(svgPath, `${vectorSvg}\n`);
+  } else {
+    const { renderSvg } = await import('./preview.ts');
+    const svg = renderSvg(loaded, { scale });
+    const png = await sharp(Buffer.from(svg)).png().toBuffer();
+    await writeFileAtomic(pngPath, png);
+    await writeFileAtomic(svgPath, `${svg}\n`);
+  }
+  await store.updateManifest(loaded.base.id, {
+    files: {
+      'preview.png': sha256(await readFile(pngPath)),
+      'preview.svg': sha256(await readFile(svgPath)),
+    },
+  });
+  return { pngPath, svgPath };
+}

@@ -1,0 +1,351 @@
+﻿# dsh-map
+
+面向 AI 的 2D 地图数据层与 DSH 插件。核心能力：
+
+- BASE 基准地图：导入、校验、版本、冻结、分块存储。
+- AI 查询：`MapIndex`、Map Card、near/nearest/search/where。
+- 导航：grid4/grid8 A*、Dijkstra、平台图 A*、jump/drop 路线。
+- 视觉建图：截图/视频/中间图 → 结构化 BASE + visual 数据 + 唯一地图图片。
+- DSH Web 插件：`map` / `nav` / `map_image` 工具。
+- 交付物：`validation.json`、`preview.png`、`preview.svg`、地图级 `README.md`。
+
+项目总览与变更记录：`PROJECT_OVERVIEW.md`。
+设计依据：`dsh-map-2d-design-v1.md`。
+
+## 快速开始
+
+需要 Node.js 22.15+（`zstd` 导入与 `.ts` 测试依赖该版本）。
+
+```powershell
+npm install
+npm test
+npm run typecheck
+npm run build
+```
+
+CLI：
+
+```powershell
+node lib/mapforge.js list
+node lib/mapforge.js validate rpg_dungeon_2
+node lib/mapforge.js verify rpg_dungeon_2
+node lib/mapforge.js preview rpg_dungeon_2
+```
+
+## 目录结构
+
+```text
+src/
+  map/
+    types.ts          BASE 类型与 schema 版本
+    schema.ts         运行时 schema/枚举/ID/边界校验
+    validate.ts       完整校验：连通性、坐标 round-trip、冻结哈希
+    store.ts          BASE 读写、分块存储、版本、原子写、冻结
+    bitboard.ts       walkable/solid 位图编解码
+    rle.ts            terrain 游程编解码
+    hash.ts           规范化 JSON + content/visual/files/freeze 哈希
+    visual-hash.ts    visual.bin 语义投影哈希
+    coord.ts          2D 坐标、仿射/单应、校准、round-trip
+    profile.ts        视角/移动/交互组合规则
+    grid.ts           栅格 BFS/可达性
+    calibrate.ts      从 visual/vision 数据推导 calibration
+    audit.ts          实体审计字段补齐与缺失统计
+    derive.ts         自动 regions/chokes/routes/distances
+    validation-report.ts B-01..B-22 验证报告
+    preview.ts        SVG 调试图
+    preview-image.ts  preview.png 叠加预览
+    deliverables.ts   finalize（validation + preview + README + meta）
+    visual-store.ts   写 visual 数据并更新 meta 哈希
+  import/             CSV / JSON / TMX / LDtk 导入
+  nav/                A*、路线、平台图
+  query/              MapIndex、near/nearest/search/resolve
+  card/               Map Card
+  tool/               map/nav/map_image 工具
+  vision/             SMB1 视频视觉建图
+  image/              截图建图、tile 模型、角色、visual 格式、渲染、感知去重
+  cli/                mapforge 命令行
+  fixtures/           合成地图生成器
+tests/                node:test 测试
+tools/                零依赖验证脚本（verify-map.mjs / hash-acceptance.mjs）
+samples/              示例与中间图
+config/               地图校正与 regions 覆盖
+maps/                 运行时地图库（生成，gitignore）
+```
+
+## BASE 数据格式
+
+```text
+maps/<map_id>/
+├─ base.json
+├─ chunks/<cx>_<cy>/
+│  ├─ walkable.bin     64×64 可走位图，stride=8
+│  ├─ solid.bin        64×64 横版实心位图，stride=8
+│  └─ terrain.rle      64×64 语义地形（void/floor/wall）
+├─ visual.json / visual.bin / visual.png / map.characters.png
+├─ preview.png
+├─ preview.svg
+├─ validation.json
+├─ README.md
+└─ meta.json
+```
+
+存储规则：
+
+- 所有二进制层只写 `chunks/`；不再使用根目录 `walkable.bin` / `solid.bin` / `terrain.rle`。
+- 每个 chunk 固定 64×64；边缘不足部分补 0；`stride=8`。
+- `chunk` 记录 `size=[64,64]` 与 `count=[cx,cy]`。
+- `game` 必须是稳定小写 ID（`^[a-z0-9][a-z0-9_.-]*$`），展示名在 `ext.game.name`。
+- 实体、区域、choke、route 可带：
+  ```json
+  "audit": { "source": "vision", "confidence": 0.85, "version": 1, "evidence": "..." }
+  ```
+- `derived` 保存 `chokes`、`routes`、`distances`、`region_adjacency`。
+
+### 坐标与校准
+
+- 栅格地图：整数 tile 坐标，`[x, y]`。
+- 横版地图：`coord.type=world2d`，`unit=tile`，`solid` 为 1 表示实心。
+- `coord.calibration` 必填：`affine2d`（6 个数）或 `homography3x3`（9 个数）矩阵 + `rmse`。
+- `coord.screen` 是校准后的像素域：截图地图为拼接 canvas，视频地图为裁剪帧。
+- 矩阵约定：tile 左上角 → 像素左上角；`screen_x = tx + x * tile_w`，`screen_y = ty + y * tile_h`。
+- 视觉地图必须是计量型校准；无截图来源的导入/合成地图用显式 `{"type":"none","matrix":[],"rmse":0}`。
+- `rpg_dungeon_2`：`screen=[1660,1725]`，`affine2d [64,0,446,0,64,255]`，rmse 0。
+
+### coverage 口径
+
+- `coverage.canvas`：拼接画布中有效源像素占比。
+- `coverage.content`：地图 bbox 内非空 tile 占比。
+- `coverage.walkable`：walkable tile / 非空 tile。
+
+### 哈希与冻结
+
+- `hash`（content hash，profile `dsh-map/hash/2`）：`sha256(规范化 base + 解码后的 walkable/solid/terrain)`。
+- 参与 content hash 前，必须从 `base.json` **物理删除** 以下键（不是设为 `null`）：
+  - 顶层：`hash`、`meta`、`version`、`name`、`ext`
+  - `meta` 内 5 个易变键：`status`、`verified_at`、`completed_at`、`completed_by`、`freeze_hash`
+  - 额外排除 3 个质量/溯源键：`confidence`、`source`、`author`
+- `meta` 整体不参与 content hash；`confidence/source/author` 不产生内容噪声。
+- Canonical JSON：递归按键名 UTF-16 code unit 升序；无空白；数组保持顺序；对象 `undefined` 键删除；数字用 ECMAScript `JSON.stringify` 语义（拒绝 NaN/Infinity）；输出 UTF-8。
+- 层顺序固定 `walkable`、`solid`、`terrain`；每层 `width*height`、行优先；walkable/solid 为 `0/1`，terrain 为 `0=void/1=floor/2=wall`。v2 追加 `name\0byteLength\0` 帧；hash 使用解码后的每格 1 字节，不依赖 bitboard 的 LSB-first 位序、字节序或 chunk padding。
+- `visual_hash`：对 `visual.json` + `visual.bin` 做语义投影（tileSize/origin/grid/screen/calibration、每格纹理 hash、按 id 排序的角色及 sprite hash）；排除 timings/warnings/atlas 索引/PNG 字节。`visual.bin` 的 terrain 与角色记录因此被冻结覆盖。
+- 权责（方案 A 分层实现）：`visual.bin` 的 terrain/角色语义进入 `visual_hash` 并参与 `freeze_hash`；`visual.png` / `map.characters.png` 仍是派生物，由 `meta.files` 校验字节一致性。
+- `freeze_hash`：`visual_hash == null ? content_hash : sha256("dsh-map/freeze/2\n" + content_hash + "\n" + visual_hash)`。
+- `meta.files` 记录所有交付文件的 SHA-256；`visual.*` 也在其中。`mapforge verify <id> --files` 或 `node tools/verify-map.mjs maps/<id>` 可逐文件校验。
+- Phase 4 验收：`npm run build` 后运行 `node tools/hash-acceptance.mjs maps/<id>`，断言“删除 5 键 vs 设为 null”同 hash、confidence/source/author/version/name/ext 不变 hash、内容变更必变 hash，并跑 `verify`。
+- 完整可复制规范同时写入每张地图的 `README.md` 和 `validation.json` 的 `hash_spec` 字段。
+- `draft`：可反复保存，版本号递增；content hash 不随版本/名称/元数据变化。
+- `completed`：写入 `freeze_hash`；之后 `save` 返回 `BASE_FROZEN`；内容或视觉语义被篡改时加载返回 `FREEZE_HASH_MISMATCH`；逐文件篡改由 `verify` 报告 `FILES_HASH_MISMATCH` / `FILE_MISSING`。
+- `completed` 不可通过手改 `base.json` 降级回 `draft`。旧 profile `dsh-map/hash/1` 仍可读取；`mapforge rehash <id>|--all` 升级到 v2。
+
+### meta.json
+
+包含：
+
+- `schema`、`map_id`、`version`、`status`、`hash`、`hash_profile`、`hashes`（content/visual/files/freeze）、`freeze_hash`
+- `source`、`game`
+- `created_at`、`updated_at`
+- `tool: {name, version}`
+- `validation: {pass, fail, skip}`
+- `visual`（视觉地图）
+- `files`：base、chunks、visual、preview、validation、README 等哈希
+
+## CLI
+
+```powershell
+# 合成地图
+mapforge init <id> --preset empty|maze|rooms|choke --width N --height N --seed N
+                  --name S [--game ID] [--freeze] [--out maps]
+
+# 导入
+mapforge import <file> --id <id> --name S [--game ID]
+                       --format csv|json|tmx|ldtk
+                       --walkable-mode solid|open
+                       --level <ldtk-level-id> [--freeze] [--out maps]
+
+# 视觉建图（SMB1 1-1 默认参数）
+mapforge vision <video> --id <id> --name S [--game ID]
+                    --crop 1200x970+360+38 --tile 75x70 --origin 38,7
+                    --fps 10 --hud-rows 2 --height 15
+                    --min-confidence 0.55 --max-shift 6
+                    --jump-height 4 --jump-distance 5
+                    [--overrides config/smb1_1_1.overrides.json]
+                    [--ffmpeg PATH] [--freeze] [--no-preview] [--out maps]
+
+# 截图建图
+mapforge build-image --id <id> [--input DIR] [--pattern GLOB] [--stitched FILE]
+                     [--name S] [--game ID] [--game-name S] [--tile auto|N]
+                     [--characters "C1:player:7,6;C2:npc:screen:510,447"]
+                     [--no-characters] [--no-crop] [--dedup 0|50-100]
+                     [--source-scale N] [--max-shift N] [--out maps]
+
+# 校准 / 迁移 / 派生 / 交付 / 校验
+mapforge calibrate <id> [--all] [--dry-run] [--out maps]
+mapforge migrate-layout <id> [--all] [--game ID] [--game-name S] [--out maps]
+mapforge derive <id> [--all] [--out maps]
+mapforge finalize <id> [--all] [--out maps]
+mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze] [--json] [--out maps]
+mapforge rehash <id>|--all [--dry-run] [--out maps]
+mapforge validate <id> [--out maps]
+mapforge freeze <id> --by S [--out maps]
+mapforge preview <id> [--scale 8] [--file PATH] [--out maps]
+mapforge status <id> [--out maps]
+mapforge list [--out maps]
+```
+
+## 截图建图
+
+当前 `rpg_dungeon_2` v11 的 canonical 入口是已拼好的中间图：
+
+```powershell
+node lib/mapforge.js build-image --id rpg_dungeon_2 `
+  --stitched samples/rpg-dungeon-2/stitched.png `
+  --characters "C1:player:screen:510,447;C2:npc:screen:958,1215" `
+  --source-scale 2 --dedup 95 `
+  --game rpg_maker_vxace_dungeon --game-name "RPG Maker VX Ace Dungeon" `
+  --out maps
+```
+
+流程：
+
+1. 自动裁掉截图外圈黑边，按检测到的 tile 网格对齐内容 bbox。
+2. `origin` 归一为 `[0,0]`，`coord.size` 只覆盖真实内容（rpg 为 14×18）。
+3. `screen` 保留原始拼接画布尺寸，`calibration` 记录内容 bbox 在原始画布中的偏移。
+4. 固定 64×64 网格切图，不做单 tile bbox/居中；边缘不足补 0。
+5. `--dedup 95` 使用 pHash + 颜色直方图 + 平移容忍 SSIM 做感知去重，并做传递闭包聚类；`0` 关闭感知合并，50–100 为相似度百分比。
+6. `--source-scale 2` 记录源截图是 2x 缩放；64 截图像素 = 32 原生像素 = 1 个逻辑 tile。
+7. 自动生成 regions/chokes/routes，并写入 `chunks/`、`derived`。
+8. `finalize` 生成 `preview.png`、`preview.svg`、`validation.json`、`README.md`。
+
+角色种子支持两种坐标：
+
+- `C1:player:7,6`：tile 坐标。
+- `C2:npc:screen:510,447`：拼接图/屏幕像素，通过 `coord.calibration` 反投影为 tile。
+
+输出规则：
+
+- 地图和角色同一份 BASE/visual 存储；不再生成 `characters.json` / `characters.png`。
+- 只保留 `map.characters.png`，不再生成地形版 `map.png`。
+- `map.characters.png` 只从 `base.json + visual.json + visual.bin + visual.png` 渲染。
+- 外圈黑边裁掉；地图内部黑底（void）保留。
+- `coord.size` / `visual.grid` 只表示内容 bbox。
+- `visual.json` 记录 `tileSize`、`origin`、`grid`、`screen`、`calibration`、`sourceBounds`、`contentBounds`、`coverage`、`rawTextures`、`uniqueTextures`、`mergedTextures`、`dedupAuditPairs`、角色和 timings。
+- `visual.json.characters[].source` 区分 `detected` 与 `seed`，记录 `coords/tile/pixel/path`。
+- `terrain.rle` 与 `base.layers.terrain.legend` 提供 floor/wall/void 语义；纹理索引在 `visual.bin`。
+- tile 尺度证据：rpg 截图窗口约 1080×830，是 RPG Maker VX Ace 544×416 的 2x 缩放；因此 64 截图像素 = 32 原生像素 = 1 个逻辑 tile，64×64 patch 内的 2×2 是装饰纹理而不是 2×2 个逻辑 tile。
+- 当前 `rpg_dungeon_2` 没有可靠 portal 证据，`entities.portals` 显式为 `[]`；不要编造 `X*`。
+
+## 区域覆盖
+
+- 自动区域：对 walkable 做 1 次腐蚀切断走廊，再取连通块 bbox；密集地图会自动合并重叠 bbox。
+- 手工覆盖：`config/<map_id>.regions.json`，优先级最高；格式见 `config/README.md`。
+
+## 存储迁移与交付
+
+旧地图一次性迁移到 chunks/ 布局：
+
+```powershell
+node lib/mapforge.js migrate-layout --all --out maps
+```
+
+迁移后生成 regions/chokes/derived routes 并产出交付物：
+
+```powershell
+node lib/mapforge.js derive --all --out maps
+node lib/mapforge.js finalize --all --out maps
+```
+
+`migrate-layout` 会写入稳定 game ID、实体 audit、chunks/ + stride 8；`derive` 生成 regions/chokes/routes/distances；`finalize` 生成 `preview.png`、`preview.svg`、`validation.json`、`README.md`。
+
+## 导入格式
+
+### CSV
+
+- 数字：`0 = 墙`，`1 = 可走`。
+- 字符：`.`、空格、`1 = 可走`；`#`、`X`、`x`、`0 = 墙`。
+- 行宽必须一致；未知字符按墙处理并给出 warning。
+
+### JSON
+
+```json
+{
+  "width": 20,
+  "height": 12,
+  "walkable": ["....", ".##."],
+  "terrain": [0, 1, 1, 0],
+  "entities": {
+    "spawns": [{ "id": "S1", "pos": [1, 1] }],
+    "pois": [{ "id": "P1", "pos": [8, 8], "kind": "shop", "name": "Iron Shop" }]
+  },
+  "regions": [
+    { "id": "R1", "name": "room", "polygon": [[0, 0], [4, 0], [4, 4]], "tags": ["safe"] }
+  ]
+}
+```
+
+`walkable` 支持行字符串、二维数组或一维 0/1 数组。
+
+### TMX / LDtk
+
+- TMX：`collision/wall/solid/blocked` 为实体障碍，`walkable/floor/ground/nav` 为可走层。
+- 支持 `csv`、`base64`（`zlib`/`gzip`/`zstd`）和 XML `<tile>` 数据。
+- LDtk：选择 `IntGrid` 层；`--level` 选择关卡；实体转 `spawns`/`pois`。
+- 不支持 infinite map、外部 tileset 图像解码。
+
+## 查询与导航
+
+- `MapIndex`：实体 ID、name、kind/group、坐标解析，`resolve("P1")`/`resolve("12,8")`。
+- `renderCard`：固定 section 顺序；brief/full/region；超限 top-k；RULE 含 terrain legend。
+- `astar`/`dijkstra`：grid4/grid8，对角代价 √2，`corner_cutting` 可配置，支持 cost 层。
+- `computeRoute`：栅格路线、地标、代价、步骤。
+- `computePlatformRoute`：平台图 A*，jump/drop 边，返回平台序列和 jump link。
+
+## DSH Web 插件
+
+本包同时是一个 Cordis bundle：
+
+```json
+"dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+```
+
+开发期建议使用隔离 DSH home：
+
+```powershell
+$env:DSH_HOME='D:\opencode\MAP\.dsh-dev'
+$env:DSH_MAP_ROOT='D:\opencode\MAP\maps'
+dsh plugin --profile web add "link:D:/opencode/MAP"
+dsh web --no-open
+```
+
+地图根目录解析顺序：`DSH_MAP_ROOT` > `config.root` > 当前目录 `maps/` > 包内 `../maps` > `$DSH_HOME/dsh-map/maps`。
+
+工具：
+
+- `map`：`status|list|card|near|search|where`
+- `nav`：`route|reach|nearest|why`
+- `map_image`：`build`，从截图/中间图生成结构化地图与图片
+
+## 并发与多 Agent
+
+- `map` / `nav` 只读，可并发读取同一 `DSH_MAP_ROOT`。
+- 同一 `map_id` 只能有一个 writer；不要并发运行 `vision` / `build-image` / `freeze`。
+- `MapStore` 同一 `map_id` 的 `load/save/freeze` 串行；跨进程仍遵循单写者。
+- 视觉建图是离线一次性操作，不进入运行时每帧循环。
+
+## 当前状态
+
+- M0 基线、M1 查询/导航、M2 DSH Web 插件、M3 SMB1 视频建图、M4 文件导入已完成。
+- P0：校准、内容 bbox、tile 尺度、感知去重、语义地形已完成。
+- P1：chunks/stride 8、稳定 game ID、实体 audit、regions/chokes/routes、validation、preview、地图 README 已完成。
+- 全库 hash profile：`dsh-map/hash/2`；`mapforge verify --all` 通过。
+- `smb1_1_1` v5：191×15，solid 550，platforms 65，pipes 6，jump links 274；S1→G1 35.4t / 21 jumps；content `sha256:6cabf67f…`。
+- `rpg_dungeon_2` v11：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C1 `[1,3]`、C2 `[8,15]`；4 regions、7 chokes、3 routes；纹理 22/201；content `sha256:0ff4355b…`、visual `sha256:54ecdb62…`。
+- `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
+- M5 DYN/VAR/LOG、M6 多视角/UI 尚未完成。
+
+## 安全边界
+
+- 所有读写限制在工作区（默认 `maps/`）；地图 ID 使用 `^[a-z0-9][a-z0-9_]*$`，阻止路径穿越。
+- chunk 目录名由整数坐标生成，不接受用户路径。
+- 不注入游戏进程、不读游戏内存、不使用在线反作弊环境。
+- 视觉路线只读用户提供的截图/视频；不解析 ROM、不破解 DRM。
+- 采样文件 `samples/` 与 `test-resources/` 只用于本地测试。

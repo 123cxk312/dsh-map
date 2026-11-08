@@ -1,0 +1,164 @@
+import type { Pos } from '../map/types.ts';
+import { MapIndex, type IndexedEntity, type PointRef, type ResolvedPoint } from '../query/index.ts';
+import { astar } from './astar.ts';
+
+export interface RouteOptions {
+  cornerCutting?: boolean;
+  cost?: ArrayLike<number>;
+  blocked?: Uint8Array;
+  landmarkRadius?: number;
+  landmarks?: number;
+}
+
+export interface RouteResult {
+  found: boolean;
+  from: ResolvedPoint;
+  to: ResolvedPoint;
+  path: Pos[];
+  cost: number;
+  steps: number;
+  landmarks: IndexedEntity[];
+  text: string;
+  reason?: string;
+}
+
+function entityBuckets(index: MapIndex): Map<number, IndexedEntity[]> {
+  const [width] = index.map.base.coord.size;
+  const buckets = new Map<number, IndexedEntity[]>();
+  for (const entity of index.entities) {
+    const key = entity.pos[1] * width + entity.pos[0];
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(entity);
+    buckets.set(key, bucket);
+  }
+  return buckets;
+}
+
+function findLandmarks(
+  index: MapIndex,
+  path: Pos[],
+  from: ResolvedPoint,
+  to: ResolvedPoint,
+  radius: number,
+  limit: number,
+): IndexedEntity[] {
+  if (limit <= 0) return [];
+  const [width, height] = index.map.base.coord.size;
+  const buckets = entityBuckets(index);
+  const excluded = new Set<string>();
+  if (from.entity) excluded.add(from.entity.id);
+  if (to.entity) excluded.add(to.entity.id);
+  const seen = new Set<string>(excluded);
+  const result: IndexedEntity[] = [];
+  const radiusSquared = radius * radius;
+  const cellRadius = Math.max(1, Math.min(16, Math.ceil(Number.isFinite(radius) ? radius : 1.5)));
+
+  for (const [x, y] of path) {
+    for (let oy = -cellRadius; oy <= cellRadius; oy++) {
+      for (let ox = -cellRadius; ox <= cellRadius; ox++) {
+        const nx = x + ox;
+        const ny = y + oy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        for (const entity of buckets.get(ny * width + nx) ?? []) {
+          if (seen.has(entity.id)) continue;
+          const dx = entity.pos[0] - x;
+          const dy = entity.pos[1] - y;
+          if (dx * dx + dy * dy > radiusSquared) continue;
+          seen.add(entity.id);
+          result.push(entity);
+          if (result.length >= limit) return result;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+export function computeRoute(
+  index: MapIndex,
+  fromRef: PointRef,
+  toRef: PointRef,
+  options: RouteOptions = {},
+): RouteResult {
+  const from = index.resolve(fromRef);
+  const to = index.resolve(toRef);
+  const walkable = index.map.walkable;
+  const movement = index.map.base.profile.movement;
+
+  if (!walkable) {
+    return {
+      found: false,
+      from,
+      to,
+      path: [],
+      cost: Number.POSITIVE_INFINITY,
+      steps: 0,
+      landmarks: [],
+      text: `NO_WALKABLE ${from.label} -> ${to.label}`,
+      reason: 'NO_WALKABLE',
+    };
+  }
+  if (movement !== 'grid4' && movement !== 'grid8') {
+    return {
+      found: false,
+      from,
+      to,
+      path: [],
+      cost: Number.POSITIVE_INFINITY,
+      steps: 0,
+      landmarks: [],
+      text: `UNSUPPORTED_MOVEMENT ${movement}`,
+      reason: 'UNSUPPORTED_MOVEMENT',
+    };
+  }
+
+  const [width, height] = index.map.base.coord.size;
+  const result = astar({
+    walkable,
+    width,
+    height,
+    start: from.pos,
+    goal: to.pos,
+    movement,
+    cornerCutting: options.cornerCutting ?? index.map.base.rules.corner_cutting,
+    ...(options.cost === undefined ? {} : { cost: options.cost }),
+    ...(options.blocked === undefined ? {} : { blocked: options.blocked }),
+  });
+
+  if (!result.found) {
+    return {
+      found: false,
+      from,
+      to,
+      path: [],
+      cost: Number.POSITIVE_INFINITY,
+      steps: 0,
+      landmarks: [],
+      text: `NO_PATH ${from.label} -> ${to.label}`,
+      reason: 'NO_PATH',
+    };
+  }
+
+  const landmarks = findLandmarks(
+    index,
+    result.path,
+    from,
+    to,
+    options.landmarkRadius ?? 1.5,
+    options.landmarks ?? 4,
+  );
+  const steps = Math.max(0, result.path.length - 1);
+  const via = landmarks.length > 0 ? ` via ${landmarks.map((entity) => entity.id).join(',')}` : '';
+  const text = `R ${from.label} -> ${to.label}${via} | ${result.cost.toFixed(1)}t | ${steps} steps`;
+
+  return {
+    found: true,
+    from,
+    to,
+    path: result.path,
+    cost: result.cost,
+    steps,
+    landmarks,
+    text,
+  };
+}

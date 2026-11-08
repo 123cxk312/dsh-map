@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { attachBinaryLayers, createBase } from '../src/import/common.ts';
+import { MapStore } from '../src/map/store.ts';
+import { handleMap } from '../src/tool/map.ts';
+import { handleNav } from '../src/tool/nav.ts';
+import { cleanup, tempDir } from './helpers.ts';
+
+async function toolStore(): Promise<{ store: MapStore; dir: string }> {
+  const dir = await tempDir();
+  const walkable = new Uint8Array(64).fill(1);
+  const base = createBase(8, 8, { id: 'tool_map', name: 'Tool map', source: 'manual' });
+  attachBinaryLayers(base, { walkable });
+  base.entities = {
+    spawns: [{ id: 'S1', pos: [0, 0] }],
+    objectives: [{ id: 'G1', pos: [7, 0], kind: 'goal', name: 'flagpole' }],
+    pois: [
+      { id: 'P1', pos: [4, 4], kind: 'shop', name: 'Iron Shop' },
+      { id: 'P2', pos: [7, 7], kind: 'home', name: 'Home' },
+    ],
+  };
+  base.derived = { chokes: [{ id: 'K1', pos: [2, 2], width: 1 }] };
+  const store = new MapStore(dir);
+  await store.save(base, { walkable });
+  return { store, dir };
+}
+
+test('map tool status/list/card/near/search/where', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    const status = await handleMap({ op: 'status', map_id: 'tool_map' }, store);
+    assert.match(status.text, /^MAP tool_map v1 draft 8x8 grid8/);
+    assert.equal(status.meta.status, 'draft');
+
+    const list = await handleMap({ op: 'status' }, store);
+    assert.match(list.text, /^MAPS 1\n/);
+    assert.match(list.text, /tool_map v1 draft 8x8/);
+
+    const card = await handleMap({ op: 'card', map_id: 'tool_map', scope: 'brief' }, store);
+    assert.match(card.text, /^\[MAP tool_map v1/);
+    assert.equal(card.meta.scope, 'brief');
+
+    const near = await handleMap({ op: 'near', map_id: 'tool_map', at: 'S1', radius: 6 }, store);
+    assert.match(near.text, /^NEAR tool_map S1 r=6/);
+    assert.match(near.text, /P1 shop "Iron Shop" \(4,4\)/);
+
+    const search = await handleMap({ op: 'search', map_id: 'tool_map', q: 'iron' }, store);
+    assert.match(search.text, /^SEARCH tool_map "iron"/);
+    assert.match(search.text, /P1 poi shop "Iron Shop"/);
+
+    const groupSearch = await handleMap({ op: 'search', map_id: 'tool_map', q: 'poi' }, store);
+    assert.match(groupSearch.text, /P1 poi/);
+    assert.match(groupSearch.text, /P2 poi/);
+
+    const objectiveSearch = await handleMap({ op: 'search', map_id: 'tool_map', q: 'flagpole' }, store);
+    assert.match(objectiveSearch.text, /G1 objective goal "flagpole"/);
+
+    const where = await handleMap({ op: 'where', map_id: 'tool_map', at: 'P1' }, store);
+    assert.match(where.text, /^AT P1 \(4,4\) map=tool_map kind=shop/);
+
+    const coordWhere = await handleMap({ op: 'where', map_id: 'tool_map', at: '2,3' }, store);
+    assert.equal(coordWhere.text, 'AT (2,3) map=tool_map');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('map tool reports actionable errors', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    const missing = await handleMap({ op: 'card', map_id: 'missing' }, store);
+    assert.match(missing.text, /^E MAP_NOT_FOUND: no map missing\. Next:/);
+    assert.equal(missing.meta.code, 'MAP_NOT_FOUND');
+
+    const bad = await handleMap({ op: 'wat' }, store);
+    assert.match(bad.text, /^E BAD_REQUEST: unknown map op: wat/);
+
+    const noAt = await handleMap({ op: 'near', map_id: 'tool_map' }, store);
+    assert.match(noAt.text, /^E BAD_REQUEST: at is required/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('nav tool route/reach/nearest/why', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    const route = await handleNav({ op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1' }, store);
+    assert.match(route.text, /^R S1 -> P1/);
+    assert.ok(Array.isArray(route.meta.path));
+    assert.ok((route.meta.path as unknown[]).length > 1);
+
+    const reach = await handleNav({ op: 'reach', map_id: 'tool_map', from: 'S1', to: 'P1' }, store);
+    assert.match(reach.text, /^YES S1 -> P1/);
+    assert.equal(reach.meta.found, true);
+
+    const nearest = await handleNav(
+      { op: 'nearest', map_id: 'tool_map', at: 'S1', kinds: ['poi'], k: 1 },
+      store,
+    );
+    assert.match(nearest.text, /^NEAREST tool_map S1/);
+    assert.match(nearest.text, /P1 shop/);
+
+    const why = await handleNav({ op: 'why', map_id: 'tool_map', from: 'S1', to: 'P1' }, store);
+    assert.match(why.text, /^WHY S1 -> P1 \| cost=/);
+
+    const unknown = await handleNav({ op: 'route', map_id: 'tool_map', from: 'S1', to: 'NOPE' }, store);
+    assert.match(unknown.text, /^E UNKNOWN_ID/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('tool config can supply a default map', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    const card = await handleMap({ op: 'card' }, store, { defaultMap: 'tool_map' });
+    assert.match(card.text, /^\[MAP tool_map/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('tool reports invalid maps and invalid ids distinctly', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    await mkdir(join(dir, 'bad_map'));
+    await writeFile(join(dir, 'bad_map', 'base.json'), '{ not json');
+    const bad = await handleMap({ op: 'status', map_id: 'bad_map' }, store);
+    assert.equal(bad.meta.code, 'MAP_INVALID');
+
+    const invalid = await handleMap({ op: 'status', map_id: '../evil' }, store);
+    assert.equal(invalid.meta.code, 'INVALID_MAP_ID');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('nav failures include a stable meta.code', async () => {
+  const dir = await tempDir();
+  try {
+    const walkable = new Uint8Array(64).fill(1);
+    for (let y = 0; y < 8; y++) walkable[y * 8 + 4] = 0;
+    const base = createBase(8, 8, { id: 'tool_blocked', name: 'Blocked', source: 'manual' });
+    attachBinaryLayers(base, { walkable });
+    base.entities = { spawns: [{ id: 'S1', pos: [0, 0] }] };
+    const store = new MapStore(dir);
+    await store.save(base, { walkable });
+
+    const route = await handleNav({ op: 'route', map_id: 'tool_blocked', from: 'S1', to: '7,0' }, store);
+    assert.match(route.text, /^E NO_PATH/);
+    assert.equal(route.meta.code, 'NO_PATH');
+    assert.equal(route.meta.found, false);
+
+    const reach = await handleNav({ op: 'reach', map_id: 'tool_blocked', from: 'S1', to: '7,0' }, store);
+    assert.match(reach.text, /^NO S1 -> \(7,0\)/);
+    assert.equal(reach.meta.code, 'NO_PATH');
+  } finally {
+    await cleanup(dir);
+  }
+});

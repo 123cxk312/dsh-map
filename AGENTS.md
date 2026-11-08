@@ -1,0 +1,132 @@
+# dsh-map 多 Agent 工作协议
+
+目标：建图/校正与运行时查询/导航解耦，允许多个 agent 共享同一地图库，同时避免并发写入损坏 BASE。
+
+## 会话重启协议
+
+- 每次新会话/重启后，先读取 chat memory：
+  - 优先使用 opencode-mem 自动注入的 `memory_context`；
+  - 信息不足时调用 `memory` 的 search/list 检索当前项目状态。
+- 同时读取 `AGENTS.md`、`README.md` 和当前任务状态。
+- 开始 build/修改前，先汇报：当前目标、最近成果、未完成事项、已知风险。
+- 未确认状态前，不直接开始改文件。
+
+## 外部资料
+
+- 进行大规划、选型或性能优化时，先用 anysearch 搜索相关论文、开源工具和资料。
+- 方案中记录检索到的关键结论与取舍，不要只凭经验。
+- anysearch 已配置在 `C:\Users\liudl\.config\opencode\opencode.json` 的 `mcp.anysearch`。
+
+## 角色
+
+### map-builder（建图/校正）
+
+- 负责：`src/vision/`、`src/image/`、`maps/<id>/`、`vision.json`、`visual.json`、地图版本。
+- 可以运行：
+  - `npm run mapforge -- vision <video> --id <id> ... --overrides config/<id>.overrides.json`
+  - `npm run mapforge -- build-image --input <dir> --pattern <glob> --id <id>`
+  - `npm run mapforge -- validate <id>`
+  - `npm run mapforge -- preview <id>`
+- 规则：
+  - 同一 `map_id` 只能有一个 writer；不要并发运行 `vision`、`build-image` 或 `freeze`。
+  - 修改后必须 `validate`，并在交接中写：map_id、version、size、unknown、route 结果。
+  - 不直接改真实 DSH profile；开发使用 `DSH_HOME=D:\opencode\MAP\.dsh-dev`。
+  - 视觉建图必须同时产出结构化地图（`base.json` + 二进制层）和图片；图片必须由结构化数据渲染，不允许只做截图拼接。
+
+### map-runtime（运行时查询/导航）
+
+- 负责：`map` / `nav` 工具的行为验证、并发、性能、DSH Web 联调。
+- 只读：不写 `maps/`、不运行 `vision`、不运行 `freeze`。
+- 可以运行：
+  - `handleMap` / `handleNav` 的脚本或 DSH Web 会话。
+  - `DSH_MAP_ROOT=D:\opencode\MAP\maps` 下的并发查询。
+- 交接内容：route/card/near 结果、耗时、并发结果、错误码。
+
+### qa（质量门禁）
+
+- 只读审计，负责 `npm test`、`npm run typecheck`、`npm run build`、代码/文档检查。
+- 可以指出问题，但默认不直接修；修复由主 agent 或 map-builder 执行。
+
+## 共享约束
+
+- 地图库根：`D:\opencode\MAP\maps`。
+- 默认地图：`smb1_1_1`（SMB1 1-1，draft）。
+- 运行时工具只读；建图是离线一次性操作。
+- 同一地图单写者；不同地图可并行。
+- 所有输出在 `D:\opencode\MAP`；`test-resources` 原文件不改。
+- 所有 2D 地图必须有 `coord.calibration`：视觉地图用真实 `affine2d/homography3x3` + `coord.screen` + `rmse`；导入/合成地图用显式 `type:"none"`。
+- 视觉/截图建图必须通过 B-02：1000 点 round-trip，max ≤1 tile、p95 ≤0.5 tile。
+- 旧地图缺校准先运行 `mapforge calibrate <id>`，不要手改 `base.json` 绕过 hash。
+- content hash 固定 profile `dsh-map/hash/2`：哈希前物理删除顶层 `hash/meta/version/name/ext`；meta 内删除 5 个易变键 `status/verified_at/completed_at/completed_by/freeze_hash`，并额外排除 `confidence/source/author`；禁止用 `null` 代替删除。
+- `visual_hash` 覆盖 visual.bin 的 terrain/角色语义；`freeze_hash = content + visual`（无 visual 时等于 content）。视觉地图采用方案 A 分层：语义进 freeze，PNG 派生物走 meta.files。旧地图用 `mapforge rehash <id>|--all` 升级。
+- 交付前运行 `mapforge verify <id> --files` 或 `node tools/verify-map.mjs maps/<id>`；`meta.files` 必须与实际文件一致。
+- 截图建图默认裁掉外圈黑边，`coord.size == visual.grid`，`visual.origin == [0,0]`；不要用截图窗口尺寸当地图尺寸。
+- tile 尺度必须记录证据：rpg 截图为 2x 缩放，64 截图像素 = 32 原生像素 = 1 逻辑 tile；不要直接把原生 32px 当成截图网格。
+- 二进制层只写 `chunks/<cx>_<cy>/`，固定 64×64、`stride=8`；不再读根目录 `walkable.bin` / `solid.bin` / `terrain.rle`。
+- `game` 必须是稳定小写 ID；`rpg_dungeon_2` 固定 `rpg_maker_vxace_dungeon`。
+- 每个实体/区域/choke/route 必须有 `audit: {source, confidence, version}`。
+- 必须生成 regions/chokes/derived routes、`validation.json`（B-01..B-22）、`preview.png`、`preview.svg`、地图级 `README.md`。
+- `config/<map_id>.regions.json` 优先级最高；自动 regions 只在没有覆盖时使用。
+- 切图固定按全局 64×64 网格，不做单 tile bbox/居中；去重必须用 pHash + 直方图 + 平移容忍 SSIM，并做传递闭包聚类，`dedupAuditPairs` 必须为 0。
+
+### 视觉建图输出契约
+
+- 地图和角色不分家：角色写入同一份 `base.json` / `visual.json` / `visual.bin`。
+- 不再生成独立的 `characters.json` / `characters.png`。
+- 一次 build 输出：
+  - `base.json`
+  - `walkable.bin`
+  - `visual.json`
+  - `visual.bin`（地形层 + 角色层）
+  - `visual.png`（地形 tile + 角色 sprite 的统一 atlas）
+  - `map.characters.png`（唯一地图图片：地形 + 角色）
+  - `meta.json`
+- 只保留 `map.characters.png`；不再生成地形版 `map.png`。
+- `map.characters.png` 必须由 `base.json + visual.json + visual.bin + visual.png` 渲染。
+- 外圈黑边裁掉，地图内部黑底（void）保留；角色不烘焙进地形 tile。
+
+### 事实与文档
+
+- 禁止幻觉：结论必须来自实际命令输出、文件内容或可复现验证；不确定时先验证，无法验证时明确标注。
+- 每次新增、删除或修改功能/文件/接口/目录结构后，必须同步更新 `PROJECT_OVERVIEW.md`。
+- `PROJECT_OVERVIEW.md` 是项目总览与变更记录；README 只保留使用说明。
+
+## Chat Memory 压缩
+
+- 完成任务后，memory 只保留：Request、Outcome、Verification、Next。
+- 每条控制在 6–8 行；不写完整命令输出、逐步调试、临时路径、重复证据和已废弃尝试。
+- 必须记录可验证信息：地图版本、关键文件、测试数、typecheck/build/validate/冒烟结果。
+- 没有未完成项时省略 Next；有风险时只写结论和下一步。
+
+## 交接格式
+
+```text
+role: map-builder | map-runtime | qa
+map: <map_id> v<version>
+status: ok | issue
+findings:
+- ...
+next:
+- ...
+```
+
+## 当前默认命令
+
+```powershell
+npm test
+npm run typecheck
+npm run build
+
+npm run mapforge -- validate smb1_1_1 --out maps
+npm run mapforge -- verify smb1_1_1 --out maps
+npm run mapforge -- verify --all --out maps
+npm run mapforge -- rehash --all --out maps
+npm run mapforge -- calibrate --all --dry-run --out maps
+npm run mapforge -- calibrate --all --out maps
+npm run mapforge -- migrate-layout --all --out maps
+npm run mapforge -- derive --all --out maps
+npm run mapforge -- finalize --all --out maps
+npm run mapforge -- build-image --id rpg_dungeon_2 --stitched samples/rpg-dungeon-2/stitched.png --characters "C1:player:screen:510,447;C2:npc:screen:958,1215" --source-scale 2 --dedup 95 --game rpg_maker_vxace_dungeon --game-name "RPG Maker VX Ace Dungeon" --out maps
+$env:DSH_HOME='D:\opencode\MAP\.dsh-dev'
+dsh web --no-open
+```

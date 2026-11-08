@@ -1,0 +1,269 @@
+import type { MapStore } from '../map/store.ts';
+import { computePlatformRoute } from '../nav/platform.ts';
+import { computeRoute } from '../nav/route.ts';
+import { MapIndex } from '../query/index.ts';
+import type { ToolConfig, ToolDefinition, ToolExec, ToolResult } from './definitions.ts';
+import { OUTPUT_SCHEMA, renderResult } from './definitions.ts';
+import {
+  booleanArg,
+  checkAborted,
+  errorResult,
+  integerArg,
+  isToolResult,
+  pointArg,
+  resolveMapId,
+  stringArg,
+  stringArrayArg,
+  toErrorResult,
+} from './helpers.ts';
+
+const NAV_OPS = ['route', 'reach', 'nearest', 'why'] as const;
+
+async function loadIndex(
+  store: MapStore,
+  config: ToolConfig,
+  input: Record<string, unknown>,
+): Promise<{ index: MapIndex } | ToolResult> {
+  const mapId = await resolveMapId(store, stringArg(input.map_id), config);
+  if (isToolResult(mapId)) return mapId;
+  return { index: new MapIndex(await store.load(mapId)) };
+}
+
+function routeMeta(
+  mapId: string,
+  version: number,
+  hash: string,
+  from: [number, number],
+  to: [number, number],
+  cost: number,
+  steps: number,
+  landmarks: string[],
+  path: Array<[number, number]>,
+): Record<string, unknown> {
+  return { map_id: mapId, version, hash, from, to, cost, steps, landmarks, path };
+}
+
+async function platformRoute(
+  loaded: { index: MapIndex },
+  from: NonNullable<ReturnType<typeof pointArg>>,
+  to: NonNullable<ReturnType<typeof pointArg>>,
+  explain: boolean,
+): Promise<ToolResult> {
+  const base = loaded.index.map.base;
+  const result = computePlatformRoute(loaded.index, from, to);
+  const meta = {
+    map_id: base.id,
+    version: base.version,
+    hash: base.hash,
+    found: result.found,
+    reason: result.reason ?? null,
+    from: result.from.pos,
+    to: result.to.pos,
+    cost: result.found ? result.cost : null,
+    jumps: result.jumps,
+    platforms: result.platforms,
+    links: result.links,
+  };
+  if (!result.found) {
+    const code = result.reason ?? 'NO_PATH';
+    return {
+      text: `E ${code}: ${result.from.label} -> ${result.to.label}. Next: nav({op:"reach", from:"${result.from.label}", to:"${result.to.label}"})`,
+      meta: { ...meta, code },
+    };
+  }
+  if (explain) {
+    return {
+      text: `WHY ${result.from.label} -> ${result.to.label} | cost=${result.cost.toFixed(1)} | jumps=${result.jumps} | platforms=${result.platforms.join(',')}`,
+      meta,
+    };
+  }
+  return { text: result.text, meta };
+}
+
+async function route(
+  store: MapStore,
+  config: ToolConfig,
+  input: Record<string, unknown>,
+  explain: boolean,
+): Promise<ToolResult> {
+  const loaded = await loadIndex(store, config, input);
+  if (isToolResult(loaded)) return loaded;
+  const from = pointArg(input.from);
+  const to = pointArg(input.to);
+  if (from === undefined || to === undefined) {
+    return errorResult('BAD_REQUEST', 'from and to are required', 'nav({op:"route", from:"S1", to:"P1"})');
+  }
+  if (loaded.index.map.base.profile.movement === 'platformer') {
+    return platformRoute(loaded, from, to, explain);
+  }
+  const result = computeRoute(loaded.index, from, to, {
+    ...(booleanArg(input.corner_cutting) === undefined
+      ? {}
+      : { cornerCutting: booleanArg(input.corner_cutting) }),
+    ...(integerArg(input.landmarks) === undefined ? {} : { landmarks: integerArg(input.landmarks) }),
+  });
+  const base = loaded.index.map.base;
+  const meta = {
+    ...routeMeta(
+      base.id,
+      base.version,
+      base.hash,
+      result.from.pos,
+      result.to.pos,
+      result.cost,
+      result.steps,
+      result.landmarks.map((entity) => entity.id),
+      result.path,
+    ),
+    found: result.found,
+    reason: result.reason ?? null,
+  };
+  if (!result.found) {
+    const code = result.reason ?? 'NO_PATH';
+    return {
+      text: `E ${code}: ${result.from.label} -> ${result.to.label}. Next: nav({op:"reach", from:"${result.from.label}", to:"${result.to.label}"})`,
+      meta: { ...meta, code },
+    };
+  }
+  if (explain) {
+    const via = result.landmarks.length > 0 ? ` | landmarks=${result.landmarks.map((entity) => entity.id).join(',')}` : '';
+    return {
+      text: `WHY ${result.from.label} -> ${result.to.label} | cost=${result.cost.toFixed(1)} | steps=${result.steps}${via}`,
+      meta,
+    };
+  }
+  return { text: result.text, meta };
+}
+
+async function reach(
+  store: MapStore,
+  config: ToolConfig,
+  input: Record<string, unknown>,
+): Promise<ToolResult> {
+  const loaded = await loadIndex(store, config, input);
+  if (isToolResult(loaded)) return loaded;
+  const from = pointArg(input.from);
+  const to = pointArg(input.to);
+  if (from === undefined || to === undefined) {
+    return errorResult('BAD_REQUEST', 'from and to are required', 'nav({op:"reach", from:"S1", to:"P1"})');
+  }
+  if (loaded.index.map.base.profile.movement === 'platformer') {
+    const result = computePlatformRoute(loaded.index, from, to);
+    return {
+      text: result.found
+        ? `YES ${result.from.label} -> ${result.to.label} | ${result.cost.toFixed(1)}t | ${result.jumps} jumps`
+        : `NO ${result.from.label} -> ${result.to.label} | ${result.reason ?? 'NO_PATH'}`,
+      meta: {
+        map_id: loaded.index.map.base.id,
+        found: result.found,
+        from: result.from.pos,
+        to: result.to.pos,
+        cost: result.found ? result.cost : null,
+        jumps: result.jumps,
+        reason: result.reason ?? null,
+        ...(result.found ? {} : { code: result.reason ?? 'NO_PATH' }),
+      },
+    };
+  }
+  const result = computeRoute(loaded.index, from, to, {
+    ...(booleanArg(input.corner_cutting) === undefined
+      ? {}
+      : { cornerCutting: booleanArg(input.corner_cutting) }),
+  });
+  return {
+    text: result.found
+      ? `YES ${result.from.label} -> ${result.to.label} | ${result.cost.toFixed(1)}t | ${result.steps} steps`
+      : `NO ${result.from.label} -> ${result.to.label} | ${result.reason ?? 'NO_PATH'}`,
+    meta: {
+      map_id: loaded.index.map.base.id,
+      found: result.found,
+      from: result.from.pos,
+      to: result.to.pos,
+      cost: result.found ? result.cost : null,
+      steps: result.steps,
+      reason: result.reason ?? null,
+      ...(result.found ? {} : { code: result.reason ?? 'NO_PATH' }),
+    },
+  };
+}
+
+async function nearest(
+  store: MapStore,
+  config: ToolConfig,
+  input: Record<string, unknown>,
+): Promise<ToolResult> {
+  const loaded = await loadIndex(store, config, input);
+  if (isToolResult(loaded)) return loaded;
+  const at = pointArg(input.at);
+  if (at === undefined) return errorResult('BAD_REQUEST', 'at is required', 'nav({op:"nearest", at:"S1"})');
+  const k = integerArg(input.k) ?? 1;
+  if (k < 1) return errorResult('BAD_REQUEST', 'k must be a positive integer');
+  const index = loaded.index;
+  const resolved = index.resolve(at);
+  const results = index.nearest(at, stringArrayArg(input.kinds), k);
+  const lines = results.map((entity) => {
+    const name = entity.name === undefined ? '' : ` "${entity.name}"`;
+    return `${entity.id} ${entity.kind}${name} (${entity.pos[0]},${entity.pos[1]}) d=${entity.distance.toFixed(1)}`;
+  });
+  return {
+    text: `NEAREST ${index.map.base.id} ${resolved.label}\n${lines.join('\n')}`,
+    meta: {
+      map_id: index.map.base.id,
+      at: resolved.pos,
+      results: results.map((entity) => ({
+        id: entity.id,
+        group: entity.group,
+        kind: entity.kind,
+        name: entity.name,
+        pos: entity.pos,
+        distance: entity.distance,
+      })),
+    },
+  };
+}
+
+export async function handleNav(
+  args: unknown,
+  store: MapStore,
+  config: ToolConfig = {},
+  exec: ToolExec = {},
+): Promise<ToolResult> {
+  checkAborted(exec);
+  const input = (args !== null && typeof args === 'object' ? args : {}) as Record<string, unknown>;
+  const op = stringArg(input.op) ?? 'route';
+  try {
+    if (op === 'route') return await route(store, config, input, false);
+    if (op === 'why') return await route(store, config, input, true);
+    if (op === 'reach') return await reach(store, config, input);
+    if (op === 'nearest') return await nearest(store, config, input);
+    return errorResult('BAD_REQUEST', `unknown nav op: ${op}`, `nav({op:"${NAV_OPS[0]}"})`);
+  } catch (error) {
+    return toErrorResult(error);
+  }
+}
+
+export function createNavDefinition(store: MapStore, config: ToolConfig = {}): ToolDefinition {
+  return {
+    name: 'nav',
+    description:
+      'Compute a 2D route or spatial answer. Ops: route|reach|nearest|why. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
+    parameters: {
+      op: {
+        type: 'string',
+        required: true,
+        enum: [...NAV_OPS],
+        description: 'route, reach, nearest, why.',
+      },
+      map_id: { type: 'string', description: 'Map id. Omitted when the store has exactly one map.' },
+      from: { type: 'string', description: 'Start entity id or "x,y".' },
+      to: { type: 'string', description: 'Goal entity id or "x,y".' },
+      at: { type: 'string', description: 'Origin entity id or "x,y" for nearest.' },
+      kinds: { type: 'array', items: { type: 'string' }, description: 'Filter by kind/group.' },
+      k: { type: 'integer', description: 'Maximum nearest results. Default 1.' },
+      landmarks: { type: 'integer', description: 'Maximum landmarks in route text. Default 4.' },
+      corner_cutting: { type: 'boolean', description: 'Allow diagonal corner cutting.' },
+    },
+    output: { schema: OUTPUT_SCHEMA, render: renderResult },
+    execute: (args, exec) => handleNav(args, store, config, exec),
+  };
+}

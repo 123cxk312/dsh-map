@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Game map database",
+    "description": "Reads 2D game map data and answers spatial and navigation queries through the map and nav tools."
+  }
+}
