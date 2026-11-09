@@ -110,8 +110,12 @@ export async function resolveMapId(
 export function toErrorResult(error: unknown): ToolResult {
   if (error instanceof MapStoreError) return errorResult(error.code, error.message);
   if (error instanceof MapQueryError) return errorResult(error.code, error.message);
-  if (error instanceof Error && typeof (error as Error & { code?: unknown }).code === 'string') {
-    return errorResult((error as Error & { code: string }).code, error.message);
+  const code = (error as { code?: unknown } | null)?.code;
+  if (error instanceof Error && (error.message === 'ABORTED' || code === 'ABORTED')) {
+    return errorResult('ABORTED', 'operation aborted');
+  }
+  if (error instanceof Error && typeof code === 'string') {
+    return errorResult(code, error.message);
   }
   if (error instanceof Error) return errorResult('INTERNAL', error.message);
   return errorResult('INTERNAL', String(error));

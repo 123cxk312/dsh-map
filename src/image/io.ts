@@ -3,9 +3,18 @@ import { basename, extname, join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { assertSafeFsOrFallback } from '../security/index.ts';
 import type { AccessContext, SafeFs } from '../security/index.ts';
+import { ImageError } from './errors.ts';
 import type { RgbImage, RgbaImage } from './types.ts';
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+
+function imageReadError(error: unknown): ImageError {
+  const message = `failed to read image: ${error instanceof Error ? error.message : String(error)}`;
+  return new ImageError(
+    /pixel limit|too large|exceeds/i.test(message) ? 'IMAGE_TOO_LARGE' : 'IMAGE_UNSUPPORTED_IMAGE',
+    message,
+  );
+}
 
 export function matchesGlob(name: string, pattern: string): boolean {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&');
@@ -56,8 +65,9 @@ export async function listImages(
     .filter((name) => matchesGlob(name, pattern))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   if (options.maxFiles !== undefined && names.length > options.maxFiles) {
-    throw new Error(
-      `TOO_MANY_FILES: ${names.length} images matched, limit is ${options.maxFiles}`,
+    throw new ImageError(
+      'IMAGE_TOO_MANY_FILES',
+      `${names.length} images matched, limit is ${options.maxFiles}`,
     );
   }
   return names.map((name) => join(realRoot, name));
@@ -96,8 +106,15 @@ export async function loadRgb(
   )
     .flatten({ background: '#000000' })
     .removeAlpha();
-  const { data, info } = await pipeline.raw().toBuffer({ resolveWithObject: true });
-  if (info.channels !== 3) throw new Error(`expected RGB image, got ${info.channels} channels`);
+  const { data, info } = await pipeline
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+    .catch((error: unknown) => {
+      throw imageReadError(error);
+    });
+  if (info.channels !== 3) {
+    throw new ImageError('IMAGE_UNSUPPORTED_IMAGE', `expected RGB image, got ${info.channels} channels`);
+  }
   return { width: info.width, height: info.height, data };
 }
 
@@ -113,8 +130,13 @@ export async function loadRgba(
   )
     .ensureAlpha()
     .raw()
-    .toBuffer({ resolveWithObject: true });
-  if (info.channels !== 4) throw new Error(`expected RGBA image, got ${info.channels} channels`);
+    .toBuffer({ resolveWithObject: true })
+    .catch((error: unknown) => {
+      throw imageReadError(error);
+    });
+  if (info.channels !== 4) {
+    throw new ImageError('IMAGE_UNSUPPORTED_IMAGE', `expected RGBA image, got ${info.channels} channels`);
+  }
   return { width: info.width, height: info.height, data };
 }
 

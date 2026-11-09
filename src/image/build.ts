@@ -13,6 +13,7 @@ import { createDefaultSafeFs, DEFAULT_SECURITY_LIMITS } from '../security/index.
 import type { AccessContext } from '../security/index.ts';
 import { sha256Bytes, type DynActor, type DynState, type HashString } from '../core/hash/index.ts';
 import { detectCharacters } from './characters.ts';
+import { ImageError, type ImageErrorCode } from './errors.ts';
 import { listImages, loadRgb, toGray } from './io.ts';
 import { renderMapImage } from './render.ts';
 import { contentBounds, cropStitch, detectGrid, stitchScreenshots } from './stitch.ts';
@@ -35,13 +36,10 @@ import {
 import { writeVisualArtifacts, updateVisualManifest } from '../map/visual-store.ts';
 import { encodePng } from './io.ts';
 
-export class ImageBuildError extends Error {
-  readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
+export class ImageBuildError extends ImageError {
+  constructor(code: ImageErrorCode, message: string) {
+    super(code, message);
     this.name = 'ImageBuildError';
-    this.code = code;
   }
 }
 
@@ -52,14 +50,17 @@ function roundMs(value: number): number {
 function parseCharacterPart(part: string, index: number): CharacterSeed {
   const fields = part.split(':');
   if (fields.length !== 3 && fields.length !== 4) {
-    throw new Error(`character ${index + 1} must use id:kind:x,y or id:kind:tile|screen:x,y`);
+    throw new ImageError(
+      'IMAGE_INVALID_CHARACTERS',
+      `character ${index + 1} must use id:kind:x,y or id:kind:tile|screen:x,y`,
+    );
   }
   const [id, kind] = fields;
   if (!/^[A-Z][A-Z0-9_]*$/.test(id!)) {
-    throw new Error(`invalid character id: ${id}`);
+    throw new ImageError('IMAGE_INVALID_CHARACTERS', `invalid character id: ${id}`);
   }
   if (kind !== 'player' && kind !== 'npc') {
-    throw new Error(`invalid character kind: ${kind}`);
+    throw new ImageError('IMAGE_INVALID_CHARACTERS', `invalid character kind: ${kind}`);
   }
   let coords: 'tile' | 'screen' = 'tile';
   let point: string;
@@ -68,17 +69,25 @@ function parseCharacterPart(part: string, index: number): CharacterSeed {
   } else {
     const mode = fields[2]!;
     if (mode !== 'tile' && mode !== 'screen') {
-      throw new Error(`character ${index + 1} coord mode must be tile or screen`);
+      throw new ImageError(
+        'IMAGE_INVALID_CHARACTERS',
+        `character ${index + 1} coord mode must be tile or screen`,
+      );
     }
     coords = mode;
     point = fields[3]!;
   }
   const match = /^(-?\d+),(-?\d+)$/.exec(point);
-  if (!match) throw new Error(`invalid character position: ${point}`);
+  if (!match) {
+    throw new ImageError('IMAGE_INVALID_CHARACTERS', `invalid character position: ${point}`);
+  }
   const x = Number(match[1]);
   const y = Number(match[2]);
   if (coords === 'screen' && (x < 0 || y < 0)) {
-    throw new Error(`invalid screen character position: ${point}`);
+    throw new ImageError(
+      'IMAGE_INVALID_CHARACTERS',
+      `invalid screen character position: ${point}`,
+    );
   }
   return {
     id: id!,
@@ -199,7 +208,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     options.sourceScale !== undefined &&
     (!Number.isFinite(options.sourceScale) || options.sourceScale <= 0)
   ) {
-    throw new ImageBuildError('BAD_SOURCE_SCALE', 'sourceScale must be a positive number');
+    throw new ImageBuildError('IMAGE_INVALID_ARGUMENT', 'sourceScale must be a positive number');
   }
   const dedupPercent = options.dedupPercent ?? 95;
   if (
@@ -208,7 +217,10 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     dedupPercent > 100 ||
     (dedupPercent > 0 && dedupPercent < 50)
   ) {
-    throw new ImageBuildError('BAD_DEDUP', 'dedupPercent must be 0 or between 50 and 100');
+    throw new ImageBuildError(
+      'IMAGE_INVALID_ARGUMENT',
+      'dedupPercent must be 0 or between 50 and 100',
+    );
   }
 
   let stitch: StitchResult;
@@ -246,7 +258,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     }
     if (sourceImages.length === 0) {
       throw new ImageBuildError(
-        'NO_SCREENSHOTS',
+        'IMAGE_NO_INPUT',
         'no screenshots matched; provide --input/--pattern or --stitched',
       );
     }
@@ -277,7 +289,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     (options.characterSeeds === undefined || options.characterSeeds.length === 0)
   ) {
     throw new ImageBuildError(
-      'CHARACTER_SEEDS_REQUIRED',
+      'IMAGE_CHARACTERS_REQUIRED',
       'stitched input requires --characters (or --no-characters) so characters are not baked into terrain',
     );
   }
@@ -307,7 +319,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   const cols = Math.floor((detectionStitch.width - detected.origin[0]) / tileSize);
   const rows = Math.floor((detectionStitch.height - detected.origin[1]) / tileSize);
   if (cols <= 0 || rows <= 0) {
-    throw new Error(`detected an empty grid ${cols}x${rows}`);
+    throw new ImageBuildError('IMAGE_EMPTY_GRID', `detected an empty grid ${cols}x${rows}`);
   }
   const cropX = (bounds?.x ?? 0) + detected.origin[0];
   const cropY = (bounds?.y ?? 0) + detected.origin[1];
@@ -329,7 +341,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   };
   timings.grid = roundMs(performance.now() - gridStart);
   if (grid.cols === 0 || grid.rows === 0) {
-    throw new Error(`detected an empty grid ${grid.cols}x${grid.rows}`);
+    throw new ImageBuildError('IMAGE_EMPTY_GRID', `detected an empty grid ${grid.cols}x${grid.rows}`);
   }
 
   const calibration = affineCalibration(tileSize, tileSize, [cropX, cropY]);

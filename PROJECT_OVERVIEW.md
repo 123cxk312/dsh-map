@@ -330,13 +330,12 @@ interface ValidationReport {
 1. 截图直接重建与 stitched 结果可能有 1 tile 级差异；canonical 使用 `--stitched`。
 2. 角色 sprite 从单 tile 提取，极端情况下可能裁掉顶部几像素。
 3. `meta.files` 已记录并可经 `verify` / `tools/verify-map.mjs` 逐文件校验；日常 `load` 默认只对 completed 地图做 critical 校验，完整字节校验需显式 `verify --files`。
-4. `map_image` 通用错误码尚未完全统一。
-5. LOG 轮转/压缩、DYN 写入队列/四道闸/提升、跨地图门/传送、多视角/UI、真实 DSH Web 全流程联调未完成。
-6. `map.png` 已移除；需要无角色地形图时临时用 `renderMapImage(...,{characters:false})`。
-7. 网格推导的 `rmse=0` 是精确映射值，不是实测拟合残差。
-8. 旧布局地图必须先运行 `migrate-layout`；旧校准先运行 `calibrate`；旧 hash profile 用 `rehash` 升级。
-9. 内容裁切会裁掉墙体外沿约 20px 装饰 overhang；碰撞/语义不受影响。
-10. `--dedup` 极端光照下可能误合并；可用 `--dedup 0` 关闭感知合并。
+4. LOG 轮转/压缩、DYN 写入队列/四道闸/提升、跨地图门/传送、多视角/UI、真实 DSH Web 全流程联调未完成。
+5. `map.png` 已移除；需要无角色地形图时临时用 `renderMapImage(...,{characters:false})`。
+6. 网格推导的 `rmse=0` 是精确映射值，不是实测拟合残差。
+7. 旧布局地图必须先运行 `migrate-layout`；旧校准先运行 `calibrate`；旧 hash profile 用 `rehash` 升级。
+8. 内容裁切会裁掉墙体外沿约 20px 装饰 overhang；碰撞/语义不受影响。
+9. `--dedup` 极端光照下可能误合并；可用 `--dedup 0` 关闭感知合并。
 11. 自动 regions 在密集地图会合并重叠 bbox；精细区域用 `config/<id>.regions.json`。
 12. `rpg_dungeon_2` 无可靠 portal 证据，`entities.portals` 显式 `[]`。
 13. B-06 无 golden 通道时基于派生 chokes；不适用的 B-13/B-14/B-15/B-17/B-18 标记 skip 并写原因；B-21 对非视觉地图 skip，B-22 无文件校验输入时 skip。
@@ -382,6 +381,7 @@ interface ValidationReport {
 - DYN CLI 的 `set/move/remove/apply/expire` 自动写 `dyn_write` / `dyn_expire` / `entity_despawn` 事件；DYN 冲突追加 `conflict` 事件。
 - LOG V2 新增 `log replay`（纯内存只读时光机）与 `log metrics`；`dyn_write` payload 补齐 state/ttl/blocking/version/sprite/origin/时间戳，支持按 `--at` 重建 DYN facts。
 - LOG 第一版单文件，轮转/压缩留待后续；`log/**` 仍不进入静态 hash。
+- 统一 `map_image` 错误码：新增 `src/image/errors.ts` 与 `IMAGE_*` 错误类型；characters、输入图片、空网格、拼接失败、多 player 等不再落成 `INTERNAL`；`toErrorResult` 识别 `ABORTED`。README 增补错误码表。
 - README 的“DSH Web 插件”章节改为面向用户的使用指南（安装/启用、地图根目录、插件配置、`map`/`nav`/`map_image`、DYN/VAR 行为、安全边界）；`package.json` description 与 `plugin/locale` 元数据同步为 BASE+VAR+DYN；`AGENTS.md` 明确插件使用说明统一写根目录 README。
 
 ### 2026-11-08
@@ -406,7 +406,7 @@ interface ValidationReport {
 - P1-8：coverage 改为 `{canvas, content, walkable}`。
 - P1-9：game 稳定 ID；rpg `rpg_maker_vxace_dungeon`，smb1 `super_mario_bros`，rpg_demo `rpg_maker_vxace_demo`。
 - 最终地图：rpg_dungeon_2 v11、smb1_1_1 v5、rpg_demo_01 v7；全库 rehash 到 profile 2，validation 0 fail。
-- 当前门禁：242 tests、typecheck、build、validate、verify 通过。
+- 当前门禁：244 tests、typecheck、build、validate、verify 通过。
 
 ### 2026-11-07
 

@@ -130,10 +130,10 @@ export async function handleImage(
   _config: ToolConfig = {},
   exec: ToolExec = {},
 ): Promise<ToolResult> {
-  checkAborted(exec);
   const input = (args !== null && typeof args === 'object' ? args : {}) as Record<string, unknown>;
   const op = stringArg(input.op) ?? 'build';
   try {
+    checkAborted(exec);
     if (op === 'build') return await build(input, store, exec);
     return errorResult('BAD_REQUEST', `unknown image op: ${op}`, `map_image({op:"${IMAGE_OPS[0]}"})`);
   } catch (error) {

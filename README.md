@@ -522,6 +522,25 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 
 `map_image({op:"build", ...})` 从截图或已拼接图片生成结构化 BASE、visual 数据和唯一地图图片。视觉建图是离线操作，不要在运行时每帧调用。
 
+错误码：
+
+| code | 含义 |
+|---|---|
+| `BAD_REQUEST` | 工具参数缺失或形状错误 |
+| `IMAGE_INVALID_ARGUMENT` | sourceScale/dedup 等参数非法 |
+| `IMAGE_INVALID_CHARACTERS` | characters 种子格式非法 |
+| `IMAGE_NO_INPUT` | 没有匹配的截图或输入 |
+| `IMAGE_TOO_MANY_FILES` | 输入图片数量超限 |
+| `IMAGE_UNSUPPORTED_IMAGE` | 图片无法解码或通道不支持 |
+| `IMAGE_TOO_LARGE` | 图片像素/大小超限 |
+| `IMAGE_EMPTY_GRID` | 检测不到有效网格 |
+| `IMAGE_STITCH_FAILED` | 截图无法拼接 |
+| `IMAGE_CHARACTERS_REQUIRED` | stitched 输入缺少 characters 或 --no-characters |
+| `IMAGE_MULTIPLE_PLAYERS` | 多个 player seed |
+| `ABORTED` | 调用被取消 |
+| `INTERNAL` | 未分类的内部错误 |
+| `FS_*` | SafeFs 路径/权限错误 |
+
 ### DYN / VAR 在工具中的行为
 
 - `map status` 会显示 DYN rev、主角位置和 actor 数量。

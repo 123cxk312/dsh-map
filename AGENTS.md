@@ -115,6 +115,7 @@
 - 只保留 `map.characters.png`；不再生成地形版 `map.png`。
 - `map.characters.png` 必须由 `base.json + visual.json + visual.bin + visual.png` 渲染。
 - 外圈黑边裁掉，地图内部黑底（void）保留；角色不烘焙进地形 tile。
+- `map_image` 错误码统一为 `IMAGE_*`：参数形状错误用 `BAD_REQUEST`，SafeFs 错误保留 `FS_*`，取消用 `ABORTED`，未知异常才用 `INTERNAL`；新增用户可见错误必须同时更新 README 错误码表和测试。
 
 ### 事实与文档
 

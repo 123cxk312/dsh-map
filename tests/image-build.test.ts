@@ -64,7 +64,7 @@ test('stitched input without character seeds is rejected', async () => {
         }),
       (error: unknown) =>
         error instanceof Error &&
-        (error as Error & { code?: unknown }).code === 'CHARACTER_SEEDS_REQUIRED',
+        (error as Error & { code?: unknown }).code === 'IMAGE_CHARACTERS_REQUIRED',
     );
   } finally {
     await cleanup(dir);

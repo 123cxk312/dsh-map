@@ -77,6 +77,8 @@ export type {
 export { renderCard } from './card/index.ts';
 export type { CardDynView, CardOptions } from './card/index.ts';
 export { buildImageMap, parseCharacterSeeds } from './image/build.ts';
+export { ImageError } from './image/errors.ts';
+export type { ImageErrorCode } from './image/errors.ts';
 export { contentBounds, cropStitch } from './image/stitch.ts';
 export type { ContentBoundsOptions, PixelBounds } from './image/stitch.ts';
 export { classifyTileKind } from './image/tile-model.ts';

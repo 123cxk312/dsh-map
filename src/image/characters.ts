@@ -1,3 +1,4 @@
+import { ImageError } from './errors.ts';
 import type {
   CharacterRecord,
   CharacterSeed,
@@ -690,13 +691,10 @@ function extractSeedSprite(
   };
 }
 
-export class CharacterDetectionError extends Error {
-  readonly code: string;
-
-  constructor(code: string, message: string) {
-    super(message);
+export class CharacterDetectionError extends ImageError {
+  constructor(message: string) {
+    super('IMAGE_MULTIPLE_PLAYERS', message);
     this.name = 'CharacterDetectionError';
-    this.code = code;
   }
 }
 
@@ -789,7 +787,6 @@ export async function detectCharacters(
       if (seed.kind === 'player') {
         if (player !== null) {
           throw new CharacterDetectionError(
-            'ERR_MULTIPLE_PLAYERS',
             `multiple player seeds: ${player.record.id}, ${seed.id}`,
           );
         }

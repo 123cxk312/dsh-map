@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import type { AccessContext, SafeFs } from '../security/index.ts';
+import { ImageError } from './errors.ts';
 import { loadRgb, toGray } from './io.ts';
 import type { GridSpec, Placement, StitchFrame, StitchResult } from './types.ts';
 
@@ -44,11 +45,9 @@ const CROP = 5;
 const BLACK_SKIP = 8;
 const DARK = 12;
 
-export class StitchError extends Error {
-  readonly code = 'STITCH_FAILED';
-
+export class StitchError extends ImageError {
   constructor(message: string) {
-    super(message);
+    super('IMAGE_STITCH_FAILED', message);
     this.name = 'StitchError';
   }
 }
@@ -233,7 +232,7 @@ export async function stitchScreenshots(
   paths: string[],
   options: StitchOptions = {},
 ): Promise<StitchResult> {
-  if (paths.length === 0) throw new StitchError('STITCH_FAILED: no screenshots to stitch');
+  if (paths.length === 0) throw new StitchError('no screenshots to stitch');
 
   const signal = options.signal;
   ensureNotAborted(signal);
@@ -291,7 +290,7 @@ export async function stitchScreenshots(
   const missing = placements.flatMap((placement, index) => (placement === null ? [index] : []));
   if (missing.length > 0) {
     throw new StitchError(
-      `STITCH_FAILED: ${missing.length} of ${frames.length} screenshots could not be placed ` +
+      `${missing.length} of ${frames.length} screenshots could not be placed ` +
         `(frames ${missing.join(', ')}); no pair reached a refined score below ${REFINE_THRESHOLD}`,
     );
   }
