@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Game map database",
-    "description": "Reads 2D game map data and answers spatial and navigation queries through the map and nav tools."
+    "title": "Game map database (BASE / VAR / DYN)",
+    "description": "Reads BASE, VAR and DYN map data and answers spatial, navigation and runtime-state queries through the map and nav tools."
   }
 }

@@ -374,6 +374,7 @@ interface ValidationReport {
 - 新增 `mapforge dyn show|list|set|move|remove|apply|expire|upgrade`；DYN 写入仍经 SafeFs，只允许 `maps/<id>/dyn/`。
 - 新增 `world.ts` WorldSnapshot（BASE + 可选 VAR + DYN 只读视图）；`MapIndex` 叠加 DYN actor，`map` / `card` / `near` / `search` / `preview` 读取它，`nav` 省略 `from` 时默认从主角出发并回退出生点；`map` / `nav` 支持 `context` 激活 VAR。
 - 新增 B-25 DYN facts 校验；B-23 保持 static/dyn 边界。静态 BASE/VAR/hash 不变；既有地图的 `validation.json` 未重算，下次 `finalize` 时补 B-25。
+- README 的“DSH Web 插件”章节改为面向用户的使用指南（安装/启用、地图根目录、插件配置、`map`/`nav`/`map_image`、DYN/VAR 行为、安全边界）；`package.json` description 与 `plugin/locale` 元数据同步为 BASE+VAR+DYN；`AGENTS.md` 明确插件使用说明统一写根目录 README。
 
 ### 2026-11-08
 

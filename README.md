@@ -3,6 +3,8 @@
 面向 AI 的 2D 地图数据层与 DSH 插件。核心能力：
 
 - BASE 基准地图：导入、校验、版本、冻结、分块存储。
+- VAR 状态变体：按 quest/save 条件激活的只读地图覆盖补丁。
+- DYN 动态层：`dyn/2` 运行时事实、TTL/置信度、乐观并发与 `WorldSnapshot`。
 - AI 查询：`MapIndex`、Map Card、near/nearest/search/where。
 - 导航：grid4/grid8 A*、Dijkstra、平台图 A*、jump/drop 路线。
 - 视觉建图：截图/视频/中间图 → 结构化 BASE + visual 数据 + 唯一地图图片。
@@ -11,6 +13,9 @@
 
 项目总览与变更记录：`PROJECT_OVERVIEW.md`。
 设计依据：`dsh-map-2d-design-v1.md`。
+
+> 只想安装和使用插件？直接看 [DSH Web 插件](#dsh-web-插件)。<br>
+> 需要建图、校验或维护地图库，继续看后面的 BASE / CLI / 视觉建图章节。
 
 ## 快速开始
 
@@ -31,6 +36,8 @@ node lib/mapforge.js validate rpg_dungeon_2
 node lib/mapforge.js verify rpg_dungeon_2
 node lib/mapforge.js preview rpg_dungeon_2
 ```
+
+插件安装、配置和 `map` / `nav` 工具用法见 [DSH Web 插件](#dsh-web-插件)。
 
 ## 目录结构
 
@@ -269,7 +276,7 @@ mapforge list [--out maps]
 
 ## 截图建图
 
-当前 `rpg_dungeon_2` v11 的 canonical 入口是已拼好的中间图：
+当前 `rpg_dungeon_2` v12 的 canonical 入口是已拼好的中间图：
 
 ```powershell
 node lib/mapforge.js build-image --id rpg_dungeon_2 `
@@ -376,30 +383,121 @@ node lib/mapforge.js finalize --all --out maps
 
 ## DSH Web 插件
 
-本包同时是一个 Cordis bundle：
+本包同时是一个 Cordis bundle，提供 `map` / `nav` / `map_image` 三个工具。插件代码在 `src/plugin.ts`，构建后入口是 `lib/plugin.js`；`plugin/` 目录只放插件图标和语言文件。
 
-```json
-"dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
-```
+### 安装与启用
 
-开发期建议使用隔离 DSH home：
+推荐开发期使用隔离的 DSH home，避免污染真实 profile：
 
 ```powershell
+cd D:\opencode\MAP
+npm install
+npm run build
+
 $env:DSH_HOME='D:\opencode\MAP\.dsh-dev'
 $env:DSH_MAP_ROOT='D:\opencode\MAP\maps'
 dsh plugin --profile web add "link:D:/opencode/MAP"
 dsh web --no-open
 ```
 
-地图根目录解析顺序：`DSH_MAP_ROOT` > `config.root` > 当前目录 `maps/` > 包内 `../maps` > `$DSH_HOME/dsh-map/maps`。
+如果是发布包而不是本地 link，则按 DSH 的插件安装方式安装包名 `dsh-map`。
 
-插件配置可用 `security`（`SecurityConfigInput` 的部分字段，如 `mode`、`roots`、`deny`、`limits`、`audit`）覆盖默认安全策略。
+### 地图根目录
 
-工具：
+插件按以下顺序解析地图库：
 
-- `map`：`status|list|card|near|search|where`
-- `nav`：`route|reach|nearest|why`
-- `map_image`：`build`，从截图/中间图生成结构化地图与图片
+1. `DSH_MAP_ROOT`
+2. 插件配置 `root`
+3. 当前工作目录下的 `maps/`
+4. 包内 `../maps`
+5. `$DSH_HOME/dsh-map/maps`
+
+推荐显式设置 `DSH_MAP_ROOT`，避免不同工作目录下读到不同地图库。
+
+### 插件配置
+
+`cordis.patch.yml` 默认把 `smb1_1_1` 作为默认地图：
+
+```yaml
+- insert:
+    - id: dsh-map
+      name: dsh-map/plugin
+      config:
+        defaultMap: smb1_1_1
+```
+
+配置还支持 `security`，可覆盖 `mode`、`roots`、`deny`、`limits`、`audit` 等安全字段。默认读取需要 DSH approval；缺少 approval 时 fail closed，不会静默放宽权限。
+
+### `map` 工具
+
+读取地图并回答空间查询。所有操作都基于 `WorldSnapshot`：
+
+```text
+BASE + 可选 VAR + DYN
+```
+
+| op | 用途 |
+|---|---|
+| `status` | 地图版本、尺寸、hash、DYN rev/主角位置 |
+| `list` | 列出地图库 |
+| `card` | 输出 brief/full/region Map Card |
+| `near` | 查询指定坐标/实体附近的对象 |
+| `search` | 按 id、name、kind 搜索 |
+| `where` | 解析实体或坐标所在位置 |
+
+示例：
+
+```text
+map({op:"status", map_id:"rpg_dungeon_2"})
+map({op:"card", map_id:"rpg_dungeon_2", scope:"brief", focus:"C1"})
+map({op:"near", map_id:"rpg_dungeon_2", at:"C1", radius:6})
+map({op:"search", map_id:"rpg_dungeon_2", q:"npc"})
+map({op:"where", map_id:"rpg_dungeon_2", at:"C1"})
+```
+
+### `nav` 工具
+
+计算路线或回答可达性。省略 `from` 时默认从 DYN 主角当前位置出发；没有主角时回退到出生点。
+
+| op | 用途 |
+|---|---|
+| `route` | 计算路线并返回地标、代价、步骤 |
+| `reach` | 判断两点是否可达 |
+| `nearest` | 找最近实体 |
+| `why` | 输出路线解释 |
+
+示例：
+
+```text
+nav({op:"route", map_id:"rpg_dungeon_2", to:"C2"})
+nav({op:"reach", map_id:"rpg_dungeon_2", from:"S1", to:"C2"})
+nav({op:"nearest", map_id:"rpg_dungeon_2", at:"C1", kinds:["npc"]})
+nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
+```
+
+### `map_image` 工具
+
+`map_image({op:"build", ...})` 从截图或已拼接图片生成结构化 BASE、visual 数据和唯一地图图片。视觉建图是离线操作，不要在运行时每帧调用。
+
+### DYN / VAR 在工具中的行为
+
+- `map status` 会显示 DYN rev、主角位置和 actor 数量。
+- `map near/search/where` 会包含 DYN actor；`last_known`/`inferred` 带 `?`，`conflict` 带 `!`，过期 actor 默认不返回。
+- `card` 会输出 `DYN` 段，显示状态和置信度。
+- `nav` 默认使用 DYN 主角位置；DYN 中没有主角时使用出生点。
+- `map` / `nav` 支持 `context` 激活 VAR：
+  ```text
+  map({op:"near", map_id:"rpg_dungeon_2", at:"C1", context:{quests:{Q12:"done"}}})
+  nav({op:"route", map_id:"rpg_dungeon_2", to:"C2", context:{quests:{Q12:"done"}}})
+  ```
+  不传 `context` 时只读 BASE + DYN。
+
+### 只读与安全边界
+
+- `map` / `nav` 只读，不修改 BASE、VAR 或 DYN；可以并发读取同一 `DSH_MAP_ROOT`。
+- `map_image` 会写地图目录，属于离线建图操作；同一 `map_id` 只能有一个 writer。
+- 所有文件访问经 SafeFs；路径越界、凭据文件、`.audit/` 目录和系统文件会被拒绝。
+- 常见错误：`MAP_NOT_FOUND`、`UNKNOWN_ID`、`OUT_OF_BOUNDS`、`BAD_REQUEST`、`FS_APPROVAL_UNAVAILABLE`。
 
 ## 并发与多 Agent
 
@@ -427,7 +525,7 @@ dsh web --no-open
 - 所有文件读写经 `SafeFs`（`src/security/`）：路径规范化、root 边界、symlink/junction 逃逸检查、读/写/目录大小限制。
 - 读取使用 open-handle：打开后重新 `realpath` 并 `fstat`，路径在解析与打开之间变化会拒绝；`nlink > 1` 的硬链接文件返回 `FS_HARD_LINK`。
 - ffmpeg 只信任 `tools/ffmpeg/` 自带程序或 `DSH_MAP_FFMPEG_ROOT` 指定目录；`--ffmpeg` / `DSH_FFMPEG` 指向其他目录会返回 `FFMPEG_NOT_ALLOWED`，视频 URL 直接拒绝。
-- 默认 root：store root（默认 `maps/`）读写，同级 `config/` 只读；`DSH_MAP_ROOT` 或 `config.root` 指向的目录就是 store root。
+- 默认 root：store root（默认 `maps/`）读写，同级 `config/` 只读；`DSH_MAP_ROOT` 或插件配置 `root` 指向的目录就是 store root。
 - 默认 deny：凭据/密钥（`.credentials.yaml`、`auth.json`、`.env*`、`*.pem`、`*.key`、`id_rsa`、`.npmrc` 等）和游戏存档（`*.sav`、`save*`、`saves/**`）；`.dsh-dev/.credentials.yaml` 也被 deny。
 - `.audit/security.jsonl` 是安全审计日志：`MapStore.list` 忽略它，content/files hash 排除 `.audit`；它不是地图数据，不要手工编辑。根目录不可读时 `MapStore.listWithStatus()` 返回 `degraded: true` 并写审计，工具结果会显示 `DEGRADED`，不会静默空列表。
 - `MapStore.list()` 已标记 deprecated；生产环境（非 `NODE_ENV=test|development`）根目录失败抛 `MAP_STORE_DEGRADED`，开发/测试只 warn 并返回 `[]`。内部调用已改用 `listWithStatus()`。

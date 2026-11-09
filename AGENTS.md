@@ -115,7 +115,8 @@
 
 - 禁止幻觉：结论必须来自实际命令输出、文件内容或可复现验证；不确定时先验证，无法验证时明确标注。
 - 每次新增、删除或修改功能/文件/接口/目录结构后，必须同步更新 `PROJECT_OVERVIEW.md`。
-- `PROJECT_OVERVIEW.md` 是项目总览与变更记录；README 只保留使用说明。
+- `PROJECT_OVERVIEW.md` 是项目总览与变更记录；`README.md` 是用户使用说明，插件安装、配置、`map` / `nav` / `map_image` 用法统一写在根目录 README 的“DSH Web 插件”章节，不要新增分散的插件说明文件。
+- 设计依据写在 `dsh-map-2d-design-v1.md`；插件使用说明不要写进设计文档。
 
 ## 任务收尾协议
 

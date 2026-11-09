@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "游戏地图数据层",
-    "description": "读取 2D 游戏地图，通过 map 与 nav 工具回答空间查询和路线导航。"
+    "title": "游戏地图数据层（BASE / VAR / DYN）",
+    "description": "读取 BASE、VAR 与 DYN 动态地图，通过 map 与 nav 工具回答空间查询、路线导航和运行时状态。"
   }
 }
