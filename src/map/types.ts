@@ -1,3 +1,5 @@
+import type { AssetRef, DependencyRef } from '../core/hash/types.ts';
+
 export const SCHEMA_ID = 'dsh-map/1';
 
 export interface Issue {
@@ -285,6 +287,10 @@ export interface BaseMap {
   derived?: Derived;
   meta: BaseMeta;
   ext?: Record<string, unknown>;
+  /** Cross-map hard/weak references; hashed by deps_hash, not base_hash. */
+  dependencies?: DependencyRef[];
+  /** Public tile/resource references; hashed by deps_hash, not base_hash. */
+  assets?: AssetRef[];
 }
 
 export interface BinaryLayers {

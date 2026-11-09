@@ -30,3 +30,22 @@
 - 区域之间允许 ≤1 tile 的重叠；关键区域建议 0 重叠。
 - 手工覆盖时请同时写入 `audit.source="manual"`，验证报告会保留该来源。
 - 覆盖后运行 `mapforge derive <id>` 再 `mapforge finalize <id>`。
+
+## MapSet spec
+
+`config/mapset.json`（多 set 用 `config/<set_id>.mapset.json`）：
+
+```json
+{
+  "schema": "dsh-map/mapset-spec/1",
+  "set_id": "default",
+  "maps": "auto",
+  "edges": [],
+  "assets": []
+}
+```
+
+- `maps: "auto"` 自动包含 store 下所有合法地图。
+- `edges` 使用 `EdgeSpec`；Phase A 仅支持 identity/translation 变换，rotate/flip/scale 会返回 `ERR_UNSUPPORTED_TRANSFORM`。
+- `assets` 默认根目录为 `config/assets/<id>`，`files` 为相对路径；资产内容进入 `asset_hash`，不进入地图 `base_hash`。
+- 生成：`mapforge manifest build --out maps`；校验：`mapforge manifest verify --out maps` 或 `mapforge verify --set default`。

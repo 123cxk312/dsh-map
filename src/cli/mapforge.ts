@@ -13,6 +13,13 @@ import { applyDerived, deriveMap, loadRegionOverrides } from '../map/derive.ts';
 import { sha256 } from '../map/hash.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
+import {
+  buildMapSetManifest,
+  loadMapSetManifest,
+  loadMapSetSpec,
+  verifyMapSet,
+  writeMapSetManifest,
+} from '../map/manifest.ts';
 import type { BaseMap } from '../map/types.ts';
 import { formatIssues, validateBase } from '../map/validate.ts';
 import { buildVisionMapFromVideo } from '../vision/index.ts';
@@ -46,6 +53,9 @@ Usage:
   mapforge derive <id> [--all] [--out DIR]
   mapforge finalize <id> [--all] [--out DIR]
   mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze] [--files] [--json] [--out DIR]
+  mapforge verify --set ID [--manifest PATH] [--json] [--out DIR]
+  mapforge manifest build [--set ID] [--spec PATH] [--json] [--no-write] [--out DIR]
+  mapforge manifest verify [--set ID] [--manifest PATH] [--json] [--out DIR]
   mapforge rehash <id> [--all] [--dry-run] [--out DIR]
   mapforge validate <id> [--out DIR]
   mapforge freeze <id> [--by S] [--out DIR]
@@ -160,7 +170,7 @@ function buildCliSafeFs(
 ): SafeFs {
   const readRoots = [
     ...(explicitInput === undefined ? [] : [explicitInput]),
-    ...['input', 'stitched', 'overrides'].flatMap((key) => {
+    ...['input', 'stitched', 'overrides', 'spec', 'manifest'].flatMap((key) => {
       const value = values[key];
       return typeof value === 'string' ? [value] : [];
     }),
@@ -202,6 +212,26 @@ async function listMapIds(store: MapStore): Promise<string[]> {
     );
   }
   return listed.maps.map((map) => map.id);
+}
+
+async function runManifestVerify(
+  store: MapStore,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const setId = str(values.set) ?? 'default';
+  const manifest = await loadMapSetManifest(store, setId, str(values.manifest));
+  const report = await verifyMapSet(store, manifest);
+  if (values.json === true) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    console.log(
+      `MAPSET ${report.set_id} ${report.ok ? 'OK' : 'FAIL'} maps=${report.maps_checked} edges=${report.edges_checked} assets=${report.assets_checked} set=${report.set_hash}`,
+    );
+    for (const issue of report.issues) {
+      console.error(`E ${issue.code}: ${issue.message}`);
+    }
+  }
+  if (!report.ok) process.exitCode = 1;
 }
 
 async function main(): Promise<void> {
@@ -254,6 +284,11 @@ async function main(): Promise<void> {
       force: { type: 'boolean' },
       'allow-read': { type: 'string', multiple: true },
       'allow-write': { type: 'string', multiple: true },
+      set: { type: 'string' },
+      spec: { type: 'string' },
+      manifest: { type: 'string' },
+      strict: { type: 'boolean' },
+      'no-write': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -267,6 +302,54 @@ async function main(): Promise<void> {
   const store = new MapStore(outDir, {
     safeFs: buildCliSafeFs(outDir, values, explicitInputFor(command, positionals)),
   });
+
+  if (command === 'manifest') {
+    const sub = positionals[1] ?? 'build';
+    const setId = str(values.set) ?? 'default';
+    if (sub === 'build') {
+      const spec = await loadMapSetSpec(store, setId, str(values.spec));
+      const manifest = await buildMapSetManifest(store, spec);
+      const path =
+        values['no-write'] === true
+          ? undefined
+          : await writeMapSetManifest(store, manifest);
+      if (values.json === true) {
+        console.log(
+          JSON.stringify(
+            {
+              set_id: manifest.set_id,
+              maps: Object.keys(manifest.maps).length,
+              edges: Object.keys(manifest.edges).length,
+              assets: Object.keys(manifest.assets).length,
+              set_hash: manifest.set_hash,
+              manifest_hash: manifest.manifest_hash,
+              path: path ?? null,
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        console.log(
+          `MAPSET ${manifest.set_id} maps=${Object.keys(manifest.maps).length} edges=${Object.keys(manifest.edges).length} assets=${Object.keys(manifest.assets).length}`,
+        );
+        console.log(`SET set_hash=${manifest.set_hash}`);
+        console.log(`MANIFEST manifest_hash=${manifest.manifest_hash}`);
+        console.log(path === undefined ? 'DRY no manifest written' : `WROTE ${path}`);
+      }
+      return;
+    }
+    if (sub === 'verify') {
+      await runManifestVerify(store, values);
+      return;
+    }
+    throw new Error(`unknown manifest subcommand: ${sub}`);
+  }
+
+  if (command === 'verify' && (values.set !== undefined || values.manifest !== undefined)) {
+    await runManifestVerify(store, values);
+    return;
+  }
 
   if (command === 'init') {
     const id = requirePositional(positionals, 1, 'map id');

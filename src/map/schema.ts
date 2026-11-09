@@ -58,6 +58,46 @@ function typeIssue(issues: Issue[], path: string, expected: string): void {
   issues.push({ path, message: `expected ${expected}`, level: 'error' });
 }
 
+const HASH_STRING = /^sha256:[0-9a-f]{64}$/;
+const DEPENDENCY_KINDS = new Set(['map', 'asset', 'profile', 'schema']);
+const DEPENDENCY_MODES = new Set(['base', 'visual', 'asset', 'effective']);
+
+function validateDependencies(issues: Issue[], value: unknown): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) return typeIssue(issues, 'dependencies', 'array');
+  value.forEach((item: unknown, index) => {
+    const path = `dependencies[${index}]`;
+    if (!isRecord(item)) return typeIssue(issues, path, 'object');
+    if (!isString(item.kind) || !DEPENDENCY_KINDS.has(item.kind)) {
+      issues.push({ path: `${path}.kind`, message: 'kind must be map|asset|profile|schema', level: 'error' });
+    }
+    if (!isString(item.id)) typeIssue(issues, `${path}.id`, 'non-empty string');
+    if (typeof item.hash !== 'string' || !HASH_STRING.test(item.hash)) {
+      issues.push({ path: `${path}.hash`, message: 'hash must be sha256:<64 lowercase hex>', level: 'error' });
+    }
+    if (!isString(item.mode) || !DEPENDENCY_MODES.has(item.mode)) {
+      issues.push({ path: `${path}.mode`, message: 'mode must be base|visual|asset|effective', level: 'error' });
+    }
+    if (item.optional !== undefined && typeof item.optional !== 'boolean') {
+      typeIssue(issues, `${path}.optional`, 'boolean');
+    }
+  });
+}
+
+function validateAssets(issues: Issue[], value: unknown): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) return typeIssue(issues, 'assets', 'array');
+  value.forEach((item: unknown, index) => {
+    const path = `assets[${index}]`;
+    if (!isRecord(item)) return typeIssue(issues, path, 'object');
+    if (!isString(item.id)) typeIssue(issues, `${path}.id`, 'non-empty string');
+    if (item.kind !== undefined && !isString(item.kind)) typeIssue(issues, `${path}.kind`, 'non-empty string');
+    if (item.hash !== undefined && (typeof item.hash !== 'string' || !HASH_STRING.test(item.hash))) {
+      issues.push({ path: `${path}.hash`, message: 'hash must be sha256:<64 lowercase hex>', level: 'error' });
+    }
+  });
+}
+
 function validateLayerRef(issues: Issue[], path: string, value: unknown): void {
   if (value === null || value === undefined) return;
   if (!isRecord(value)) return typeIssue(issues, path, 'object or null');
@@ -549,6 +589,9 @@ export function validateSchema(value: unknown): Issue[] {
       }
     }
   }
+
+  validateDependencies(issues, value.dependencies);
+  validateAssets(issues, value.assets);
 
   validateEntities(issues, value, coord, profile, seen);
   validateDerived(issues, value.derived, coord, seen);

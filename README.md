@@ -121,9 +121,10 @@ maps/<map_id>/
 
 - `hash`（content hash，profile `dsh-map/hash/2`）：`sha256(规范化 base + 解码后的 walkable/solid/terrain)`。
 - 参与 content hash 前，必须从 `base.json` **物理删除** 以下键（不是设为 `null`）：
-  - 顶层：`hash`、`meta`、`version`、`name`、`ext`
+  - 顶层：`hash`、`meta`、`version`、`name`、`ext`、`dependencies`、`assets`
   - `meta` 内 5 个易变键：`status`、`verified_at`、`completed_at`、`completed_by`、`freeze_hash`
   - 额外排除 3 个质量/溯源键：`confidence`、`source`、`author`
+- `geometry_hash`（`dsh-map/geometry/1`）：在 content hash 基础上再删除 `id`、`game`，用于跨地图/跨游戏去重；物理层、坐标、profile、实体一致即视为同一 geometry。
 - `meta` 整体不参与 content hash；`confidence/source/author` 不产生内容噪声。
 - Canonical JSON：递归按键名 UTF-16 code unit 升序；无空白；数组保持顺序；对象 `undefined` 键删除；数字用 ECMAScript `JSON.stringify` 语义（拒绝 NaN/Infinity）；输出 UTF-8。
 - 层顺序固定 `walkable`、`solid`、`terrain`；每层 `width*height`、行优先；walkable/solid 为 `0/1`，terrain 为 `0=void/1=floor/2=wall`。v2 追加 `name\0byteLength\0` 帧；hash 使用解码后的每格 1 字节，不依赖 bitboard 的 LSB-first 位序、字节序或 chunk padding。
@@ -136,6 +137,17 @@ maps/<map_id>/
 - `draft`：可反复保存，版本号递增；content hash 不随版本/名称/元数据变化。
 - `completed`：写入 `freeze_hash`；之后 `save` 返回 `BASE_FROZEN`；内容或视觉语义被篡改时加载返回 `FREEZE_HASH_MISMATCH`；逐文件篡改由 `verify` 报告 `FILES_HASH_MISMATCH` / `FILE_MISSING`。
 - `completed` 不可通过手改 `base.json` 降级回 `draft`。旧 profile `dsh-map/hash/1` 仍可读取；`mapforge rehash <id>|--all` 升级到 v2。
+
+### 多地图 / MapSet
+
+- 单图继续使用 `dsh-map/hash/2`，不因 MapSet 重算。
+- `dependencies` / `assets` 是顶层可选字段，不进入 `base_hash`；由 `deps_hash` 负责。
+- `effective_hash = sha256("dsh-map/effective/1\\n" + base + "\\n" + (visual ?? "-") + "\\n" + (deps ?? "-"))`；无 visual/deps 时等于 `base_hash`。
+- `set_hash` 覆盖排序后的 `{map_id,effective_hash}` + `{edge_id,seam_hash}` + `{asset_id,asset_hash}`；不包含 `files_hash`、version、name、时间戳。
+- `manifest_hash` 覆盖完整 `mapset.json`，用于文件完整性。
+- 边界只校验物理层 `walkable/solid/terrain`；视觉纹理变化交给 `visual_hash`。
+- `kind='map' && mode='effective'` 的依赖环直接抛 `ERR_CYCLIC_DEPENDENCY`；`base`/`visual` 弱依赖允许成环。
+- 单 set：`maps/mapset.json`；多 set：`maps/<set_id>/mapset.json`。`mapset.json` 是本地产物，不进入 `meta.files` / `package.json files`。
 
 ### meta.json
 

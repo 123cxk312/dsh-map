@@ -355,6 +355,8 @@ interface ValidationReport {
 - Security Phase 1：新增 `src/security/`（PathPolicy、SafeFs、limits、audit、approval、config）；插件与 CLI 的 `MapStore` 读写全部经 SafeFs；插件默认 `ask` 并桥接 DSH approval（缺失 fail closed），CLI 使用 `strict` + 关闭审计 + `--allow-read/--allow-write`；`.audit/` 只存审计日志，不参与地图数据与 hash。
 - Security Phase 1.5：open-handle 读取 + 重校验 realpath、硬链接拒绝、ffmpeg allowlist（`DSH_MAP_FFMPEG_ROOT`）、`MapStore.listWithStatus()` degraded 审计、audit 文件路径/symlink 校验、JSON 解析错误脱敏。
 - Security Phase 1.6：库函数 `ERR_UNSAFE_FS_REQUIRED` 强制 SafeFs；`MapStore.list()` deprecated，生产根失败抛 `MAP_STORE_DEGRADED`；CLI/showcase 全部改用 `listWithStatus()`。
+- MapSet Phase A：新增 `src/core/hash/`（canonical/base/geometry/deps/cycle/edge/asset/dyn/mapset）；`geometry_hash` 排除 id/game；内容 hash 排除 dependencies/assets。
+- MapSet Phase B/C：新增 `src/map/manifest.ts` / `manifest-store.ts`；`mapforge manifest build|verify` 与 `verify --set`；`set_hash`/`manifest_hash` 分离；环检测抛 `ERR_CYCLIC_DEPENDENCY`；边界只校验物理层。
 - 新增 hash profile `dsh-map/hash/2`：content hash 物理删除 `hash/meta/version/name/ext` 及 meta 内 8 个元数据键；confidence/source/author 不再影响内容 hash。
 - 新增 `visual_hash` 语义投影（visual.bin terrain + characters），`freeze_hash = content + visual` 复合；`meta.files` 逐文件校验。
 - 新增 `mapforge verify` / `mapforge rehash`、`tools/verify-map.mjs`、B-19..B-22、`hash_spec`、每图 README 哈希规范。

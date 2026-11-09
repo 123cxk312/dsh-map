@@ -79,6 +79,9 @@
 - 显式 CLI 输入才可追加 root；额外 root 只通过 `--allow-read` / `--allow-write` 授权，不要放宽默认策略。
 - 库函数（`importFile`、`loadRgb/loadRgba`、`listImages`、`stitchFromImage`、`readFrames`）生产环境必须传 `safeFs`；未传抛 `ERR_UNSAFE_FS_REQUIRED`。测试用 `NODE_ENV=test` 或 `allowUnsafeFallback: true`。
 - `MapStore.list()` 已 deprecated；生产根目录失败抛 `MAP_STORE_DEGRADED`，内部调用一律用 `listWithStatus()`。
+- MapSet：`src/core/hash/` 提供 base/geometry/deps/effective/edge/seam/asset/dyn；`src/map/manifest.ts` 生成/校验 `mapset.json`。`dependencies/assets` 不进入 base hash，由 deps hash 承担。
+- 只对 `kind='map' && mode='effective'` 做环检测，发现环抛 `ERR_CYCLIC_DEPENDENCY`；base/visual 弱依赖允许成环。
+- `set_hash` 不含 `files_hash`/version/name/时间戳；`manifest_hash` 覆盖完整 manifest。单 set 写 `maps/mapset.json`，多 set 写 `maps/<set_id>/mapset.json`，不打包。
 - 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
 
 ### 视觉建图输出契约

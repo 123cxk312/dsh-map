@@ -1,0 +1,7 @@
+{
+  "schema": "dsh-map/mapset-spec/1",
+  "set_id": "default",
+  "maps": "auto",
+  "edges": [],
+  "assets": []
+}
