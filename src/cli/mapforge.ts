@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { dirname, join } from 'node:path';
+import type { DynActor, DynState } from '../core/hash/types.ts';
 import { createSafeFs, resolveSecurityConfig } from '../security/index.ts';
 import type { RootGrant, SafeFs } from '../security/index.ts';
 import { generateFixture } from '../fixtures/generate.ts';
@@ -11,7 +12,13 @@ import { deriveCalibration, describeCalibration } from '../map/calibrate.ts';
 import { finalizeMap } from '../map/deliverables.ts';
 import { applyDerived, deriveMap, loadRegionOverrides } from '../map/derive.ts';
 import { migratePlayerToDyn } from '../map/dyn-migrate.ts';
-import { loadDynState, verifyDyn } from '../map/dyn-store.ts';
+import {
+  actorOrigin,
+  applyDynUpdates,
+  evaluateDynActors,
+  type DynUpdate,
+} from '../map/dyn-facts.ts';
+import { loadDynState, updateDynState, verifyDyn, writeDynState } from '../map/dyn-store.ts';
 import { sha256 } from '../map/hash.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
@@ -70,7 +77,14 @@ Usage:
   mapforge verify --set ID [--manifest PATH] [--json] [--out DIR]
   mapforge dyn migrate <id> [--json] [--out DIR]
   mapforge dyn verify <id> [--json] [--out DIR]
-  mapforge dyn show <id> [--json] [--out DIR]
+  mapforge dyn show <id> [--at T] [--json] [--out DIR]
+  mapforge dyn list <id> [--at T] [--json] [--out DIR]
+  mapforge dyn set <id> <actor> --file PATH [--add] [--expected-rev N] [--expected-version N] [--out DIR]
+  mapforge dyn move <id> <actor> <x,y> [--expected-rev N] [--expected-version N] [--out DIR]
+  mapforge dyn remove <id> <actor> [--expected-rev N] [--expected-version N] [--out DIR]
+  mapforge dyn apply <id> --file PATH [--expected-rev N] [--out DIR]
+  mapforge dyn expire <id> [--at T] [--out DIR]
+  mapforge dyn upgrade <id> [--out DIR]
   mapforge var list <map_id> [--json] [--out DIR]
   mapforge var show <map_id> <var_id> [--out DIR]
   mapforge var write <map_id> <var_id> --file PATH [--out DIR]
@@ -82,7 +96,7 @@ Usage:
   mapforge rehash <id> [--all] [--dry-run] [--out DIR]
   mapforge validate <id> [--out DIR]
   mapforge freeze <id> [--by S] [--out DIR]
-  mapforge preview <id> [--scale N] [--file PATH] [--out DIR]
+  mapforge preview <id> [--scale N] [--at T] [--context JSON|--context-file PATH] [--file PATH] [--out DIR]
   mapforge status <id> [--out DIR]
   mapforge list [--out DIR]
 
@@ -270,6 +284,7 @@ async function runDynVerify(
     store.safeFs,
   );
   const boundary = validation.checks.find((item) => item.id === 'B-23');
+  const facts = validation.checks.find((item) => item.id === 'B-25');
   const report = await verifyDyn(store, id, loaded);
   if (values.json === true) {
     console.log(
@@ -278,6 +293,7 @@ async function runDynVerify(
           map_id: id,
           dyn: report,
           boundary,
+          facts,
           validation: { pass: validation.summary.pass, fail: validation.summary.fail },
         },
         null,
@@ -288,16 +304,83 @@ async function runDynVerify(
     console.log(
       `DYN ${id} ${report.present ? (report.ok ? 'OK' : 'FAIL') : 'NONE'} present=${report.present} actors=${report.actors_checked} base_hash_match=${report.base_hash_match ?? 'n/a'} dyn_hash=${report.dyn_hash ?? 'none'}`,
     );
-    if (boundary !== undefined) {
-      console.log(
-        `B-23 ${boundary.status} ${boundary.metric ?? ''} ${boundary.details ?? ''}`.trim(),
-      );
+    for (const check of [boundary, facts]) {
+      if (check !== undefined) {
+        console.log(
+          `${check.id} ${check.status} ${check.metric ?? ''} ${check.details ?? ''}`.trim(),
+        );
+      }
     }
     for (const issue of report.issues) {
       console.error(`E ${issue.code} ${issue.path}: ${issue.message}`);
     }
   }
-  if (!report.ok || boundary?.status === 'fail') process.exitCode = 1;
+  if (!report.ok || boundary?.status === 'fail' || facts?.status === 'fail') {
+    process.exitCode = 1;
+  }
+}
+
+function nowFrom(values: Record<string, unknown>): number {
+  if (values.at === undefined) return Date.now() / 1000;
+  const at = float(values.at);
+  if (at === undefined) throw new Error('--at must be a number of seconds');
+  return at;
+}
+
+function pointText(value: string): [number, number] {
+  const match = /^\s*(-?\d+)\s*,\s*(-?\d+)\s*$/.exec(value);
+  if (!match) throw new Error(`invalid tile coordinate: ${value} (expected x,y)`);
+  return [Number(match[1]), Number(match[2])];
+}
+
+async function readJsonInput(store: MapStore, file: string): Promise<unknown> {
+  const raw = await store.safeFs.readFile({
+    path: file,
+    mode: 'read',
+    purpose: 'input',
+  });
+  try {
+    return JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error(`${file} is not valid JSON`);
+  }
+}
+
+function asDynActor(value: unknown, id: string): DynActor {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('DYN actor must be a JSON object');
+  }
+  const actor = value as Partial<DynActor>;
+  if (actor.id !== undefined && actor.id !== id) {
+    throw new Error(`DYN actor id ${actor.id} does not match ${id}`);
+  }
+  if (typeof actor.kind !== 'string') throw new Error('DYN actor kind is required');
+  if (!Array.isArray(actor.pos) || actor.pos.length !== 2) {
+    throw new Error('DYN actor pos must be [x,y]');
+  }
+  return { ...actor, id } as DynActor;
+}
+
+function asDynUpdates(value: unknown): DynUpdate[] {
+  const raw = Array.isArray(value)
+    ? value
+    : value !== null && typeof value === 'object' && Array.isArray((value as { updates?: unknown }).updates)
+      ? (value as { updates: unknown[] }).updates
+      : undefined;
+  if (raw === undefined) throw new Error('DYN apply file must be an array or {updates:[...]}');
+  return raw.map((item, index) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`DYN updates[${index}] must be an object`);
+    }
+    const update = item as Partial<DynUpdate>;
+    if (update.op !== 'add' && update.op !== 'update' && update.op !== 'remove') {
+      throw new Error(`DYN updates[${index}].op must be add/update/remove`);
+    }
+    if (typeof update.id !== 'string' || update.id.length === 0) {
+      throw new Error(`DYN updates[${index}].id is required`);
+    }
+    return update as DynUpdate;
+  });
 }
 
 async function runDynShow(
@@ -306,22 +389,306 @@ async function runDynShow(
   values: Record<string, unknown>,
 ): Promise<void> {
   const dyn = await loadDynState(store, id);
-  if (values.json === true) {
-    console.log(JSON.stringify(dyn?.state ?? null, null, 2));
+  if (dyn === undefined) {
+    if (values.json === true) console.log('null');
+    else console.log(`DYN ${id} NONE`);
     return;
   }
-  if (dyn === undefined) {
-    console.log(`DYN ${id} NONE`);
+  const now = nowFrom(values);
+  const facts = evaluateDynActors(dyn.state.actors, now, { includeExpired: true });
+  if (values.json === true) {
+    console.log(JSON.stringify({ state: dyn.state, facts }, null, 2));
     return;
   }
   console.log(
-    `DYN ${id} rev=${dyn.state.rev} actors=${dyn.state.actors.length} base=${dyn.state.base_hash} hash=${dyn.state.dyn_hash ?? 'none'}`,
+    `DYN ${id} schema=${dyn.state.schema} rev=${dyn.state.rev} actors=${dyn.state.actors.length} base=${dyn.state.base_hash} hash=${dyn.state.dyn_hash ?? 'none'} at=${now.toFixed(3)}`,
   );
-  for (const actor of dyn.state.actors) {
+  for (const fact of facts) {
+    const marker = fact.expired ? ' expired' : '';
     console.log(
-      `ACTOR ${actor.id} ${actor.kind} ${actor.pos[0]},${actor.pos[1]} sprite=${actor.sprite?.file ?? 'none'}`,
+      `ACTOR ${fact.actor.id} ${fact.actor.kind} ${fact.actor.pos[0]},${fact.actor.pos[1]} ${fact.state}${marker} conf=${fact.conf.toFixed(2)} ttl=${fact.actor.ttl ?? 'none'} version=${fact.actor.version ?? 1}`,
     );
   }
+}
+
+async function runDynList(store: MapStore, id: string, values: Record<string, unknown>): Promise<void> {
+  const dyn = await loadDynState(store, id);
+  if (dyn === undefined) {
+    if (values.json === true) console.log(JSON.stringify({ map_id: id, actors: [] }, null, 2));
+    else console.log(`DYN ${id} NONE`);
+    return;
+  }
+  const facts = evaluateDynActors(dyn.state.actors, nowFrom(values), { includeExpired: true });
+  if (values.json === true) {
+    console.log(
+      JSON.stringify(
+        {
+          map_id: id,
+          actors: facts.map((fact) => ({
+            id: fact.actor.id,
+            kind: fact.actor.kind,
+            pos: fact.actor.pos,
+            state: fact.state,
+            conf: fact.conf,
+            expired: fact.expired,
+          })),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  console.log(`DYN ${id} count=${facts.length}`);
+  for (const fact of facts) {
+    console.log(
+      `${fact.actor.id} ${fact.actor.kind} ${fact.actor.pos[0]},${fact.actor.pos[1]} ${fact.state}${fact.expired ? ' expired' : ''}`,
+    );
+  }
+}
+
+async function runDynSet(
+  store: MapStore,
+  id: string,
+  actorId: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const file = str(values.file);
+  if (file === undefined) throw new Error('--file is required for dyn set');
+  const actor = asDynActor(await readJsonInput(store, file), actorId);
+  const bundle = await loadDynState(store, id);
+  if (bundle === undefined) {
+    if (values.add !== true) {
+      throw new Error(`no dyn/state.json for ${id}; pass --add to create it`);
+    }
+    const loaded = await store.load(id);
+    const initial: DynState = {
+      schema: 'dsh-map/dyn/2',
+      map_id: id,
+      base_hash: loaded.base.hash as `sha256:${string}`,
+      rev: 1,
+      actors: [],
+      changes: [],
+    };
+    const next = applyDynUpdates(
+      initial,
+      [{ op: 'add', id: actorId, actor }],
+      { now: nowFrom(values), source: 'manual' },
+    );
+    const written = await writeDynState(store, id, next, {});
+    console.log(
+      `DYN SET ${id}/${actorId} rev=${written.rev} state=${written.actors.find((item) => item.id === actorId)?.state ?? 'none'} hash=${written.dyn_hash ?? 'none'}`,
+    );
+    return;
+  }
+  const exists = bundle.state.actors.some((item) => item.id === actorId);
+  if (!exists && values.add !== true) {
+    throw new Error(`actor ${actorId} does not exist; pass --add to create it`);
+  }
+  const expectedVersion = int(values['expected-version']);
+  const update: DynUpdate = {
+    op: exists ? 'update' : 'add',
+    id: actorId,
+    actor,
+    ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
+  };
+  const next = await updateDynState(store, id, [update], {
+    ...(int(values['expected-rev']) === undefined
+      ? {}
+      : { expected_rev: int(values['expected-rev'])! }),
+    now: nowFrom(values),
+    source: 'manual',
+  });
+  console.log(
+    `DYN SET ${id}/${actorId} rev=${next.rev} state=${next.actors.find((item) => item.id === actorId)?.state ?? 'none'} hash=${next.dyn_hash ?? 'none'}`,
+  );
+}
+
+async function runDynMove(
+  store: MapStore,
+  id: string,
+  actorId: string,
+  point: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const bundle = await loadDynState(store, id);
+  if (bundle === undefined) throw new Error(`no dyn/state.json for ${id}`);
+  const current = bundle.state.actors.find((item) => item.id === actorId);
+  if (current === undefined) throw new Error(`actor ${actorId} does not exist`);
+  const pos = pointText(point);
+  const expectedVersion = int(values['expected-version']);
+  const next = await updateDynState(
+    store,
+    id,
+    [
+      {
+        op: 'update',
+        id: actorId,
+        actor: {
+          ...current,
+          pos,
+          state: 'current',
+          last_seen: nowFrom(values),
+          updated_at: nowFrom(values),
+          source: 'manual',
+        },
+        ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
+      },
+    ],
+    {
+      ...(int(values['expected-rev']) === undefined
+        ? {}
+        : { expected_rev: int(values['expected-rev'])! }),
+      now: nowFrom(values),
+      source: 'manual',
+    },
+  );
+  console.log(
+    `DYN MOVE ${id}/${actorId} pos=${pos.join(',')} rev=${next.rev} hash=${next.dyn_hash ?? 'none'}`,
+  );
+}
+
+async function runDynRemove(
+  store: MapStore,
+  id: string,
+  actorId: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const bundle = await loadDynState(store, id);
+  if (bundle === undefined) throw new Error(`no dyn/state.json for ${id}`);
+  if (!bundle.state.actors.some((item) => item.id === actorId)) {
+    throw new Error(`actor ${actorId} does not exist`);
+  }
+  const expectedVersion = int(values['expected-version']);
+  const next = await updateDynState(
+    store,
+    id,
+    [
+      {
+        op: 'remove',
+        id: actorId,
+        ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
+      },
+    ],
+    {
+      ...(int(values['expected-rev']) === undefined
+        ? {}
+        : { expected_rev: int(values['expected-rev'])! }),
+      now: nowFrom(values),
+      source: 'manual',
+    },
+  );
+  console.log(`DYN REMOVE ${id}/${actorId} rev=${next.rev} hash=${next.dyn_hash ?? 'none'}`);
+}
+
+async function runDynApply(
+  store: MapStore,
+  id: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const file = str(values.file);
+  if (file === undefined) throw new Error('--file is required for dyn apply');
+  const parsed = await readJsonInput(store, file);
+  const updates = asDynUpdates(parsed);
+  const fileRev =
+    parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as { expected_rev?: unknown }).expected_rev
+      : undefined;
+  const expectedRev =
+    int(values['expected-rev']) ??
+    (typeof fileRev === 'number' && Number.isInteger(fileRev) ? fileRev : undefined);
+  const next = await updateDynState(store, id, updates, {
+    ...(expectedRev === undefined ? {} : { expected_rev: expectedRev }),
+    now: nowFrom(values),
+    source: 'manual',
+  });
+  console.log(
+    `DYN APPLY ${id} updates=${updates.length} rev=${next.rev} actors=${next.actors.length} hash=${next.dyn_hash ?? 'none'}`,
+  );
+}
+
+async function runDynExpire(
+  store: MapStore,
+  id: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const bundle = await loadDynState(store, id);
+  if (bundle === undefined) throw new Error(`no dyn/state.json for ${id}`);
+  const now = nowFrom(values);
+  const views = evaluateDynActors(bundle.state.actors, now, { includeExpired: true });
+  const actors: DynActor[] = [];
+  let changed = false;
+  for (const view of views) {
+    if (view.expired) {
+      changed = true;
+      continue;
+    }
+    const declared = view.actor.state ?? 'current';
+    if (view.state !== declared || view.conf !== (view.actor.conf ?? 1)) {
+      changed = true;
+      actors.push({ ...view.actor, state: view.state, conf: view.conf });
+    } else {
+      actors.push(view.actor);
+    }
+  }
+  if (!changed) {
+    console.log(`DYN EXPIRE ${id} NONE at=${now.toFixed(3)}`);
+    return;
+  }
+  const next: DynState = {
+    ...bundle.state,
+    schema: 'dsh-map/dyn/2',
+    rev: bundle.state.rev + 1,
+    actors,
+    dyn_hash: undefined,
+  };
+  const written = await writeDynState(store, id, next, bundle.assets, {
+    expectedRev: bundle.state.rev,
+  });
+  console.log(
+    `DYN EXPIRE ${id} actors=${written.actors.length} rev=${written.rev} hash=${written.dyn_hash ?? 'none'} at=${now.toFixed(3)}`,
+  );
+}
+
+async function runDynUpgrade(
+  store: MapStore,
+  id: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const bundle = await loadDynState(store, id);
+  if (bundle === undefined) throw new Error(`no dyn/state.json for ${id}`);
+  if (bundle.state.schema === 'dsh-map/dyn/2') {
+    console.log(`DYN UPGRADE ${id} ALREADY schema=dsh-map/dyn/2`);
+    return;
+  }
+  const actors = bundle.state.actors.map((actor) => {
+    const origin = actorOrigin(actor);
+    const { source, ...rest } = actor;
+    return {
+      ...rest,
+      state: actor.state ?? 'current',
+      conf: actor.conf ?? 1,
+      version: actor.version ?? 1,
+      ...(origin === undefined ? {} : { origin }),
+      ...(typeof source === 'string' ? { source } : {}),
+    };
+  });
+  const written = await writeDynState(
+    store,
+    id,
+    {
+      ...bundle.state,
+      schema: 'dsh-map/dyn/2',
+      rev: bundle.state.rev + 1,
+      actors,
+      dyn_hash: undefined,
+    },
+    bundle.assets,
+    { expectedRev: bundle.state.rev },
+  );
+  console.log(
+    `DYN UPGRADE ${id} rev=${written.rev} actors=${written.actors.length} hash=${written.dyn_hash ?? 'none'}`,
+  );
 }
 
 async function varContextFrom(store: MapStore, values: Record<string, unknown>) {
@@ -543,6 +910,10 @@ async function main(): Promise<void> {
       field: { type: 'string' },
       json: { type: 'boolean' },
       dyn: { type: 'boolean' },
+      at: { type: 'string' },
+      'expected-rev': { type: 'string' },
+      'expected-version': { type: 'string' },
+      add: { type: 'boolean' },
       var: { type: 'string' },
       context: { type: 'string' },
       'context-file': { type: 'string' },
@@ -591,6 +962,40 @@ async function main(): Promise<void> {
     }
     if (sub === 'show') {
       await runDynShow(store, id, values);
+      return;
+    }
+    if (sub === 'list') {
+      await runDynList(store, id, values);
+      return;
+    }
+    if (sub === 'set') {
+      await runDynSet(store, id, requirePositional(positionals, 3, 'actor id'), values);
+      return;
+    }
+    if (sub === 'move') {
+      await runDynMove(
+        store,
+        id,
+        requirePositional(positionals, 3, 'actor id'),
+        requirePositional(positionals, 4, 'tile x,y'),
+        values,
+      );
+      return;
+    }
+    if (sub === 'remove') {
+      await runDynRemove(store, id, requirePositional(positionals, 3, 'actor id'), values);
+      return;
+    }
+    if (sub === 'apply') {
+      await runDynApply(store, id, values);
+      return;
+    }
+    if (sub === 'expire') {
+      await runDynExpire(store, id, values);
+      return;
+    }
+    if (sub === 'upgrade') {
+      await runDynUpgrade(store, id, values);
       return;
     }
     throw new Error(`unknown dyn subcommand: ${sub}`);
@@ -1074,8 +1479,14 @@ async function main(): Promise<void> {
   if (command === 'preview') {
     const id = requirePositional(positionals, 1, 'map id');
     const loaded = await store.load(id);
-    const result = await writePreviewArtifacts(store, loaded, {
+    let previewMap = loaded;
+    if (values.context !== undefined || values['context-file'] !== undefined) {
+      const context = await varContextFrom(store, values);
+      previewMap = mergeVarSet(loaded, await loadActiveVarSet(store, id, context));
+    }
+    const result = await writePreviewArtifacts(store, previewMap, {
       ...(int(values.scale) === undefined ? {} : { scale: int(values.scale)! }),
+      ...(values.at === undefined ? {} : { now: nowFrom(values) }),
     });
     const target = str(values.file);
     if (target !== undefined) {

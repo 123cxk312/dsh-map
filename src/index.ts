@@ -66,9 +66,15 @@ export type { RouteOptions, RouteResult } from './nav/route.ts';
 export { computePlatformRoute } from './nav/platform.ts';
 export type { PlatformRouteOptions, PlatformRouteResult } from './nav/platform.ts';
 export { MapIndex, MapQueryError } from './query/index.ts';
-export type { IndexedEntity, NearResult, PointRef, ResolvedPoint } from './query/index.ts';
+export type {
+  IndexedEntity,
+  MapIndexOptions,
+  NearResult,
+  PointRef,
+  ResolvedPoint,
+} from './query/index.ts';
 export { renderCard } from './card/index.ts';
-export type { CardOptions } from './card/index.ts';
+export type { CardDynView, CardOptions } from './card/index.ts';
 export { buildImageMap, parseCharacterSeeds } from './image/build.ts';
 export { contentBounds, cropStitch } from './image/stitch.ts';
 export type { ContentBoundsOptions, PixelBounds } from './image/stitch.ts';
@@ -89,14 +95,40 @@ export { renderMapImage } from './image/render.ts';
 export { buildVisualAtlas, decodeVisualBinary, encodeVisualBinary } from './image/visual-format.ts';
 export {
   DYN_SCHEMA,
+  DYN_SCHEMA_V1,
   DynError,
   computeDynHash,
+  dynBoundaryIssues,
+  dynStateFactIssues,
   dynStateIssues,
   loadDynState,
+  updateDynState,
   verifyDyn,
   writeDynState,
 } from './map/dyn-store.ts';
 export type { DynBundle, DynIssue, DynVerifyReport } from './map/dyn-store.ts';
+export {
+  DYN_ACTOR_KINDS,
+  DYN_ACTOR_STATES,
+  DYN_FACT_SOURCES,
+  DYN_SCOPES,
+  DynFactError,
+  actorFactSource,
+  actorOrigin,
+  applyDynUpdates,
+  dynFactIssues,
+  dynFactSummary,
+  evaluateDynActor,
+  evaluateDynActors,
+} from './map/dyn-facts.ts';
+export type {
+  ApplyDynOptions,
+  DynFactIssue,
+  DynFactView,
+  DynUpdate,
+} from './map/dyn-facts.ts';
+export { buildWorldSnapshot, loadWorldSnapshot, worldPlayerRef } from './map/world.ts';
+export type { WorldSnapshot, WorldSnapshotOptions } from './map/world.ts';
 export { PlayerInStaticError, playerBaseIssues, playerVisualIssues } from './map/static-boundary.ts';
 export { migratePlayerToDyn } from './map/dyn-migrate.ts';
 export type { PlayerMigrationResult } from './map/dyn-migrate.ts';

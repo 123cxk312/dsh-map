@@ -251,7 +251,7 @@ test('player seeds are stored in dyn and excluded from static visual', async () 
       false,
     );
     const dyn = JSON.parse(await readFile(join(mapDir, 'dyn', 'state.json'), 'utf8'));
-    assert.equal(dyn.schema, 'dsh-map/dyn/1');
+    assert.equal(dyn.schema, 'dsh-map/dyn/2');
     assert.equal(dyn.actors.length, 1);
     assert.equal(dyn.actors[0].kind, 'player');
     assert.deepEqual(dyn.actors[0].pos, [1, 1]);

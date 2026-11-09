@@ -1,11 +1,19 @@
+import type { DynFactView } from '../map/dyn-facts.ts';
 import type { LoadedMap, Pos, Region } from '../map/types.ts';
 import { MapIndex, MapQueryError, type PointRef } from '../query/index.ts';
+
+export interface CardDynView {
+  rev: number;
+  dyn_hash?: string;
+  facts: readonly DynFactView[];
+}
 
 export interface CardOptions {
   scope?: 'brief' | 'full' | 'region';
   focus?: PointRef;
   regionId?: string;
   maxPerSection?: number;
+  dyn?: CardDynView;
 }
 
 function pointInPolygon(point: Pos, polygon: Pos[]): boolean {
@@ -43,7 +51,7 @@ function sectionLines<T extends { pos: Pos }>(
 
 export function renderCard(map: LoadedMap, options: CardOptions = {}): string {
   const base = map.base;
-  const index = new MapIndex(map);
+  const index = new MapIndex(map, options.dyn === undefined ? {} : { dyn: options.dyn.facts });
   const scope = options.scope ?? 'brief';
   const max = Math.max(1, options.maxPerSection ?? (scope === 'brief' ? 3 : 20));
   const focus = options.focus === undefined ? undefined : index.resolve(options.focus).pos;
@@ -110,6 +118,21 @@ export function renderCard(map: LoadedMap, options: CardOptions = {}): string {
   const hazards = sectionLines(filter(base.entities.hazards ?? []), max, focus, (hazard) => {
     return `${hazard.id} (${hazard.pos[0]},${hazard.pos[1]}) ${hazard.kind ?? 'hazard'}`;
   });
+  const dynItems = (options.dyn?.facts ?? [])
+    .filter((fact) => inRegion(fact.actor.pos))
+    .map((fact) => ({ pos: fact.actor.pos, fact }));
+  const dynSection = sectionLines(dynItems, max, focus, ({ fact }) => {
+    const marker =
+      fact.state === 'conflict'
+        ? '!'
+        : fact.state === 'last_known' || fact.state === 'inferred'
+          ? '?'
+          : fact.state === 'dead'
+            ? 'x'
+            : '';
+    const blocking = fact.blocking ? ' blocking' : '';
+    return `${fact.actor.id} ${fact.actor.kind}${marker} (${fact.actor.pos[0]},${fact.actor.pos[1]}) ${fact.state} conf=${fact.conf.toFixed(2)}${blocking}`;
+  });
   const chokes = sectionLines(filter(base.derived?.chokes ?? []), max, focus, (choke) => {
     const width = choke.width === undefined ? '' : ` width=${choke.width}`;
     return `${choke.id} (${choke.pos[0]},${choke.pos[1]})${width}`;
@@ -133,7 +156,7 @@ export function renderCard(map: LoadedMap, options: CardOptions = {}): string {
 
   const truncated = spawns.truncated + platforms.truncated + pipes.truncated + slots.truncated +
     resources.truncated + routes.truncated + chokes.truncated + pois.truncated +
-    objectives.truncated + hotspots.truncated + hazards.truncated;
+    objectives.truncated + hotspots.truncated + hazards.truncated + dynSection.truncated;
 
   const header = [
     `[MAP ${base.id} v${base.version}`,
@@ -142,6 +165,7 @@ export function renderCard(map: LoadedMap, options: CardOptions = {}): string {
     `conf ${base.meta.confidence.toFixed(2)}`,
   ];
   if (region) header.push(`region=${region.id} "${region.name}"`);
+  if (options.dyn !== undefined) header.push(`dyn rev=${options.dyn.rev}`);
   const lines: string[] = [`${header.join(' | ')}]`];
 
   const sections: Array<[string, string[]]> = [
@@ -154,6 +178,7 @@ export function renderCard(map: LoadedMap, options: CardOptions = {}): string {
     ['CHOKE', chokes.lines],
     ['POI', pois.lines],
     ['EVENT', [...objectives.lines, ...hotspots.lines, ...hazards.lines]],
+    ['DYN', dynSection.lines],
   ];
   for (const [name, values] of sections) {
     if (values.length === 0) continue;

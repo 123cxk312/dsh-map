@@ -65,7 +65,7 @@
 - 二进制层只写 `chunks/<cx>_<cy>/`，固定 64×64、`stride=8`；不再读根目录 `walkable.bin` / `solid.bin` / `terrain.rle`。
 - `game` 必须是稳定小写 ID；`rpg_dungeon_2` 固定 `rpg_maker_vxace_dungeon`。
 - 每个实体/区域/choke/route 必须有 `audit: {source, confidence, version}`。
-- 必须生成 regions/chokes/derived routes、`validation.json`（B-01..B-24）、`preview.png`、`preview.svg`、地图级 `README.md`。
+- 必须生成 regions/chokes/derived routes、`validation.json`（B-01..B-25）、`preview.png`、`preview.svg`、地图级 `README.md`。
 - `config/<map_id>.regions.json` 优先级最高；自动 regions 只在没有覆盖时使用。
 - 切图固定按全局 64×64 网格，不做单 tile bbox/居中；去重必须用 pHash + 直方图 + 平移容忍 SSIM，并做传递闭包聚类，`dedupAuditPairs` 必须为 0。
 
@@ -84,6 +84,10 @@
 - `set_hash` 不含 `files_hash`/version/name/时间戳；`manifest_hash` 覆盖完整 manifest。单 set 写 `maps/mapset.json`，多 set 写 `maps/<set_id>/mapset.json`，不打包。
 - 静态/动态边界：`base` / `visual` 禁止出现 player；`base.entities.pois[].kind="player"` 抛 `ERR_PLAYER_IN_BASE`，`visual` 中 player 抛 `ERR_PLAYER_IN_VISUAL`。主角只在 `maps/<id>/dyn/state.json` + `dyn/player.png`，`base.entities.spawns` 只保留出生点。
 - `dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest / package；主角移动只改变 `dyn_hash`，不改变 set/manifest。迁移唯一入口：`mapforge dyn migrate <id>`。
+- DYN schema：新写入 `dsh-map/dyn/2`；`dyn/1` 只读兼容，`mapforge dyn upgrade <id>` 才升级。`dyn/2` actor 是事实，必须带合法 `kind/state/conf/ttl/时间戳/version`（缺省按 current/1 处理）。
+- DYN 写入必须乐观并发：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，禁止静默覆盖。TTL 读取只投影不改文件，`mapforge dyn expire` 才落盘。
+- B-23 只检查 static/dyn 边界；B-25 检查 DYN facts。`dyn verify` 两者都报。DYN 写入路径仅 `maps/<id>/dyn/`，仍走 SafeFs。
+- `WorldSnapshot`（`src/map/world.ts`）= BASE + 可选 VAR + DYN 的只读视图；`map/nav/card/preview` 读快照，不写回 BASE/VAR/DYN。`nav` 省略 `from` 时默认主角，找不到再回退出生点。
 - `visual.json` 使用 `dsh-map/visual/3`，`visual_hash` 使用 `dsh-map/visual-hash/2`，`characters` 仅表示静态 NPC。
 - VAR（`src/map/var.ts` / `var-store.ts` / `merge.ts`）：`maps/<id>/var/*.json` 只写差异，不复制 BASE；第一版 scope 仅 `quest|save`。
 - VAR 文件通过 SafeFs 写入 `maps/<id>/var/`（与 maps 同 root，允许写）；`.audit/`、凭据和系统文件仍然拒绝。

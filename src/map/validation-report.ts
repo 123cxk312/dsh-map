@@ -7,7 +7,7 @@ import { createDefaultSafeFs } from '../security/index.ts';
 import type { SafeFs } from '../security/index.ts';
 import { missingAuditCount } from './audit.ts';
 import { roundTripStats } from './coord.ts';
-import { dynStateIssues, type DynBundle } from './dyn-store.ts';
+import { dynBoundaryIssues, dynStateFactIssues, type DynBundle } from './dyn-store.ts';
 import { mergeVarSet } from './merge.ts';
 import { contentHash, freezeHash, hashProfileOf, hashSpec, HASH_PROFILE, sha256 } from './hash.ts';
 import { validateSchema } from './schema.ts';
@@ -259,7 +259,11 @@ export async function runValidationReport(
   const dynBoundary =
     options.dyn === undefined
       ? []
-      : dynStateIssues(options.dyn.state, options.dyn.assets, base, loaded.walkable);
+      : dynBoundaryIssues(options.dyn.state, options.dyn.assets, base);
+  const dynFacts =
+    options.dyn === undefined
+      ? []
+      : dynStateFactIssues(options.dyn.state, base, loaded.walkable);
   const boundaryIssues = [...baseBoundary, ...visualBoundary, ...dynBoundary];
   let varCheck: { ok: boolean; metric: string; details?: string } | undefined;
   if (options.varSet !== undefined) {
@@ -479,6 +483,22 @@ export async function runValidationReport(
           ? { details: 'no --context supplied' }
           : { metric: varCheck.metric, ...(varCheck.details === undefined ? {} : { details: varCheck.details }) }),
         expected: 'VAR set hash matches; merge changes base without mutating it',
+      },
+    ),
+    check(
+      'B-25',
+      'DYN facts',
+      options.dyn === undefined ? 'skip' : dynFacts.length === 0 ? 'pass' : 'fail',
+      {
+        ...(options.dyn === undefined
+          ? { details: 'no dyn/state.json' }
+          : {
+              metric: `schema=${options.dyn.state.schema} actors=${options.dyn.state.actors.length} issues=${dynFacts.length}`,
+              ...(dynFacts.length === 0
+                ? {}
+                : { details: `${dynFacts[0]!.code} ${dynFacts[0]!.path}: ${dynFacts[0]!.message}` }),
+            }),
+        expected: 'kind/state/conf/ttl/timestamps/ids valid; actor cells walkable',
       },
     ),
   ];

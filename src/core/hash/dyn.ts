@@ -5,7 +5,7 @@ import type { DynSnapshot, HashString } from './types.ts';
 
 export function hashDyn(base: HashString, snapshot: DynSnapshot): HashString {
   const hash = createHash('sha256');
-  hash.update('dsh-map/dyn/1\n');
+  hash.update(`${snapshot.schema}\n`);
   hash.update(base);
   hash.update('\n');
   hash.update(

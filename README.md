@@ -51,7 +51,7 @@ src/
     calibrate.ts      从 visual/vision 数据推导 calibration
     audit.ts          实体审计字段补齐与缺失统计
     derive.ts         自动 regions/chokes/routes/distances
-    validation-report.ts B-01..B-24 验证报告
+    validation-report.ts B-01..B-25 验证报告
     preview.ts        SVG 调试图
     preview-image.ts  preview.png 叠加预览
     deliverables.ts   finalize（validation + preview + README + meta）
@@ -153,15 +153,21 @@ maps/<map_id>/
 ### 动态层 / dyn
 
 ```text
-maps/<map_id>/dyn/state.json   # schema dsh-map/dyn/1
+maps/<map_id>/dyn/state.json   # schema dsh-map/dyn/2；兼容读 dsh-map/dyn/1
 maps/<map_id>/dyn/player.png   # 主角精灵（可选）
 ```
 
 - `state.json` 包含 `map_id`、`base_hash`、`rev`、`actors[]`、`changes[]`、`dyn_hash`；主角是 `actors[]` 中唯一的 `kind:"player"`。
+- `dyn/2` actor 是运行时事实：`kind` 支持 `player|npc|enemy|ally|obstacle|resource|item|event|hazard`；`state` 支持 `current|last_known|inferred|conflict|dead`；可带 `conf/ttl/observed_at/last_seen/updated_at/zone/source/version/blocking/payload`。
+- `dyn/1` 仍可读取和校验；新写入使用 `dyn/2`。需要升级旧文件时运行 `mapforge dyn upgrade <id>`。
+- TTL 是只读投影：`ttl` 内为 `current`，`ttl..2×ttl` 转 `last_known` 且置信度衰减，超过 `2×ttl` 视为过期；读取不修改文件，`mapforge dyn expire <id> --at T` 才落盘。
+- 写入使用乐观并在冲突时快速失败：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，绝不静默覆盖。
+- `WorldSnapshot` = BASE（可叠加 VAR）+ DYN 的只读视图。`map` / `card` / `near` / `search` 会看到 DYN actor；`nav` 省略 `from` 时默认从主角当前坐标出发，没有主角时回退到出生点。
+- `map` / `nav` 可传 `context: {quests, save, flags}` 激活 VAR；不传时只读 BASE+DYN。`mapforge preview` 支持 `--context` / `--context-file`。
 - `dyn_hash` 绑定当前 `base_hash`、actor 状态和 sprite 字节；主角移动只改变 `dyn_hash`，不改变 `base_hash` / `visual_hash` / `files_hash` / `set_hash`。
 - `runtime_hash = f(effective_hash, dyn_hash)`，仅用于运行时缓存 key。
 - `dyn/**` 不写入 `meta.files`，不进入 `files_hash`，不进入 MapSet manifest，不打包。
-- 迁移：`mapforge dyn migrate <id>`；校验：`mapforge dyn verify <id>` 或 `mapforge verify <id> --dyn`。B-23 检查 base/visual 无 player、dyn 绑定当前 base、actor 在边界内且可行走。
+- 迁移：`mapforge dyn migrate <id>`；校验：`mapforge dyn verify <id>` 或 `mapforge verify <id> --dyn`。B-23 检查 base/visual 无 player、dyn 绑定当前 base；B-25 检查 DYN facts 的 kind/state/conf/ttl/时间戳/重复 ID/blocking 与可行走性。
 
 ### 状态变体 / VAR
 
@@ -237,7 +243,14 @@ mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze]
 mapforge verify <id> --dyn [--json] [--out maps]
 mapforge dyn migrate <id> [--json] [--out maps]
 mapforge dyn verify <id> [--json] [--out maps]
-mapforge dyn show <id> [--json] [--out maps]
+mapforge dyn show <id> [--at T] [--json] [--out maps]
+mapforge dyn list <id> [--at T] [--json] [--out maps]
+mapforge dyn set <id> <actor> --file PATH [--add] [--expected-rev N] [--out maps]
+mapforge dyn move <id> <actor> <x,y> [--expected-rev N] [--out maps]
+mapforge dyn remove <id> <actor> [--expected-rev N] [--out maps]
+mapforge dyn apply <id> --file PATH [--expected-rev N] [--out maps]
+mapforge dyn expire <id> [--at T] [--out maps]
+mapforge dyn upgrade <id> [--out maps]
 mapforge var list <map_id> [--json] [--out maps]
 mapforge var show <map_id> <var_id> [--out maps]
 mapforge var write <map_id> <var_id> --file PATH [--out maps]
@@ -247,7 +260,7 @@ mapforge var preview <map_id> <var_id> [--context JSON|--context-file PATH] [--s
 mapforge rehash <id>|--all [--dry-run] [--out maps]
 mapforge validate <id> [--out maps]
 mapforge freeze <id> --by S [--out maps]
-mapforge preview <id> [--scale 8] [--file PATH] [--out maps]
+mapforge preview <id> [--scale 8] [--at T] [--context JSON|--context-file PATH] [--file PATH] [--out maps]
 mapforge status <id> [--out maps]
 mapforge list [--out maps]
 ```
@@ -405,6 +418,8 @@ dsh web --no-open
 - `rpg_dungeon_2` v12：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201；content `sha256:5f4463a1…`、visual `sha256:ab5ed1a9…`、files `sha256:2a020d23…`。
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5：DYN/VAR 已完成；LOG 尚未完成。M6 多视角/UI 尚未完成。
+- DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容。
+- 本轮未重算既有地图的 `validation.json` / `files_hash`；旧文件仍为 B-01..B-24，下次 `mapforge finalize <id>` 时补 B-25。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
 
 ## 安全 / 文件访问（Security / file access）

@@ -29,7 +29,7 @@
 - M4：CSV / JSON / TMX / LDtk 导入。
 - P0：校准强制、内容 bbox、tile 尺度、感知去重、语义地形。
 - P1：chunks 存储/stride 8、稳定 game ID、实体 audit、regions/chokes/routes、validation、preview、地图 README。
-- M5：DYN/VAR 已完成；LOG 尚未完成。M6（多视角/UI）未完成。
+- M5：DYN（V2 facts / WorldSnapshot）与 VAR 已完成；LOG 尚未完成。M6（多视角/UI）未完成。
 
 ### 当前地图
 
@@ -74,10 +74,12 @@ src/map/
   calibrate.ts       从 visual/vision 推导 calibration
   audit.ts           实体审计补齐/缺失统计
   derive.ts          regions/chokes/routes/distances
-  validation-report.ts B-01..B-24
+  validation-report.ts B-01..B-25
   static-boundary.ts  base/visual player 硬拦截
-  dyn-store.ts       dyn/state.json + dyn/player.png
+  dyn-store.ts       dyn/state.json + dyn/player.png + dyn_hash
+  dyn-facts.ts       dyn/2 facts、TTL/置信度、乐观冲突
   dyn-migrate.ts     旧 player POI/visual 迁移到 dyn
+  world.ts           WorldSnapshot（BASE + VAR + DYN 只读视图）
   var.ts             dsh-map/var/1 schema + 条件求值 + var_set_hash
   var-store.ts       maps/<id>/var/*.json 读写
   merge.ts           BASE+VAR 只读快照
@@ -360,14 +362,18 @@ interface ValidationReport {
 ### 2026-11-09
 
 - 静态/动态分层：`base` / `visual` 禁止 player；新增 `src/map/static-boundary.ts`，player POI 抛 `ERR_PLAYER_IN_BASE`，visual player 抛 `ERR_PLAYER_IN_VISUAL`；`MapStore.load` / `save` / `verify` 硬拦截。
-- 新增 `src/map/dyn-store.ts`：`dyn/state.json` + `dyn/player.png`，`dyn_hash` 绑定 `base_hash`、actors 与 sprite 字节；`dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest。
+- 新增 `src/map/dyn-store.ts`：`dyn/state.json` + `dyn/player.png`，`dyn_hash` 绑定 `base_hash`、actors 与 sprite 字节；新写入 `dyn/2`，`dyn/1` 只读兼容；`dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest。
 - 新增 `src/map/dyn-migrate.ts` 与 `mapforge dyn migrate`：从旧 `base.pois` / `visual.json` / `visual.bin` / `visual.png` 提取 player，重建 visual（schema `dsh-map/visual/3`），写 dyn，重派生并重算 hash。
-- `visual_hash` 升到 `dsh-map/visual-hash/2`，只覆盖静态 NPC；新增 B-23 static/dyn boundary、B-24 VAR overlay；`mapforge verify --dyn` / `dyn verify` / `var validate`。
+- `visual_hash` 升到 `dsh-map/visual-hash/2`，只覆盖静态 NPC；新增 B-23 static/dyn boundary、B-24 VAR overlay、B-25 DYN facts；`mapforge verify --dyn` / `dyn verify` / `var validate`。
 - `rpg_dungeon_2` 完成迁移：version 11→12，player C1 从 base/visual 移入 `dyn/`，content/visual/files/set hash 一次性变更；其余 11 张图不变。
 - `buildImageMap` 的 player seed / 自动检测结果路由到 dyn，静态 atlas / `map.characters.png` 只保留 NPC；README 重建命令从 dyn 读取 player seed。
 - 新增 `src/map/var.ts` / `var-store.ts` / `merge.ts` / `var-preview.ts`：`dsh-map/var/1` 条件覆盖补丁，第一版 scope `quest|save`，支持 `all/any/not` + quest/save/flag。
 - VAR 按 priority 排序，同一 tile/entity/portal/region 冲突抛 `ERR_VAR_CONFLICT`；`var_set_hash` 使用稳定 key 排序，`BASE+VAR` 合并为只读快照，`var/**` 不进入 files hash。
 - 新增 `mapforge var list|show|write|validate|hash|preview` 与 B-24 VAR overlay；`rpg_dungeon_2/var/q12_done.json` 示例：Q12 完成后打开 `[5,3]` 东墙。
+- DYN 升级 `dsh-map/dyn/2`：actor 扩展为运行时事实（kind/state/conf/ttl/timestamps/zone/source/version/blocking），保留 `dyn/1` 只读兼容；新增 `dyn-facts.ts` TTL/置信度投影与 `expected_rev` + actor `version` 乐观冲突（`ERR_DYN_CONFLICT`）。
+- 新增 `mapforge dyn show|list|set|move|remove|apply|expire|upgrade`；DYN 写入仍经 SafeFs，只允许 `maps/<id>/dyn/`。
+- 新增 `world.ts` WorldSnapshot（BASE + 可选 VAR + DYN 只读视图）；`MapIndex` 叠加 DYN actor，`map` / `card` / `near` / `search` / `preview` 读取它，`nav` 省略 `from` 时默认从主角出发并回退出生点；`map` / `nav` 支持 `context` 激活 VAR。
+- 新增 B-25 DYN facts 校验；B-23 保持 static/dyn 边界。静态 BASE/VAR/hash 不变；既有地图的 `validation.json` 未重算，下次 `finalize` 时补 B-25。
 
 ### 2026-11-08
 
@@ -385,13 +391,13 @@ interface ValidationReport {
 - P0：内容 bbox 裁切、origin 归一、固定 64 网格、感知去重、语义地形、tile 尺度证据。
 - P1-1/P1-2：全库 chunks 存储 + stride 8；旧根目录层一次性迁移。
 - P1-3/P1-4：自动 regions/chokes/routes/distances/region adjacency；配置覆盖优先。
-- P1-5：validation.json（B-01..B-24）。
+- P1-5：validation.json（B-01..B-25）。
 - P1-6/P1-10：每图 README、preview.png、preview.svg。
 - P1-7：实体/区域/choke/route audit；meta 增加 tool/timestamps/validation。
 - P1-8：coverage 改为 `{canvas, content, walkable}`。
 - P1-9：game 稳定 ID；rpg `rpg_maker_vxace_dungeon`，smb1 `super_mario_bros`，rpg_demo `rpg_maker_vxace_demo`。
 - 最终地图：rpg_dungeon_2 v11、smb1_1_1 v5、rpg_demo_01 v7；全库 rehash 到 profile 2，validation 0 fail。
-- 当前门禁：221 tests、typecheck、build、validate、verify 通过。
+- 当前门禁：235 tests、typecheck、build、validate、verify 通过。
 
 ### 2026-11-07
 

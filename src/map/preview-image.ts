@@ -3,6 +3,8 @@ import sharp from 'sharp';
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
+import { evaluateDynActors, type DynFactView } from './dyn-facts.ts';
+import { loadDynState } from './dyn-store.ts';
 import { sha256 } from './hash.ts';
 import type { MapStore } from './store.ts';
 import type { BaseMap, LoadedMap, Pos } from './types.ts';
@@ -10,6 +12,8 @@ import type { BaseMap, LoadedMap, Pos } from './types.ts';
 export interface PreviewOptions {
   scale?: number;
   route?: { from: string; to: string };
+  /** Unix seconds used for DYN TTL projection. */
+  now?: number;
 }
 
 const COLORS = {
@@ -19,6 +23,11 @@ const COLORS = {
   choke: '#d6336c',
   region: ['#4dabf7', '#f783ac', '#69db7c', '#ffd43b', '#b197fc', '#ffa94d'],
   route: '#ffffff',
+  player: '#00c853',
+  enemy: '#e03131',
+  ally: '#2f9e44',
+  neutral: '#f08c00',
+  hazard: '#c92a2a',
 };
 
 function escapeXml(value: string): string {
@@ -34,25 +43,32 @@ function escapeXml(value: string): string {
   });
 }
 
-function routePath(base: BaseMap, loaded: LoadedMap, options: PreviewOptions): Pos[] {
+function routePath(
+  base: BaseMap,
+  loaded: LoadedMap,
+  options: PreviewOptions,
+  facts: readonly DynFactView[],
+): Pos[] {
   const route =
     options.route ??
     (() => {
       const spawn = base.entities.spawns?.[0];
-      if (spawn === undefined) return undefined;
+      const player = facts.find((fact) => fact.actor.kind === 'player');
+      const from = player?.actor.id ?? spawn?.id;
       const targets = [
         ...(base.entities.objectives ?? []),
         ...(base.entities.pois ?? []),
       ];
       const target =
-        targets.find((item) => item.pos[0] !== spawn.pos[0] || item.pos[1] !== spawn.pos[1]) ??
+        targets.find((item) => item.id !== from) ??
+        targets.find((item) => item.pos[0] !== spawn?.pos[0] || item.pos[1] !== spawn?.pos[1]) ??
         targets[0];
-      return target === undefined || target.id === spawn.id
+      return from === undefined || target === undefined
         ? undefined
-        : { from: spawn.id, to: target.id };
+        : { from, to: target.id };
     })();
   if (route === undefined) return [];
-  const index = new MapIndex(loaded);
+  const index = new MapIndex(loaded, { dyn: facts });
   try {
     if (base.profile.movement === 'platformer') {
       const result = computePlatformRoute(index, route.from, route.to);
@@ -70,7 +86,12 @@ function routePath(base: BaseMap, loaded: LoadedMap, options: PreviewOptions): P
   }
 }
 
-function overlayElements(loaded: LoadedMap, scale: number, path: Pos[]): string {
+function overlayElements(
+  loaded: LoadedMap,
+  scale: number,
+  path: Pos[],
+  facts: readonly DynFactView[],
+): string {
   const base = loaded.base;
   const parts: string[] = [];
   const [width, height] = base.coord.size;
@@ -122,7 +143,24 @@ function overlayElements(loaded: LoadedMap, scale: number, path: Pos[]): string 
   for (const spawn of base.entities.spawns ?? []) entity(spawn.id, spawn.pos, COLORS.spawn);
   for (const poi of base.entities.pois ?? []) entity(poi.id, poi.pos, COLORS.poi);
   for (const objective of base.entities.objectives ?? []) entity(objective.id, objective.pos, COLORS.objective);
-  const legend = `${base.id} v${base.version} | ${base.game} | ${width}x${height} | scale ${scale}px/tile`;
+  for (const fact of facts) {
+    const color =
+      fact.actor.kind === 'player'
+        ? COLORS.player
+        : fact.actor.kind === 'enemy' || fact.actor.kind === 'hazard'
+          ? COLORS.enemy
+          : fact.actor.kind === 'ally'
+            ? COLORS.ally
+            : COLORS.neutral;
+    const marker =
+      fact.state === 'conflict'
+        ? '!'
+        : fact.state === 'last_known' || fact.state === 'inferred'
+          ? '?'
+          : '';
+    entity(`${fact.actor.id}${marker}`, fact.actor.pos, color);
+  }
+  const legend = `${base.id} v${base.version} | ${base.game} | ${width}x${height} | scale ${scale}px/tile${facts.length > 0 ? ` | dyn ${facts.length}` : ''}`;
   parts.push(
     `<rect x="8" y="8" width="${Math.min(width * scale - 16, 620)}" height="28" fill="#000000" opacity="0.65"/>`,
   );
@@ -183,8 +221,13 @@ export async function writePreviewArtifacts(
     }
   }
   if (scale === undefined) scale = 8;
-  const path = routePath(loaded.base, loaded, options);
-  const elements = overlayElements(loaded, scale, path);
+  const dyn = await loadDynState(store, loaded.base.id);
+  const facts =
+    dyn === undefined
+      ? []
+      : evaluateDynActors(dyn.state.actors, options.now ?? Date.now() / 1000);
+  const path = routePath(loaded.base, loaded, options, facts);
+  const elements = overlayElements(loaded, scale, path, facts);
   const svgPath = join(dir, 'preview.svg');
   const pngPath = join(dir, 'preview.png');
   if (imageBytes !== undefined && imageWidth > 0 && imageHeight > 0) {
@@ -199,7 +242,7 @@ export async function writePreviewArtifacts(
     await store.safeFs.writeFileAtomic({ path: svgPath, mode: 'write', purpose: 'map' }, `${vectorSvg}\n`);
   } else {
     const { renderSvg } = await import('./preview.ts');
-    const svg = renderSvg(loaded, { scale });
+    const svg = renderSvg(loaded, { scale, dyn: facts });
     const png = await sharp(Buffer.from(svg)).png().toBuffer();
     await store.safeFs.writeFileAtomic({ path: pngPath, mode: 'write', purpose: 'map' }, png);
     await store.safeFs.writeFileAtomic({ path: svgPath, mode: 'write', purpose: 'map' }, `${svg}\n`);

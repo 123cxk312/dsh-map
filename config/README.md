@@ -53,8 +53,11 @@
 ## dyn
 
 - 主角只在 `maps/<map_id>/dyn/state.json` 和 `maps/<map_id>/dyn/player.png`，不写入 `config/`，也不进入静态地图包。
+- 新写入 schema 为 `dsh-map/dyn/2`；`dyn/1` 只读兼容。`dyn/2` actor 支持 `kind/state/conf/ttl/observed_at/last_seen/updated_at/zone/source/version/blocking`。
 - `base.entities.spawns` 只保留出生点；`base.entities.pois` 和 `visual.json.characters` 中禁止出现 `player`。
-- 迁移：`mapforge dyn migrate <map_id>`；校验：`mapforge dyn verify <map_id>` 或 `mapforge verify <map_id> --dyn`。
+- 迁移：`mapforge dyn migrate <map_id>`；升级旧 dyn：`mapforge dyn upgrade <map_id>`；校验：`mapforge dyn verify <map_id>` 或 `mapforge verify <map_id> --dyn`。
+- 写事实：`mapforge dyn set|move|remove|apply|expire`；所有写入使用 `expected_rev` + actor `version`，冲突抛 `ERR_DYN_CONFLICT`。
+- `WorldSnapshot` 会把 BASE（可叠加 VAR）与 DYN 组合成只读视图；`nav` 省略 `from` 时默认主角位置。
 
 ## VAR
 

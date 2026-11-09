@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { sha256 } from './hash.ts';
+import { actorOrigin } from './dyn-facts.ts';
 import { loadDynState } from './dyn-store.ts';
 import type { MapStore } from './store.ts';
 import type { LoadedMap } from './types.ts';
@@ -49,8 +50,9 @@ async function generationCommand(store: MapStore, loaded: LoadedMap): Promise<st
     const dynCharacters = (dyn?.state.actors ?? [])
       .filter((actor) => actor.kind === 'player')
       .map((actor) => {
-        if (actor.source?.pixel !== undefined) {
-          return `${actor.id}:${actor.kind}:screen:${actor.source.pixel[0]},${actor.source.pixel[1]}`;
+        const origin = actorOrigin(actor);
+        if (origin?.pixel !== undefined) {
+          return `${actor.id}:${actor.kind}:screen:${origin.pixel[0]},${origin.pixel[1]}`;
         }
         return `${actor.id}:${actor.kind}:tile:${actor.pos[0]},${actor.pos[1]}`;
       });
@@ -115,13 +117,13 @@ export async function writeMapReadme(
     '- `chunks/<cx>_<cy>/terrain.rle` — semantic terrain (void/floor/wall)',
     '- `chunks/<cx>_<cy>/solid.bin` — side-view solid layer, when present',
     '- `visual.json` / `visual.bin` / `visual.png` / `map.characters.png` — static visual map (NPCs only), when present',
-    '- `dyn/state.json` / `dyn/player.png` — runtime player state and sprite, when present; never packaged or hashed into static files',
+    '- `dyn/state.json` / `dyn/player.png` — runtime facts (dyn/2; dyn/1 readable) and sprites, when present; never packaged or hashed into static files',
     '- `var/<var_id>.json` — conditional state overlay (quest/save), not packaged or hashed into static files',
     '- `var/<var_id>.preview.png` / `.svg` — VAR preview, when generated',
     '- `vision.json` — vision source summary, when present',
     '- `preview.png` — overlay preview (walls, roads, regions, routes, entities)',
     '- `preview.svg` — vector/debug preview',
-    '- `validation.json` — B-01..B-24 results',
+    '- `validation.json` — B-01..B-25 results',
     '- `meta.json` — manifest, hashes, tool version, timestamps',
     '',
     '## Hash recipe',
@@ -137,11 +139,13 @@ export async function writeMapReadme(
     '',
     '`visual_hash` (profile `dsh-map/visual-hash/2`): canonical JSON over `tileSize`, `origin`, `grid`, `screen`, `calibration`, the per-cell terrain texture hash (not atlas index), and **static NPC** characters sorted by id (`id/kind/pos/confidence/sprite hash`). The player is not part of visual.json/visual.bin; it lives in `dyn/`. Timings, warnings, PNG bytes and atlas layout are excluded.',
     '',
-    '`dyn_hash`: `sha256("dsh-map/dyn/1\\n" + base_hash + "\\n" + canonicalJson({schema,map_id,base_hash,rev,tick,actors,changes}) + sorted sprite frames)`. It binds the player state to the current base but is excluded from `set_hash`, `manifest_hash` and `files_hash`.',
+    '`dyn_hash`: `sha256("<dyn_schema>\\n" + base_hash + "\\n" + canonicalJson({schema,map_id,base_hash,rev,tick,actors,changes}) + sorted sprite frames)`. New writes use `dsh-map/dyn/2`; `dyn/1` remains readable. It binds actor facts to the current base but is excluded from `set_hash`, `manifest_hash` and `files_hash`.',
     '',
     '`var_set_hash`: `sha256("dsh-map/var-set/1\\n" + canonicalJson({schema,map_id,vars:[...]}))` over active VAR patches sorted by priority/id; nested JSON keys are sorted, arrays are normalized before hashing. It is a query/route cache key only and never enters `set_hash` or `files_hash`.',
     '',
     '`snapshot_hash`: `sha256("dsh-map/snapshot/1\\n" + canonicalJson({base_hash,var_set_hash}))`; the merged BASE+VAR snapshot is read-only.',
+    '',
+    '`world snapshot`: `sha256("dsh-map/world/1\\n" + canonicalJson({base_hash,var_set_hash,dyn_hash}))`; DYN facts are projected by TTL at read time and never written back.',
     '',
     '`freeze_hash`: `visual_hash == null ? content_hash : sha256("dsh-map/freeze/2\\n" + content_hash + "\\n" + visual_hash)`.',
     '',

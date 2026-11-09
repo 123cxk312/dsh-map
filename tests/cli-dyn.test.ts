@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MapStore } from '../src/map/store.ts';
+import { writeDynState } from '../src/map/dyn-store.ts';
 import { cleanup, tempDir } from './helpers.ts';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -42,6 +45,112 @@ test('CLI dyn verify reports NONE for a map without dyn and B-23 passes', async 
   }
 });
 
+test('CLI dyn set/move/list/expire and optimistic conflict', async () => {
+  const dir = await tempDir();
+  try {
+    const init = run(['init', 'cli_dyn_facts', '--preset', 'empty', '--width', '8', '--height', '8', '--out', dir]);
+    assert.equal(init.status, 0, init.stderr);
+    const actorFile = join(dir, 'c1.json');
+    await writeFile(
+      actorFile,
+      `${JSON.stringify(
+        {
+          id: 'C1',
+          kind: 'player',
+          pos: [1, 1],
+          state: 'current',
+          conf: 1,
+          ttl: 1,
+          last_seen: 1,
+          source: 'manual',
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    const set = run(['dyn', 'set', 'cli_dyn_facts', 'C1', '--file', actorFile, '--add', '--out', dir]);
+    assert.equal(set.status, 0, set.stderr);
+    assert.match(set.stdout, /DYN SET cli_dyn_facts\/C1/);
+
+    const list = run(['dyn', 'list', 'cli_dyn_facts', '--json', '--out', dir]);
+    assert.equal(list.status, 0, list.stderr);
+    const listed = JSON.parse(list.stdout) as {
+      actors: Array<{ id: string; state: string; conf: number }>;
+    };
+    assert.equal(listed.actors[0]?.id, 'C1');
+
+    const show = run(['dyn', 'show', 'cli_dyn_facts', '--json', '--out', dir]);
+    assert.equal(show.status, 0, show.stderr);
+    const shown = JSON.parse(show.stdout) as { state: { schema: string }; facts: unknown[] };
+    assert.equal(shown.state.schema, 'dsh-map/dyn/2');
+    assert.equal(shown.facts.length, 1);
+
+    const moved = run([
+      'dyn', 'move', 'cli_dyn_facts', 'C1', '2,2', '--expected-rev', '2', '--out', dir,
+    ]);
+    assert.equal(moved.status, 0, moved.stderr);
+    assert.match(moved.stdout, /rev=3/);
+
+    const conflict = run([
+      'dyn', 'move', 'cli_dyn_facts', 'C1', '3,3', '--expected-rev', '2', '--out', dir,
+    ]);
+    assert.equal(conflict.status, 1);
+    assert.match(conflict.stderr, /ERR_DYN_CONFLICT/);
+
+    const future = String(Math.floor(Date.now() / 1000) + 10);
+    const expired = run(['dyn', 'expire', 'cli_dyn_facts', '--at', future, '--out', dir]);
+    assert.equal(expired.status, 0, expired.stderr);
+    assert.match(expired.stdout, /actors=0/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('CLI dyn upgrade rewrites legacy dyn/1 to dyn/2', async () => {
+  const dir = await tempDir();
+  try {
+    const init = run(['init', 'cli_dyn_upgrade', '--preset', 'empty', '--width', '8', '--height', '8', '--out', dir]);
+    assert.equal(init.status, 0, init.stderr);
+    const store = new MapStore(dir);
+    const loaded = await store.load('cli_dyn_upgrade');
+    await writeDynState(store, 'cli_dyn_upgrade', {
+      schema: 'dsh-map/dyn/1',
+      map_id: 'cli_dyn_upgrade',
+      base_hash: loaded.base.hash as `sha256:${string}`,
+      rev: 1,
+      actors: [
+        {
+          id: 'C1',
+          kind: 'player',
+          pos: [1, 1],
+          source: { kind: 'detected', pixel: [10, 20] },
+        },
+      ],
+      changes: [],
+    }, {});
+
+    const upgrade = run(['dyn', 'upgrade', 'cli_dyn_upgrade', '--out', dir]);
+    assert.equal(upgrade.status, 0, upgrade.stderr);
+    assert.match(upgrade.stdout, /dyn\/2|rev=2/);
+
+    const show = run(['dyn', 'show', 'cli_dyn_upgrade', '--json', '--out', dir]);
+    assert.equal(show.status, 0, show.stderr);
+    const report = JSON.parse(show.stdout) as {
+      state: { schema: string; actors: Array<{ origin?: { pixel?: number[] } }> };
+      facts: Array<{ state: string }>;
+    };
+    assert.equal(report.state.schema, 'dsh-map/dyn/2');
+    assert.deepEqual(report.state.actors[0]?.origin?.pixel, [10, 20]);
+
+    const verify = run(['dyn', 'verify', 'cli_dyn_upgrade', '--json', '--out', dir]);
+    assert.equal(verify.status, 0, verify.stderr);
+    const verified = JSON.parse(verify.stdout) as { facts: { status: string } };
+    assert.equal(verified.facts.status, 'pass');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('CLI dyn verify accepts the migrated rpg_dungeon_2', () => {
   if (!existsSync(join(root, 'maps', 'rpg_dungeon_2', 'dyn', 'state.json'))) return;
   const result = run(['dyn', 'verify', 'rpg_dungeon_2']);
@@ -53,10 +162,13 @@ test('CLI dyn verify accepts the migrated rpg_dungeon_2', () => {
   const report = JSON.parse(json.stdout) as {
     dyn: { ok: boolean; present: boolean; base_hash_match: boolean };
     boundary: { id: string; status: string };
+    facts: { id: string; status: string };
   };
   assert.equal(report.dyn.ok, true);
   assert.equal(report.dyn.present, true);
   assert.equal(report.dyn.base_hash_match, true);
   assert.equal(report.boundary.id, 'B-23');
   assert.equal(report.boundary.status, 'pass');
+  assert.equal(report.facts.id, 'B-25');
+  assert.equal(report.facts.status, 'pass');
 });

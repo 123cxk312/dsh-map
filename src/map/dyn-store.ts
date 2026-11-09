@@ -1,4 +1,4 @@
-import { join, normalize, sep } from 'node:path';
+import { join, normalize } from 'node:path';
 import {
   hashDyn,
   sha256Bytes,
@@ -6,10 +6,18 @@ import {
   type DynState,
   type HashString,
 } from '../core/hash/index.ts';
+import {
+  applyDynUpdates,
+  dynFactIssues,
+  type ApplyDynOptions,
+  type DynFactIssue,
+  type DynUpdate,
+} from './dyn-facts.ts';
 import type { MapStore } from './store.ts';
-import type { BaseMap, Issue } from './types.ts';
+import type { BaseMap } from './types.ts';
 
-export const DYN_SCHEMA = 'dsh-map/dyn/1' as const;
+export const DYN_SCHEMA = 'dsh-map/dyn/2' as const;
+export const DYN_SCHEMA_V1 = 'dsh-map/dyn/1' as const;
 export const DYN_DIR = 'dyn';
 export const DYN_STATE_FILE = 'state.json';
 
@@ -73,7 +81,7 @@ export function dynAssetPath(store: MapStore, id: string, file: string): string 
 
 function dynSnapshot(bundle: DynBundle): DynSnapshot {
   return {
-    schema: DYN_SCHEMA,
+    schema: bundle.state.schema,
     map_id: bundle.state.map_id,
     base_hash: bundle.state.base_hash,
     rev: bundle.state.rev,
@@ -99,8 +107,8 @@ function parseDynState(raw: Buffer): DynState {
     throw new DynError('DYN_INVALID', 'dyn/state.json must be an object');
   }
   const state = parsed as Partial<DynState>;
-  if (state.schema !== DYN_SCHEMA) {
-    throw new DynError('DYN_INVALID', `dyn schema must be ${DYN_SCHEMA}`);
+  if (state.schema !== DYN_SCHEMA && state.schema !== DYN_SCHEMA_V1) {
+    throw new DynError('DYN_INVALID', `dyn schema must be ${DYN_SCHEMA} or ${DYN_SCHEMA_V1}`);
   }
   if (typeof state.map_id !== 'string' || state.map_id.length === 0) {
     throw new DynError('DYN_INVALID', 'dyn map_id must be a non-empty string');
@@ -116,6 +124,20 @@ function parseDynState(raw: Buffer): DynState {
   }
   if (!Array.isArray(state.changes)) {
     throw new DynError('DYN_INVALID', 'dyn changes must be an array');
+  }
+  for (const [index, actor] of state.actors.entries()) {
+    if (actor === null || typeof actor !== 'object' || Array.isArray(actor)) {
+      throw new DynError('DYN_INVALID', `dyn actors[${index}] must be an object`);
+    }
+    if (typeof actor.id !== 'string' || actor.id.length === 0) {
+      throw new DynError('DYN_INVALID', `dyn actors[${index}].id must be a non-empty string`);
+    }
+    if (typeof actor.kind !== 'string') {
+      throw new DynError('DYN_INVALID', `dyn actors[${index}].kind must be a string`);
+    }
+    if (!Array.isArray(actor.pos) || actor.pos.length !== 2) {
+      throw new DynError('DYN_INVALID', `dyn actors[${index}].pos must be [x,y]`);
+    }
   }
   if (state.dyn_hash !== undefined && !/^sha256:[0-9a-f]{64}$/.test(state.dyn_hash)) {
     throw new DynError('DYN_INVALID', 'dyn_hash must be sha256:<64 lowercase hex>');
@@ -180,7 +202,24 @@ export async function writeDynState(
   id: string,
   state: DynState,
   assets: Readonly<Record<string, Uint8Array>>,
+  options: { expectedRev?: number } = {},
 ): Promise<DynState> {
+  if (options.expectedRev !== undefined) {
+    const current = await loadDynState(store, id);
+    if (current === undefined || current.state.rev !== options.expectedRev) {
+      throw new DynError(
+        'ERR_DYN_CONFLICT',
+        `expected dyn rev ${options.expectedRev}, found ${current?.state.rev ?? 'none'}`,
+      );
+    }
+  }
+  const factIssues = dynFactIssues(state);
+  if (factIssues.length > 0) {
+    throw new DynError(
+      'ERR_DYN_INVALID',
+      `${factIssues[0]!.path}: ${factIssues[0]!.message}`,
+    );
+  }
   const dir = dynDir(store, id);
   await store.safeFs.mkdir({ path: dir, mode: 'write', purpose: 'map' });
 
@@ -196,7 +235,7 @@ export async function writeDynState(
   }
 
   const withoutHash: DynState = {
-    schema: DYN_SCHEMA,
+    schema: state.schema,
     map_id: state.map_id,
     base_hash: state.base_hash,
     rev: state.rev,
@@ -215,14 +254,29 @@ export async function writeDynState(
   return withHash;
 }
 
-export function dynStateIssues(
+export async function updateDynState(
+  store: MapStore,
+  id: string,
+  updates: readonly DynUpdate[],
+  options: ApplyDynOptions = {},
+): Promise<DynState> {
+  const bundle = await loadDynState(store, id);
+  if (bundle === undefined) {
+    throw new DynError('DYN_NOT_FOUND', `no dyn/state.json for ${id}`);
+  }
+  const next = applyDynUpdates(bundle.state, updates, options);
+  return writeDynState(store, id, next, bundle.assets, {
+    expectedRev: bundle.state.rev,
+  });
+}
+
+/** B-23 scope: static/dyn boundary and asset binding, not fact semantics. */
+export function dynBoundaryIssues(
   state: DynState,
   assets: Readonly<Record<string, Uint8Array>>,
   base: BaseMap,
-  walkable?: Uint8Array,
 ): DynIssue[] {
   const issues: DynIssue[] = [];
-  const [width, height] = base.coord.size;
   if (state.dyn_hash === undefined) {
     issues.push({
       code: 'DYN_HASH_MISSING',
@@ -244,35 +298,10 @@ export function dynStateIssues(
       message: `dyn base_hash ${state.base_hash} does not match ${base.hash}`,
     });
   }
-
-  const ids = new Set<string>();
   let players = 0;
   for (const [index, actor] of state.actors.entries()) {
     const path = `dyn.actors[${index}]`;
-    if (ids.has(actor.id)) {
-      issues.push({ code: 'DYN_DUPLICATE_ACTOR', path: `${path}.id`, message: `duplicate actor id ${actor.id}` });
-    }
-    ids.add(actor.id);
-    if (actor.kind !== 'player' && actor.kind !== 'npc') {
-      issues.push({ code: 'DYN_INVALID_ACTOR', path: `${path}.kind`, message: `invalid actor kind ${String(actor.kind)}` });
-    }
     if (actor.kind === 'player') players++;
-    const [x, y] = actor.pos;
-    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= width || y >= height) {
-      issues.push({
-        code: 'DYN_ACTOR_OUT_OF_BOUNDS',
-        path: `${path}.pos`,
-        message: `actor ${actor.id} at ${x},${y} is outside ${width}x${height}`,
-      });
-      continue;
-    }
-    if (walkable !== undefined && walkable[y * width + x] !== 1) {
-      issues.push({
-        code: 'DYN_ACTOR_NOT_WALKABLE',
-        path: `${path}.pos`,
-        message: `actor ${actor.id} at ${x},${y} is not walkable`,
-      });
-    }
     if (actor.sprite !== undefined) {
       const file = assetRelativePath(actor.sprite.file);
       if (assets[file] === undefined) {
@@ -285,11 +314,45 @@ export function dynStateIssues(
     }
   }
   if (players === 0) {
-    issues.push({ code: 'DYN_PLAYER_MISSING', path: 'dyn.actors', message: 'dyn must contain one player actor' });
+    issues.push({
+      code: 'DYN_PLAYER_MISSING',
+      path: 'dyn.actors',
+      message: 'dyn must contain one player actor',
+    });
   } else if (players > 1) {
-    issues.push({ code: 'DYN_MULTIPLE_PLAYERS', path: 'dyn.actors', message: `dyn contains ${players} player actors` });
+    issues.push({
+      code: 'DYN_MULTIPLE_PLAYERS',
+      path: 'dyn.actors',
+      message: `dyn contains ${players} player actors`,
+    });
   }
   return issues;
+}
+
+/** B-25 scope: fact kind/state/conf/ttl/timestamps/ids/bounds/walkability. */
+export function dynStateFactIssues(
+  state: DynState,
+  base: BaseMap,
+  walkable?: Uint8Array,
+): DynIssue[] {
+  return dynFactIssues(state, base, walkable).map((item: DynFactIssue) => ({
+    code: item.code,
+    path: item.path,
+    message: item.message,
+  }));
+}
+
+/** Combined report used by `dyn verify`; B-23 and B-25 stay separate. */
+export function dynStateIssues(
+  state: DynState,
+  assets: Readonly<Record<string, Uint8Array>>,
+  base: BaseMap,
+  walkable?: Uint8Array,
+): DynIssue[] {
+  return [
+    ...dynBoundaryIssues(state, assets, base),
+    ...dynStateFactIssues(state, base, walkable),
+  ];
 }
 
 export async function verifyDyn(

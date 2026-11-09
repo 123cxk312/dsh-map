@@ -1,11 +1,14 @@
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
+import type { DynFactView } from './dyn-facts.ts';
 import type { LoadedMap, Pos } from './types.ts';
 
 export interface PreviewOptions {
   scale?: number;
   showIds?: boolean;
+  /** Active DYN facts projected at a given time. */
+  dyn?: readonly DynFactView[];
 }
 
 const COLORS = {
@@ -22,6 +25,10 @@ const COLORS = {
   pipe: '#00a800',
   sky: '#5c94fc',
   label: '#111111',
+  player: '#00c853',
+  enemy: '#e03131',
+  ally: '#2f9e44',
+  dyn: '#f08c00',
 };
 
 function escapeXml(value: string): string {
@@ -112,6 +119,26 @@ export function renderSvg(loaded: LoadedMap, options: PreviewOptions = {}): stri
   overlay(base.entities.resources, COLORS.resource);
   overlay(base.entities.hotspots, COLORS.hotspot);
   overlay(base.derived?.chokes, COLORS.choke);
+  for (const fact of options.dyn ?? []) {
+    const color =
+      fact.actor.kind === 'player'
+        ? COLORS.player
+        : fact.actor.kind === 'enemy' || fact.actor.kind === 'hazard'
+          ? COLORS.enemy
+          : fact.actor.kind === 'ally'
+            ? COLORS.ally
+            : COLORS.dyn;
+    parts.push(dot(fact.actor.pos[0], fact.actor.pos[1], color, scale));
+    const marker =
+      fact.state === 'conflict'
+        ? '!'
+        : fact.state === 'last_known' || fact.state === 'inferred'
+          ? '?'
+          : '';
+    if (showIds) {
+      parts.push(label(`${fact.actor.id}${marker}`, fact.actor.pos[0], fact.actor.pos[1], scale));
+    }
+  }
 
   for (const region of base.layers.regions ?? []) {
     const points = region.polygon.map((point) => `${point[0] * scale},${point[1] * scale}`).join(' ');

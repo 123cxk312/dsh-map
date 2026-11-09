@@ -202,7 +202,7 @@ export function hashSpec(): Record<string, unknown> {
     sealed_preimage:
       'sha256("dsh-map/seal/1\\n"+base_hash+"\\n"+(visual??"-")+"\\n"+(deps??"-"))',
     dyn_preimage:
-      'sha256("dsh-map/dyn/1\\n"+base_hash+"\\n"+canonicalJson({schema,map_id,base_hash,rev,tick,actors,changes})+for each asset: name+"\\0"+byteLength+"\\0"+bytes)',
+      'sha256("<dyn_schema>\\n"+base_hash+"\\n"+canonicalJson({schema,map_id,base_hash,rev,tick,actors,changes})+for each asset: name+"\\0"+byteLength+"\\0"+bytes); dyn/2 for new writes, dyn/1 remains readable',
     var_set_preimage:
       'sha256("dsh-map/var-set/1\\n"+canonicalJson({schema,map_id,vars:[{var_id,scope,priority,when,chunks,entities,portals,regions,version}]}))',
     snapshot_preimage:

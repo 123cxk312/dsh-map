@@ -538,6 +538,9 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
       id: characters.player.record.id,
       kind: 'player',
       pos: [spawn[0], spawn[1]],
+      state: 'current',
+      conf: 1,
+      version: 1,
       sprite: {
         file: 'player.png',
         width: characters.player.rgba.width,
@@ -546,13 +549,13 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
       },
       ...(characters.player.record.source === undefined
         ? {}
-        : { source: characters.player.record.source }),
+        : { origin: characters.player.record.source }),
     };
     dyn = await writeDynState(
       store,
       saved.id,
       {
-        schema: 'dsh-map/dyn/1',
+        schema: 'dsh-map/dyn/2',
         map_id: saved.id,
         base_hash: saved.hash as HashString,
         rev: 1,

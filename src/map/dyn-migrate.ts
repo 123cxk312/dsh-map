@@ -242,6 +242,9 @@ export async function migratePlayerToDyn(
     id: playerId,
     kind: 'player',
     pos: [spawn[0], spawn[1]],
+    state: 'current',
+    conf: 1,
+    version: 1,
     ...(playerPng === undefined
       ? {}
       : {
@@ -252,13 +255,13 @@ export async function migratePlayerToDyn(
             hash: sha256Bytes(playerPng),
           },
         }),
-    ...(playerSource === undefined ? {} : { source: playerSource }),
+    ...(playerSource === undefined ? {} : { origin: playerSource }),
   };
   const dyn = await writeDynState(
     store,
     id,
     {
-      schema: 'dsh-map/dyn/1',
+      schema: 'dsh-map/dyn/2',
       map_id: id,
       base_hash: saved.hash as HashString,
       rev: 1,

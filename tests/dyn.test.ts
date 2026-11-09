@@ -5,9 +5,12 @@ import { join } from 'node:path';
 import {
   computeDynHash,
   loadDynState,
+  updateDynState,
   verifyDyn,
   writeDynState,
 } from '../src/map/dyn-store.ts';
+import { evaluateDynActors } from '../src/map/dyn-facts.ts';
+import { runValidationReport } from '../src/map/validation-report.ts';
 import { MapStore } from '../src/map/store.ts';
 import { hashDyn, sha256Bytes, type DynSnapshot, type HashString } from '../src/core/hash/index.ts';
 import { cleanup, fixture, tempDir } from './helpers.ts';
@@ -119,6 +122,91 @@ test('dyn verify detects a stale base hash', async () => {
     const report = await verifyDyn(store, 'dyn_map');
     assert.equal(report.ok, false);
     assert.ok(report.issues.some((issue) => issue.code === 'DYN_BASE_HASH_MISMATCH'));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('dyn/2 facts load, verify and pass B-25', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    const result = fixture('empty', { width: 8, height: 8, id: 'dyn_v2' });
+    const saved = await store.save(result.base, result);
+    const now = Date.now() / 1000;
+    await writeDynState(store, 'dyn_v2', {
+      schema: 'dsh-map/dyn/2',
+      map_id: 'dyn_v2',
+      base_hash: saved.hash as HashString,
+      rev: 1,
+      actors: [
+        {
+          id: 'C1',
+          kind: 'player',
+          pos: [1, 1],
+          state: 'current',
+          conf: 1,
+          version: 1,
+          last_seen: now,
+          ttl: 60,
+          source: 'manual',
+        },
+      ],
+      changes: [],
+    }, {});
+    const bundle = await loadDynState(store, 'dyn_v2');
+    assert.ok(bundle);
+    assert.equal(bundle.state.schema, 'dsh-map/dyn/2');
+    assert.equal(evaluateDynActors(bundle.state.actors, now)[0]?.state, 'current');
+    const loaded = await store.load('dyn_v2');
+    const report = await runValidationReport(loaded, { dyn: bundle });
+    assert.equal(report.checks.find((check) => check.id === 'B-25')?.status, 'pass');
+    assert.equal(report.checks.find((check) => check.id === 'B-23')?.status, 'pass');
+
+    const invalid = {
+      ...bundle,
+      state: {
+        ...bundle.state,
+        actors: [{ ...bundle.state.actors[0]!, kind: 'ghost' as never }],
+      },
+    };
+    const bad = await runValidationReport(loaded, { dyn: invalid });
+    assert.equal(bad.checks.find((check) => check.id === 'B-25')?.status, 'fail');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('updateDynState upgrades to dyn/2 and rejects stale revs/versions', async () => {
+  const dir = await tempDir();
+  try {
+    const store = await mapWithDyn(dir);
+    const bundle = await loadDynState(store, 'dyn_map');
+    assert.ok(bundle);
+    const actor = bundle.state.actors[0]!;
+    const next = await updateDynState(
+      store,
+      'dyn_map',
+      [{ op: 'update', id: 'C1', actor: { ...actor, pos: [2, 1] }, expected_version: 1 }],
+      { expected_rev: 1 },
+    );
+    assert.equal(next.schema, 'dsh-map/dyn/2');
+    assert.equal(next.rev, 2);
+    assert.deepEqual(next.actors[0]?.pos, [2, 1]);
+    assert.equal(next.actors[0]?.version, 2);
+
+    await assert.rejects(
+      () =>
+        updateDynState(
+          store,
+          'dyn_map',
+          [{ op: 'update', id: 'C1', actor: { ...actor, pos: [3, 1] } }],
+          { expected_rev: 1 },
+        ),
+      (error: unknown) =>
+        error instanceof Error &&
+        (error as Error & { code?: string }).code === 'ERR_DYN_CONFLICT',
+    );
   } finally {
     await cleanup(dir);
   }

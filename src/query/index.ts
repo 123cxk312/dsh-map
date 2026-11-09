@@ -1,4 +1,6 @@
 import { inBounds } from '../map/coord.ts';
+import type { DynActorState } from '../core/hash/types.ts';
+import type { DynFactView } from '../map/dyn-facts.ts';
 import type { BaseMap, LoadedMap, Pos } from '../map/types.ts';
 
 export type PointRef = string | Pos;
@@ -9,6 +11,16 @@ export interface IndexedEntity {
   kind: string;
   name?: string;
   pos: Pos;
+  /** Runtime facts are read-only overlays; they never enter BASE. */
+  dyn?: boolean;
+  state?: DynActorState;
+  conf?: number;
+  ttl?: number;
+  blocking?: boolean;
+}
+
+export interface MapIndexOptions {
+  readonly dyn?: readonly DynFactView[];
 }
 
 export interface ResolvedPoint {
@@ -90,15 +102,37 @@ function distance(a: Pos, b: Pos): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
+function collectDynEntities(facts: readonly DynFactView[]): IndexedEntity[] {
+  return facts.map((fact) => ({
+    id: fact.actor.id,
+    group: 'actor',
+    kind: fact.actor.kind,
+    pos: fact.actor.pos,
+    dyn: true,
+    state: fact.state,
+    conf: fact.conf,
+    ...(fact.actor.ttl === undefined ? {} : { ttl: fact.actor.ttl }),
+    ...(fact.blocking ? { blocking: true } : {}),
+  }));
+}
+
 export class MapIndex {
   readonly map: LoadedMap;
   readonly entities: IndexedEntity[];
+  readonly dyn: readonly DynFactView[];
   private readonly byId = new Map<string, IndexedEntity>();
   private readonly byGroup = new Map<string, IndexedEntity[]>();
 
-  constructor(map: LoadedMap) {
+  constructor(map: LoadedMap, options: MapIndexOptions = {}) {
     this.map = map;
-    this.entities = collectEntities(map.base);
+    this.dyn = options.dyn ?? [];
+    const baseEntities = collectEntities(map.base);
+    const baseIds = new Set(baseEntities.map((entity) => entity.id));
+    // BASE always wins id collisions; B-25 flags duplicate DYN ids for writers.
+    this.entities = [
+      ...baseEntities,
+      ...collectDynEntities(this.dyn).filter((entity) => !baseIds.has(entity.id)),
+    ];
     for (const entity of this.entities) {
       this.byId.set(entity.id, entity);
       const group = this.byGroup.get(entity.group) ?? [];

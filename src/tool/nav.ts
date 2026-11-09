@@ -1,4 +1,6 @@
 import type { MapStore } from '../map/store.ts';
+import { parseVarContext, type VarContext } from '../map/var.ts';
+import { loadWorldSnapshot, worldPlayerRef, type WorldSnapshot } from '../map/world.ts';
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
@@ -23,10 +25,14 @@ async function loadIndex(
   store: MapStore,
   config: ToolConfig,
   input: Record<string, unknown>,
-): Promise<{ index: MapIndex } | ToolResult> {
+  context?: VarContext,
+): Promise<{ index: MapIndex; snapshot: WorldSnapshot } | ToolResult> {
   const mapId = await resolveMapId(store, stringArg(input.map_id), config);
   if (isToolResult(mapId)) return mapId;
-  return { index: new MapIndex(await store.load(mapId)) };
+  const snapshot = await loadWorldSnapshot(store, mapId, {
+    ...(context === undefined ? {} : { context }),
+  });
+  return { index: new MapIndex(snapshot.map, { dyn: snapshot.facts }), snapshot };
 }
 
 function routeMeta(
@@ -39,12 +45,26 @@ function routeMeta(
   steps: number,
   landmarks: string[],
   path: Array<[number, number]>,
+  snapshot: WorldSnapshot,
 ): Record<string, unknown> {
-  return { map_id: mapId, version, hash, from, to, cost, steps, landmarks, path };
+  return {
+    map_id: mapId,
+    version,
+    hash,
+    from,
+    to,
+    cost,
+    steps,
+    landmarks,
+    path,
+    var_set_hash: snapshot.var_set_hash ?? null,
+    dyn_hash: snapshot.dyn_hash,
+    snapshot_hash: snapshot.snapshot_hash,
+  };
 }
 
 async function platformRoute(
-  loaded: { index: MapIndex },
+  loaded: { index: MapIndex; snapshot: WorldSnapshot },
   from: NonNullable<ReturnType<typeof pointArg>>,
   to: NonNullable<ReturnType<typeof pointArg>>,
   explain: boolean,
@@ -63,6 +83,9 @@ async function platformRoute(
     jumps: result.jumps,
     platforms: result.platforms,
     links: result.links,
+    var_set_hash: loaded.snapshot.var_set_hash ?? null,
+    dyn_hash: loaded.snapshot.dyn_hash,
+    snapshot_hash: loaded.snapshot.snapshot_hash,
   };
   if (!result.found) {
     const code = result.reason ?? 'NO_PATH';
@@ -85,13 +108,18 @@ async function route(
   config: ToolConfig,
   input: Record<string, unknown>,
   explain: boolean,
+  context?: VarContext,
 ): Promise<ToolResult> {
-  const loaded = await loadIndex(store, config, input);
+  const loaded = await loadIndex(store, config, input, context);
   if (isToolResult(loaded)) return loaded;
-  const from = pointArg(input.from);
+  const from = pointArg(input.from) ?? worldPlayerRef(loaded.snapshot);
   const to = pointArg(input.to);
   if (from === undefined || to === undefined) {
-    return errorResult('BAD_REQUEST', 'from and to are required', 'nav({op:"route", from:"S1", to:"P1"})');
+    return errorResult(
+      'BAD_REQUEST',
+      'from and to are required (no player/spawn to default from)',
+      'nav({op:"route", from:"S1", to:"P1"})',
+    );
   }
   if (loaded.index.map.base.profile.movement === 'platformer') {
     return platformRoute(loaded, from, to, explain);
@@ -114,6 +142,7 @@ async function route(
       result.steps,
       result.landmarks.map((entity) => entity.id),
       result.path,
+      loaded.snapshot,
     ),
     found: result.found,
     reason: result.reason ?? null,
@@ -139,13 +168,18 @@ async function reach(
   store: MapStore,
   config: ToolConfig,
   input: Record<string, unknown>,
+  context?: VarContext,
 ): Promise<ToolResult> {
-  const loaded = await loadIndex(store, config, input);
+  const loaded = await loadIndex(store, config, input, context);
   if (isToolResult(loaded)) return loaded;
-  const from = pointArg(input.from);
+  const from = pointArg(input.from) ?? worldPlayerRef(loaded.snapshot);
   const to = pointArg(input.to);
   if (from === undefined || to === undefined) {
-    return errorResult('BAD_REQUEST', 'from and to are required', 'nav({op:"reach", from:"S1", to:"P1"})');
+    return errorResult(
+      'BAD_REQUEST',
+      'from and to are required (no player/spawn to default from)',
+      'nav({op:"reach", from:"S1", to:"P1"})',
+    );
   }
   if (loaded.index.map.base.profile.movement === 'platformer') {
     const result = computePlatformRoute(loaded.index, from, to);
@@ -191,8 +225,9 @@ async function nearest(
   store: MapStore,
   config: ToolConfig,
   input: Record<string, unknown>,
+  context?: VarContext,
 ): Promise<ToolResult> {
-  const loaded = await loadIndex(store, config, input);
+  const loaded = await loadIndex(store, config, input, context);
   if (isToolResult(loaded)) return loaded;
   const at = pointArg(input.at);
   if (at === undefined) return errorResult('BAD_REQUEST', 'at is required', 'nav({op:"nearest", at:"S1"})');
@@ -234,10 +269,12 @@ export async function handleNav(
   const op = stringArg(input.op) ?? 'route';
   try {
     store = scopedStore;
-    if (op === 'route') return await route(store, config, input, false);
-    if (op === 'why') return await route(store, config, input, true);
-    if (op === 'reach') return await reach(store, config, input);
-    if (op === 'nearest') return await nearest(store, config, input);
+    const context =
+      input.context === undefined ? undefined : parseVarContext(input.context);
+    if (op === 'route') return await route(store, config, input, false, context);
+    if (op === 'why') return await route(store, config, input, true, context);
+    if (op === 'reach') return await reach(store, config, input, context);
+    if (op === 'nearest') return await nearest(store, config, input, context);
     return errorResult('BAD_REQUEST', `unknown nav op: ${op}`, `nav({op:"${NAV_OPS[0]}"})`);
   } catch (error) {
     return toErrorResult(error);
@@ -248,7 +285,7 @@ export function createNavDefinition(store: MapStore, config: ToolConfig = {}): T
   return {
     name: 'nav',
     description:
-      'Compute a 2D route or spatial answer. Ops: route|reach|nearest|why. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
+      'Compute a 2D route or spatial answer on a BASE+VAR+DYN WorldSnapshot. Ops: route|reach|nearest|why. Omit from to start at the DYN player. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
     parameters: {
       op: {
         type: 'string',
@@ -264,6 +301,11 @@ export function createNavDefinition(store: MapStore, config: ToolConfig = {}): T
       k: { type: 'integer', description: 'Maximum nearest results. Default 1.' },
       landmarks: { type: 'integer', description: 'Maximum landmarks in route text. Default 4.' },
       corner_cutting: { type: 'boolean', description: 'Allow diagonal corner cutting.' },
+      context: {
+        type: 'object',
+        additionalProperties: true,
+        description: 'Optional VAR context: {quests, save, flags}. Activates BASE+VAR+DYN WorldSnapshot reads.',
+      },
     },
     output: { schema: OUTPUT_SCHEMA, render: renderResult },
     execute: (args, exec) => handleNav(args, store, config, exec),
