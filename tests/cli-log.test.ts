@@ -115,11 +115,15 @@ test('CLI log append/list/tail/verify and DYN write logging', async () => {
     const conflicts = run(['log', 'list', 'cli_log_map', '--type', 'conflict', '--json', '--out', dir]);
     assert.equal(conflicts.status, 0, conflicts.stderr);
     const conflictReport = JSON.parse(conflicts.stdout) as {
-      events: Array<{ type: string; payload?: { entity_id?: string } }>;
+      events: Array<{
+        type: string;
+        payload?: { entity_id?: string; values?: { expected_rev?: number } };
+      }>;
     };
     assert.equal(conflictReport.events.length, 1);
     assert.equal(conflictReport.events[0]?.type, 'conflict');
     assert.equal(conflictReport.events[0]?.payload?.entity_id, '*');
+    assert.equal(conflictReport.events[0]?.payload?.values?.expected_rev, 1);
   } finally {
     await cleanup(dir);
   }

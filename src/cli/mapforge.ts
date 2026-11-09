@@ -20,6 +20,7 @@ import {
   type DynUpdate,
 } from '../map/dyn-facts.ts';
 import { loadDynState, updateDynState, verifyDyn, writeDynState } from '../map/dyn-store.ts';
+import { sweepDynState } from '../map/dyn-sweep.ts';
 import { sha256 } from '../map/hash.ts';
 import { appendLog, listLogEvents, loadLogEvents, tailLogEvents, verifyLog } from '../map/log-store.ts';
 import { computeLogMetrics } from '../map/log-metrics.ts';
@@ -89,6 +90,7 @@ Usage:
   mapforge dyn remove <id> <actor> [--expected-rev N] [--expected-version N] [--out DIR]
   mapforge dyn apply <id> --file PATH [--expected-rev N] [--out DIR]
   mapforge dyn expire <id> [--at T] [--out DIR]
+  mapforge dyn sweep <id> [--at T] [--json] [--out DIR]
   mapforge dyn upgrade <id> [--out DIR]
   mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out DIR]
   mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out DIR]
@@ -725,9 +727,10 @@ async function runDynExpire(
       continue;
     }
     const declared = view.actor.state ?? 'current';
-    if (view.state !== declared || view.conf !== (view.actor.conf ?? 1)) {
+    if (view.state !== declared) {
       changed = true;
-      const nextActor = { ...view.actor, state: view.state, conf: view.conf };
+      // Persist the state transition only; confidence decay stays a read-time projection.
+      const nextActor = { ...view.actor, state: view.state };
       actors.push(nextActor);
       changedActors.push(nextActor);
     } else {
@@ -758,6 +761,49 @@ async function runDynExpire(
     });
   }
   for (const actor of changedActors) {
+    await logOrWarn(store, id, { type: 'dyn_write', payload: dynActorPayload(actor) });
+  }
+}
+
+async function runDynSweep(
+  store: MapStore,
+  id: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const result = await sweepDynState(store, id, { at: nowFrom(values) });
+  if (result === undefined) {
+    if (values.json === true) console.log('null');
+    else console.log(`DYN SWEEP ${id} NONE`);
+    return;
+  }
+  if (values.json === true) {
+    console.log(
+      JSON.stringify(
+        {
+          map_id: id,
+          at: result.at,
+          changed: result.changed,
+          removed: result.removed,
+          updated: result.updated.map((actor) => actor.id),
+          rev: result.state.rev,
+          dyn_hash: result.state.dyn_hash ?? null,
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log(
+      `DYN SWEEP ${id} changed=${result.changed} at=${result.at.toFixed(3)} removed=${result.removed.length} updated=${result.updated.length} rev=${result.state.rev} hash=${result.state.dyn_hash ?? 'none'}`,
+    );
+  }
+  for (const actorId of result.removed) {
+    await logOrWarn(store, id, {
+      type: 'dyn_expire',
+      payload: { id: actorId, at: result.at },
+    });
+  }
+  for (const actor of result.updated) {
     await logOrWarn(store, id, { type: 'dyn_write', payload: dynActorPayload(actor) });
   }
 }
@@ -1286,6 +1332,10 @@ async function main(): Promise<void> {
     }
     if (sub === 'expire') {
       await runDynExpire(store, id, values);
+      return;
+    }
+    if (sub === 'sweep') {
+      await runDynSweep(store, id, values);
       return;
     }
     if (sub === 'upgrade') {

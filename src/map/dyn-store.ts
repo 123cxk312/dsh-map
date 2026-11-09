@@ -212,7 +212,10 @@ export async function writeDynState(
         'ERR_DYN_CONFLICT',
         `expected dyn rev ${options.expectedRev}, found ${current?.state.rev ?? 'none'}`,
       );
-      await logDynConflict(store, id, conflict);
+      await logDynConflict(store, id, conflict, {
+        expected_rev: options.expectedRev,
+        operation: 'write',
+      });
       throw conflict;
     }
   }
@@ -257,10 +260,17 @@ export async function writeDynState(
   return withHash;
 }
 
+interface DynConflictContext {
+  readonly expected_rev?: number;
+  readonly expected_version?: number;
+  readonly operation?: string;
+}
+
 async function logDynConflict(
   store: MapStore,
   id: string,
   error: unknown,
+  context: DynConflictContext = {},
 ): Promise<void> {
   const code = (error as { code?: unknown }).code;
   if (code !== 'ERR_DYN_CONFLICT') return;
@@ -282,6 +292,13 @@ async function logDynConflict(
           code: 'ERR_DYN_CONFLICT',
           message: error instanceof Error ? error.message : String(error),
           path,
+          ...(context.expected_rev === undefined
+            ? {}
+            : { expected_rev: context.expected_rev }),
+          ...(context.expected_version === undefined
+            ? {}
+            : { expected_version: context.expected_version }),
+          ...(context.operation === undefined ? {} : { operation: context.operation }),
         },
       },
     });
@@ -304,7 +321,14 @@ export async function updateDynState(
   try {
     next = applyDynUpdates(bundle.state, updates, options);
   } catch (error) {
-    await logDynConflict(store, id, error);
+    const first = updates[0];
+    await logDynConflict(store, id, error, {
+      ...(options.expected_rev === undefined ? {} : { expected_rev: options.expected_rev }),
+      ...(first?.expected_version === undefined
+        ? {}
+        : { expected_version: first.expected_version }),
+      ...(first?.op === undefined ? {} : { operation: first.op }),
+    });
     throw error;
   }
   return writeDynState(store, id, next, bundle.assets, {

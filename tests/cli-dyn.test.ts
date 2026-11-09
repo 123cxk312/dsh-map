@@ -106,6 +106,54 @@ test('CLI dyn set/move/list/expire and optimistic conflict', async () => {
   }
 });
 
+test('CLI dyn sweep removes expired actors and logs dyn_expire', async () => {
+  const dir = await tempDir();
+  try {
+    const init = run(['init', 'cli_dyn_sweep', '--preset', 'empty', '--width', '8', '--height', '8', '--out', dir]);
+    assert.equal(init.status, 0, init.stderr);
+    const now = Math.floor(Date.now() / 1000);
+    const playerFile = join(dir, 'c1.json');
+    const npcFile = join(dir, 'n1.json');
+    await writeFile(
+      playerFile,
+      `${JSON.stringify(
+        { id: 'C1', kind: 'player', pos: [1, 1], state: 'current', conf: 1, ttl: 3600, last_seen: now },
+        null,
+        2,
+      )}\n`,
+    );
+    await writeFile(
+      npcFile,
+      `${JSON.stringify(
+        { id: 'N1', kind: 'npc', pos: [2, 2], state: 'current', conf: 1, ttl: 1, last_seen: 1 },
+        null,
+        2,
+      )}\n`,
+    );
+    assert.equal(run(['dyn', 'set', 'cli_dyn_sweep', 'C1', '--file', playerFile, '--add', '--out', dir]).status, 0);
+    assert.equal(run(['dyn', 'set', 'cli_dyn_sweep', 'N1', '--file', npcFile, '--add', '--out', dir]).status, 0);
+
+    const sweep = run(['dyn', 'sweep', 'cli_dyn_sweep', '--at', '100', '--out', dir]);
+    assert.equal(sweep.status, 0, sweep.stderr);
+    assert.match(sweep.stdout, /changed=true/);
+    assert.match(sweep.stdout, /removed=1/);
+    assert.match(sweep.stdout, /updated=0/);
+
+    const show = run(['dyn', 'show', 'cli_dyn_sweep', '--json', '--out', dir]);
+    assert.equal(show.status, 0, show.stderr);
+    const state = JSON.parse(show.stdout) as { state: { actors: Array<{ id: string }> } };
+    assert.deepEqual(state.state.actors.map((actor) => actor.id), ['C1']);
+
+    const log = run(['log', 'list', 'cli_dyn_sweep', '--type', 'dyn_expire', '--json', '--out', dir]);
+    assert.equal(log.status, 0, log.stderr);
+    const events = JSON.parse(log.stdout) as { events: Array<{ payload?: { id?: string } }> };
+    assert.equal(events.events.length, 1);
+    assert.equal(events.events[0]?.payload?.id, 'N1');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('CLI dyn upgrade rewrites legacy dyn/1 to dyn/2', async () => {
   const dir = await tempDir();
   try {

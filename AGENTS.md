@@ -85,7 +85,9 @@
 - 静态/动态边界：`base` / `visual` 禁止出现 player；`base.entities.pois[].kind="player"` 抛 `ERR_PLAYER_IN_BASE`，`visual` 中 player 抛 `ERR_PLAYER_IN_VISUAL`。主角只在 `maps/<id>/dyn/state.json` + `dyn/player.png`，`base.entities.spawns` 只保留出生点。
 - `dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest / package；主角移动只改变 `dyn_hash`，不改变 set/manifest。迁移唯一入口：`mapforge dyn migrate <id>`。
 - DYN schema：新写入 `dsh-map/dyn/2`；`dyn/1` 只读兼容，`mapforge dyn upgrade <id>` 才升级。`dyn/2` actor 是事实，必须带合法 `kind/state/conf/ttl/时间戳/version`（缺省按 current/1 处理）。
-- DYN 写入必须乐观并发：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，禁止静默覆盖。TTL 读取只投影不改文件，`mapforge dyn expire` 才落盘。
+- DYN 写入必须乐观并发：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，禁止静默覆盖。TTL 读取只投影不改文件，`mapforge dyn expire` / `dyn sweep` 才落盘。
+- `DynWriter` 只做进程内按地图串行；跨进程仍遵守同一 `map_id` 单写者。`dyn sweep` 只持久化状态转换，不重复写入衰减后的 conf；过期/状态变化写 `dyn_expire` / `dyn_write`。
+- `dyn-gates` 四道闸必须是纯函数，供未来 Vision Adapter 使用；不得在闸内写文件。
 - B-23 只检查 static/dyn 边界；B-25 检查 DYN facts；B-26 检查 LOG。`dyn verify` 报 B-23/B-25/B-26。DYN 写入路径仅 `maps/<id>/dyn/`，仍走 SafeFs。
 - `WorldSnapshot`（`src/map/world.ts`）= BASE + 可选 VAR + DYN 的只读视图；`map/nav/card/preview` 读快照，不写回 BASE/VAR/DYN。`nav` 省略 `from` 时默认主角，找不到再回退出生点。
 - `visual.json` 使用 `dsh-map/visual/3`，`visual_hash` 使用 `dsh-map/visual-hash/2`，`characters` 仅表示静态 NPC。

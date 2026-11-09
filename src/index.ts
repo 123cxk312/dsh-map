@@ -132,6 +132,23 @@ export type {
 } from './map/dyn-facts.ts';
 export { buildWorldSnapshot, loadWorldSnapshot, worldPlayerRef } from './map/world.ts';
 export type { WorldSnapshot, WorldSnapshotOptions } from './map/world.ts';
+export { createDynWriter, DynWriter } from './map/dyn-writer.ts';
+export { sweepDynState } from './map/dyn-sweep.ts';
+export type { DynSweepOptions, DynSweepResult } from './map/dyn-sweep.ts';
+export {
+  DYN_GATE_DEFAULTS,
+  evaluateDynCandidate,
+  gatePersistence,
+  gateRelevance,
+  gateSemantic,
+  gateSensor,
+} from './map/dyn-gates.ts';
+export type {
+  DynCandidate,
+  DynGate,
+  DynGateDecision,
+  DynGateOptions,
+} from './map/dyn-gates.ts';
 export {
   LOG_DIR,
   LOG_EVENT_TYPES,

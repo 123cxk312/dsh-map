@@ -78,6 +78,9 @@ src/map/
   static-boundary.ts  base/visual player 硬拦截
   dyn-store.ts       dyn/state.json + dyn/player.png + dyn_hash
   dyn-facts.ts       dyn/2 facts、TTL/置信度、乐观冲突
+  dyn-writer.ts      进程内按地图串行批量写入
+  dyn-sweep.ts       TTL 落盘（last_known / 删除过期）
+  dyn-gates.ts       四道纯函数闸
   dyn-migrate.ts     旧 player POI/visual 迁移到 dyn
   world.ts           WorldSnapshot（BASE + VAR + DYN 只读视图）
   log.ts             dsh-map/log/1 事件 schema 与校验
@@ -330,7 +333,7 @@ interface ValidationReport {
 1. 截图直接重建与 stitched 结果可能有 1 tile 级差异；canonical 使用 `--stitched`。
 2. 角色 sprite 从单 tile 提取，极端情况下可能裁掉顶部几像素。
 3. `meta.files` 已记录并可经 `verify` / `tools/verify-map.mjs` 逐文件校验；日常 `load` 默认只对 completed 地图做 critical 校验，完整字节校验需显式 `verify --files`。
-4. LOG 轮转/压缩、DYN 写入队列/四道闸/提升、跨地图门/传送、多视角/UI、真实 DSH Web 全流程联调未完成。
+4. LOG 轮转/压缩、DYN 提升/降级、跨地图门/传送、多视角/UI、真实 DSH Web 全流程联调未完成。
 5. `map.png` 已移除；需要无角色地形图时临时用 `renderMapImage(...,{characters:false})`。
 6. 网格推导的 `rmse=0` 是精确映射值，不是实测拟合残差。
 7. 旧布局地图必须先运行 `migrate-layout`；旧校准先运行 `calibrate`；旧 hash profile 用 `rehash` 升级。
@@ -377,6 +380,7 @@ interface ValidationReport {
 - 新增 `mapforge dyn show|list|set|move|remove|apply|expire|upgrade`；DYN 写入仍经 SafeFs，只允许 `maps/<id>/dyn/`。
 - 新增 `world.ts` WorldSnapshot（BASE + 可选 VAR + DYN 只读视图）；`MapIndex` 叠加 DYN actor，`map` / `card` / `near` / `search` / `preview` 读取它，`nav` 省略 `from` 时默认从主角出发并回退出生点；`map` / `nav` 支持 `context` 激活 VAR。
 - 新增 B-25 DYN facts、B-26 LOG integrity 校验；B-23 保持 static/dyn 边界。静态 BASE/VAR/hash 不变；既有地图的 `validation.json` 未重算（11 张为 B-01..B-22，`rpg_dungeon_2` 为 B-01..B-24），下次 `finalize` 时补齐到 B-26。
+- 新增 `dyn-writer.ts`（进程内按地图串行批量写入）、`dyn-sweep.ts`（TTL 状态落盘/删除过期）、`dyn-gates.ts`（四道纯函数闸）；冲突事件补充 expected_rev / expected_version。
 - 新增 `src/map/log.ts` / `log-store.ts`：`dsh-map/log/1` JSONL 事件、append-only、seq 连续性、`log append/list/tail/verify/replay/metrics`、B-26；`log/**` 不进入 files hash/MapSet/package。
 - DYN CLI 的 `set/move/remove/apply/expire` 自动写 `dyn_write` / `dyn_expire` / `entity_despawn` 事件；DYN 冲突追加 `conflict` 事件。
 - LOG V2 新增 `log replay`（纯内存只读时光机）与 `log metrics`；`dyn_write` payload 补齐 state/ttl/blocking/version/sprite/origin/时间戳，支持按 `--at` 重建 DYN facts。
@@ -406,7 +410,7 @@ interface ValidationReport {
 - P1-8：coverage 改为 `{canvas, content, walkable}`。
 - P1-9：game 稳定 ID；rpg `rpg_maker_vxace_dungeon`，smb1 `super_mario_bros`，rpg_demo `rpg_maker_vxace_demo`。
 - 最终地图：rpg_dungeon_2 v11、smb1_1_1 v5、rpg_demo_01 v7；全库 rehash 到 profile 2，validation 0 fail。
-- 当前门禁：244 tests、typecheck、build、validate、verify 通过。
+- 当前门禁：254 tests、typecheck、build、validate、verify 通过。
 
 ### 2026-11-07
 
