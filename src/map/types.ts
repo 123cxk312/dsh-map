@@ -1,4 +1,5 @@
 import type { AssetRef, DependencyRef } from '../core/hash/types.ts';
+import type { VisualManifest } from '../image/types.ts';
 
 export const SCHEMA_ID = 'dsh-map/1';
 
@@ -307,6 +308,7 @@ export interface LoadedMap {
   hash_profile?: string;
   visual_hash?: string | null;
   files_hash?: string | null;
+  visual?: { manifest: VisualManifest; binary: Buffer };
 }
 
 export interface MapSummary {

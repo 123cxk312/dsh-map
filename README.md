@@ -51,7 +51,7 @@ src/
     calibrate.ts      从 visual/vision 数据推导 calibration
     audit.ts          实体审计字段补齐与缺失统计
     derive.ts         自动 regions/chokes/routes/distances
-    validation-report.ts B-01..B-22 验证报告
+    validation-report.ts B-01..B-23 验证报告
     preview.ts        SVG 调试图
     preview-image.ts  preview.png 叠加预览
     deliverables.ts   finalize（validation + preview + README + meta）
@@ -128,8 +128,9 @@ maps/<map_id>/
 - `meta` 整体不参与 content hash；`confidence/source/author` 不产生内容噪声。
 - Canonical JSON：递归按键名 UTF-16 code unit 升序；无空白；数组保持顺序；对象 `undefined` 键删除；数字用 ECMAScript `JSON.stringify` 语义（拒绝 NaN/Infinity）；输出 UTF-8。
 - 层顺序固定 `walkable`、`solid`、`terrain`；每层 `width*height`、行优先；walkable/solid 为 `0/1`，terrain 为 `0=void/1=floor/2=wall`。v2 追加 `name\0byteLength\0` 帧；hash 使用解码后的每格 1 字节，不依赖 bitboard 的 LSB-first 位序、字节序或 chunk padding。
-- `visual_hash`：对 `visual.json` + `visual.bin` 做语义投影（tileSize/origin/grid/screen/calibration、每格纹理 hash、按 id 排序的角色及 sprite hash）；排除 timings/warnings/atlas 索引/PNG 字节。`visual.bin` 的 terrain 与角色记录因此被冻结覆盖。
-- 权责（方案 A 分层实现）：`visual.bin` 的 terrain/角色语义进入 `visual_hash` 并参与 `freeze_hash`；`visual.png` / `map.characters.png` 仍是派生物，由 `meta.files` 校验字节一致性。
+- `visual_hash`（profile `dsh-map/visual-hash/2`）：对 `visual.json`（`dsh-map/visual/3`）+ `visual.bin` 做语义投影（tileSize/origin/grid/screen/calibration、每格纹理 hash、按 id 排序的**静态 NPC** 及 sprite hash）；排除 timings/warnings/atlas 索引/PNG 字节。`visual.bin` 的 terrain 与 NPC 记录因此被冻结覆盖。
+- **静态/动态边界**：`base` 与 `visual` 中禁止出现 player。主角只存在于 `dyn/state.json` 和 `dyn/player.png`；`base.entities.spawns` 只保留出生点。发现 `base.entities.pois[].kind="player"` 返回 `ERR_PLAYER_IN_BASE`；`visual.json` / `visual.bin` 中出现 player 返回 `ERR_PLAYER_IN_VISUAL`。
+- 权责（方案 A 分层实现）：`visual.bin` 的 terrain/角色语义进入 `visual_hash` 并参与 `freeze_hash`；`visual.png` / `map.characters.png` 仍是派生物，由 `meta.files` 校验字节一致性。`dyn/**` 不进入 `meta.files` / `files_hash`。
 - `freeze_hash`：`visual_hash == null ? content_hash : sha256("dsh-map/freeze/2\n" + content_hash + "\n" + visual_hash)`。
 - `meta.files` 记录所有交付文件的 SHA-256；`visual.*` 也在其中。`mapforge verify <id> --files` 或 `node tools/verify-map.mjs maps/<id>` 可逐文件校验。
 - Phase 4 验收：`npm run build` 后运行 `node tools/hash-acceptance.mjs maps/<id>`，断言“删除 5 键 vs 设为 null”同 hash、confidence/source/author/version/name/ext 不变 hash、内容变更必变 hash，并跑 `verify`。
@@ -148,6 +149,19 @@ maps/<map_id>/
 - 边界只校验物理层 `walkable/solid/terrain`；视觉纹理变化交给 `visual_hash`。
 - `kind='map' && mode='effective'` 的依赖环直接抛 `ERR_CYCLIC_DEPENDENCY`；`base`/`visual` 弱依赖允许成环。
 - 单 set：`maps/mapset.json`；多 set：`maps/<set_id>/mapset.json`。`mapset.json` 是本地产物，不进入 `meta.files` / `package.json files`。
+
+### 动态层 / dyn
+
+```text
+maps/<map_id>/dyn/state.json   # schema dsh-map/dyn/1
+maps/<map_id>/dyn/player.png   # 主角精灵（可选）
+```
+
+- `state.json` 包含 `map_id`、`base_hash`、`rev`、`actors[]`、`changes[]`、`dyn_hash`；主角是 `actors[]` 中唯一的 `kind:"player"`。
+- `dyn_hash` 绑定当前 `base_hash`、actor 状态和 sprite 字节；主角移动只改变 `dyn_hash`，不改变 `base_hash` / `visual_hash` / `files_hash` / `set_hash`。
+- `runtime_hash = f(effective_hash, dyn_hash)`，仅用于运行时缓存 key。
+- `dyn/**` 不写入 `meta.files`，不进入 `files_hash`，不进入 MapSet manifest，不打包。
+- 迁移：`mapforge dyn migrate <id>`；校验：`mapforge dyn verify <id>` 或 `mapforge verify <id> --dyn`。B-23 检查 base/visual 无 player、dyn 绑定当前 base、actor 在边界内且可行走。
 
 ### meta.json
 
@@ -196,6 +210,10 @@ mapforge migrate-layout <id> [--all] [--game ID] [--game-name S] [--out maps]
 mapforge derive <id> [--all] [--out maps]
 mapforge finalize <id> [--all] [--out maps]
 mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze] [--json] [--out maps]
+mapforge verify <id> --dyn [--json] [--out maps]
+mapforge dyn migrate <id> [--json] [--out maps]
+mapforge dyn verify <id> [--json] [--out maps]
+mapforge dyn show <id> [--json] [--out maps]
 mapforge rehash <id>|--all [--dry-run] [--out maps]
 mapforge validate <id> [--out maps]
 mapforge freeze <id> --by S [--out maps]
@@ -237,13 +255,13 @@ node lib/mapforge.js build-image --id rpg_dungeon_2 `
 
 输出规则：
 
-- 地图和角色同一份 BASE/visual 存储；不再生成 `characters.json` / `characters.png`。
+- 地图和静态 NPC 同一份 BASE/visual 存储；主角只写入 `dyn/state.json` + `dyn/player.png`，不再生成 `characters.json` / `characters.png`。
 - 只保留 `map.characters.png`，不再生成地形版 `map.png`。
-- `map.characters.png` 只从 `base.json + visual.json + visual.bin + visual.png` 渲染。
+- `map.characters.png` 只从 `base.json + visual.json + visual.bin + visual.png` 渲染，只包含地形与静态 NPC，不包含主角。
 - 外圈黑边裁掉；地图内部黑底（void）保留。
 - `coord.size` / `visual.grid` 只表示内容 bbox。
-- `visual.json` 记录 `tileSize`、`origin`、`grid`、`screen`、`calibration`、`sourceBounds`、`contentBounds`、`coverage`、`rawTextures`、`uniqueTextures`、`mergedTextures`、`dedupAuditPairs`、角色和 timings。
-- `visual.json.characters[].source` 区分 `detected` 与 `seed`，记录 `coords/tile/pixel/path`。
+- `visual.json` 记录 `tileSize`、`origin`、`grid`、`screen`、`calibration`、`sourceBounds`、`contentBounds`、`coverage`、`rawTextures`、`uniqueTextures`、`mergedTextures`、`dedupAuditPairs`、静态 NPC 和 timings。
+- `visual.json.characters[].source` 区分 `detected` 与 `seed`，记录 `coords/tile/pixel/path`；`characters` 只表示静态 NPC。
 - `terrain.rle` 与 `base.layers.terrain.legend` 提供 floor/wall/void 语义；纹理索引在 `visual.bin`。
 - tile 尺度证据：rpg 截图窗口约 1080×830，是 RPG Maker VX Ace 544×416 的 2x 缩放；因此 64 截图像素 = 32 原生像素 = 1 个逻辑 tile，64×64 patch 内的 2×2 是装饰纹理而不是 2×2 个逻辑 tile。
 - 当前 `rpg_dungeon_2` 没有可靠 portal 证据，`entities.portals` 显式为 `[]`；不要编造 `X*`。

@@ -14,6 +14,7 @@ import {
 } from './hash.ts';
 import { decodeRle, encodeRle } from './rle.ts';
 import { validateSchema } from './schema.ts';
+import { assertNoPlayerInBase } from './static-boundary.ts';
 import { errorsOnly, formatIssues, validateBase } from './validate.ts';
 import { visualHashFromBuffers } from './visual-hash.ts';
 import type { VisualManifest } from '../image/types.ts';
@@ -26,6 +27,8 @@ const CRITICAL_FILES = new Set(['base.json', 'visual.json', 'visual.bin', 'visio
 export interface StoreValidationOptions {
   allowLegacySchema?: boolean;
   verifyFiles?: 'none' | 'critical' | 'all';
+  /** Migration-only: load a legacy map that still has a player in base/visual. */
+  allowPlayerInStatic?: boolean;
 }
 
 export interface MapStoreOptions {
@@ -273,6 +276,9 @@ export class MapStore {
     if (base.id !== id) {
       throw new MapStoreError('MAP_INVALID', `base.id ${String(base.id)} does not match directory ${id}`);
     }
+    if (options.allowPlayerInStatic !== true) {
+      assertNoPlayerInBase(base);
+    }
     const manifest = await this.readManifest(dir, id);
     const freezeEvidence =
       (base.meta.freeze_hash !== undefined && base.meta.freeze_hash !== null) ||
@@ -290,7 +296,11 @@ export class MapStore {
     const terrain = await this.readTerrain(base, dir);
     const profile = hashProfileOf(base);
     const actual = contentHash(base, { walkable, solid, terrain }, { profile });
-    const visual = await this.readVisualArtifacts(dir, base.ext?.visual !== undefined);
+    const visual = await this.readVisualArtifacts(
+      dir,
+      base.ext?.visual !== undefined,
+      options.allowPlayerInStatic === true,
+    );
     const visualHash = visual?.hash ?? null;
     if (base.meta.status === 'completed') {
       const expected = profile === HASH_PROFILE ? freezeHash(actual, visualHash) : actual;
@@ -328,6 +338,9 @@ export class MapStore {
       hash_profile: profile,
       visual_hash: visualHash,
       files_hash: manifest?.hashes?.files ?? null,
+      ...(visual === undefined
+        ? {}
+        : { visual: { manifest: visual.manifest, binary: visual.binary } }),
     };
   }
 
@@ -347,11 +360,16 @@ export class MapStore {
   ): Promise<BaseMap> {
     const dir = this.dirFor(base.id);
     const previous = (await this.exists(base.id))
-      ? await this.loadUnlocked(base.id, { ...options, allowLegacySchema: true })
+      ? await this.loadUnlocked(base.id, {
+          ...options,
+          allowLegacySchema: true,
+          allowPlayerInStatic: true,
+        })
       : undefined;
     if (previous?.base.meta.status === 'completed') {
       throw new MapStoreError('BASE_FROZEN', `map ${base.id} is completed and cannot be modified`);
     }
+    assertNoPlayerInBase(base);
 
     const next: BaseMap = structuredClone(base);
     this.assertMapSize(next);
@@ -670,6 +688,7 @@ export class MapStore {
   private async readVisualArtifacts(
     dir: string,
     required: boolean,
+    allowPlayer = false,
   ): Promise<VisualArtifacts | undefined> {
     const manifestPath = join(dir, 'visual.json');
     const binaryPath = join(dir, 'visual.bin');
@@ -697,7 +716,7 @@ export class MapStore {
       return {
         manifest,
         binary,
-        hash: visualHashFromBuffers(manifest, binary),
+        hash: visualHashFromBuffers(manifest, binary, { allowPlayer }),
       };
     } catch (error) {
       const code =
@@ -808,6 +827,7 @@ export class MapStore {
         throw new MapStoreError('MAP_INVALID', 'base.json is not valid JSON');
       }
       this.assertMapSize(base);
+      assertNoPlayerInBase(base);
       const manifest = await this.readManifest(dir, mapId);
       const walkable = await this.readWalkable(base, dir);
       const solid = await this.readSolid(base, dir);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { encodeVisualBinary } from '../src/image/visual-format.ts';
-import type { CharacterRecord, VisualManifest } from '../src/image/types.ts';
+import type { StaticCharacterRecord, VisualManifest } from '../src/image/types.ts';
 import { affineCalibration } from '../src/map/coord.ts';
 import { contentHash, freezeHash, sha256 } from '../src/map/hash.ts';
 import { MapStore } from '../src/map/store.ts';
@@ -11,9 +11,9 @@ import { visualHashFromBuffers } from '../src/map/visual-hash.ts';
 import { cleanup, fixture, tempDir } from './helpers.ts';
 
 function visualFiles(): { manifest: VisualManifest; binary: Buffer } {
-  const record: CharacterRecord = {
+  const record: StaticCharacterRecord = {
     id: 'C1',
-    kind: 'player',
+    kind: 'npc',
     pos: [1, 1],
     atlasIndex: 1,
     rect: [16, 0, 16, 16],
@@ -21,7 +21,7 @@ function visualFiles(): { manifest: VisualManifest; binary: Buffer } {
     confidence: 0.9,
   };
   const manifest = {
-    schema: 'dsh-map/visual/2',
+    schema: 'dsh-map/visual/3',
     canvas: [32, 32],
     tileSize: 16,
     origin: [0, 0],

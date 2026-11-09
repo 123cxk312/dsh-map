@@ -1,3 +1,4 @@
+import type { DynState } from '../core/hash/types.ts';
 import type { BaseMap, Calibration, Pos } from '../map/types.ts';
 import type { AccessContext, SafeFs } from '../security/index.ts';
 
@@ -73,6 +74,13 @@ export interface CharacterRecord {
   confidence: number;
 }
 
+/** Static visual characters are NPCs only; the player lives in dyn. */
+export interface StaticCharacterRecord extends CharacterRecord {
+  kind: 'npc';
+}
+
+export type VisualSchema = 'dsh-map/visual/2' | 'dsh-map/visual/3';
+
 export interface CharacterSeed {
   id: string;
   kind: 'player' | 'npc';
@@ -82,7 +90,7 @@ export interface CharacterSeed {
 }
 
 export interface VisualManifest {
-  schema: 'dsh-map/visual/2';
+  schema: VisualSchema;
   canvas: [number, number];
   tileSize: number;
   origin: [number, number];
@@ -150,6 +158,11 @@ export interface CharacterSprite {
   rgba: RgbaImage;
 }
 
+export interface StaticCharacterSprite {
+  record: StaticCharacterRecord;
+  rgba: RgbaImage;
+}
+
 export interface BuildImageOptions {
   id: string;
   name?: string;
@@ -181,6 +194,7 @@ export interface BuildImageResult {
   visualBin: Buffer;
   visualPng: Buffer;
   charactersPng: Buffer;
+  dyn?: DynState;
   timings: Record<string, number>;
   warnings: string[];
 }

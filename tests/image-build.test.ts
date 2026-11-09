@@ -124,7 +124,8 @@ test('screen character seeds are unprojected through the calibration', async () 
       id: 'image_screen_seed',
       stitchedPath: stitched,
       tileSize: 64,
-      characterSeeds: [{ id: 'C1', kind: 'player', pos: [96, 96], coords: 'screen', pixel: [96, 96] }],
+      characterSeeds: [{ id: 'C1', kind: 'npc', pos: [96, 96], coords: 'screen', pixel: [96, 96] }],
+      spawn: [1, 1],
       outDir: dir,
     });
     assert.deepEqual(result.manifest.characters[0]?.pos, [1, 1]);
@@ -148,7 +149,8 @@ test('buildImageMap writes unified base, visual and one character image', async 
       game: 'test',
       stitchedPath: stitched,
       tileSize: 64,
-      characterSeeds: [{ id: 'C1', kind: 'player', pos: [1, 1] }],
+      characterSeeds: [{ id: 'C1', kind: 'npc', pos: [1, 1] }],
+      spawn: [1, 1],
       outDir: dir,
     });
     assert.equal(result.base.id, 'image_build_test');
@@ -195,7 +197,7 @@ test('buildImageMap writes unified base, visual and one character image', async 
     assert.deepEqual(visual.renders, { withCharacters: 'map.characters.png' });
     const decoded = decodeVisualBinary(await readFile(join(mapDir, 'visual.bin')));
     assert.equal(decoded.characters.length, 1);
-    assert.equal(decoded.characters[0]!.flags & 1, 1);
+    assert.equal(decoded.characters[0]!.flags & 2, 2);
     const meta = JSON.parse(await readFile(join(mapDir, 'meta.json'), 'utf8'));
     for (const name of [
       'visual.json',
@@ -222,6 +224,47 @@ test('buildImageMap writes unified base, visual and one character image', async 
     assert.deepEqual([image.info.width, image.info.height], [256, 256]);
     const pixel = ((64 + 25) * 256 + 64 + 25) * image.info.channels;
     assert.deepEqual([...image.data.subarray(pixel, pixel + 3)], [230, 40, 50]);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('player seeds are stored in dyn and excluded from static visual', async () => {
+  const dir = await tempDir();
+  try {
+    const stitched = join(dir, 'stitched.png');
+    await syntheticStitched(stitched);
+    const result = await buildImageMap({
+      id: 'image_dyn_player',
+      stitchedPath: stitched,
+      tileSize: 64,
+      characterSeeds: [{ id: 'C1', kind: 'player', pos: [1, 1] }],
+      outDir: dir,
+    });
+    const mapDir = join(dir, 'image_dyn_player');
+    const visual = JSON.parse(await readFile(join(mapDir, 'visual.json'), 'utf8'));
+    assert.equal(visual.schema, 'dsh-map/visual/3');
+    assert.equal(visual.characters.length, 0);
+    const base = JSON.parse(await readFile(join(mapDir, 'base.json'), 'utf8'));
+    assert.equal(
+      (base.entities.pois ?? []).some((poi: { kind: string }) => poi.kind === 'player'),
+      false,
+    );
+    const dyn = JSON.parse(await readFile(join(mapDir, 'dyn', 'state.json'), 'utf8'));
+    assert.equal(dyn.schema, 'dsh-map/dyn/1');
+    assert.equal(dyn.actors.length, 1);
+    assert.equal(dyn.actors[0].kind, 'player');
+    assert.deepEqual(dyn.actors[0].pos, [1, 1]);
+    assert.equal(dyn.actors[0].sprite.file, 'player.png');
+    assert.ok((await stat(join(mapDir, 'dyn', 'player.png'))).size > 0);
+    assert.equal(result.dyn?.dyn_hash, dyn.dyn_hash);
+    const meta = JSON.parse(await readFile(join(mapDir, 'meta.json'), 'utf8'));
+    assert.equal(meta.files['dyn/state.json'], undefined);
+    assert.equal(meta.files['dyn/player.png'], undefined);
+    const validation = JSON.parse(await readFile(join(mapDir, 'validation.json'), 'utf8'));
+    assert.equal(validation.checks.find((item: { id: string }) => item.id === 'B-23').status, 'pass');
+    const loaded = await new MapStore(dir).load('image_dyn_player');
+    assert.equal(loaded.base.entities.pois?.[0]?.kind, undefined);
   } finally {
     await cleanup(dir);
   }

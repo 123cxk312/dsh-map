@@ -10,9 +10,12 @@ import type { ImportFormat } from '../import/index.ts';
 import { deriveCalibration, describeCalibration } from '../map/calibrate.ts';
 import { finalizeMap } from '../map/deliverables.ts';
 import { applyDerived, deriveMap, loadRegionOverrides } from '../map/derive.ts';
+import { migratePlayerToDyn } from '../map/dyn-migrate.ts';
+import { loadDynState, verifyDyn } from '../map/dyn-store.ts';
 import { sha256 } from '../map/hash.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
+import { runValidationReport } from '../map/validation-report.ts';
 import {
   buildMapSetManifest,
   loadMapSetManifest,
@@ -53,7 +56,11 @@ Usage:
   mapforge derive <id> [--all] [--out DIR]
   mapforge finalize <id> [--all] [--out DIR]
   mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze] [--files] [--json] [--out DIR]
+  mapforge verify <id> --dyn [--json] [--out DIR]
   mapforge verify --set ID [--manifest PATH] [--json] [--out DIR]
+  mapforge dyn migrate <id> [--json] [--out DIR]
+  mapforge dyn verify <id> [--json] [--out DIR]
+  mapforge dyn show <id> [--json] [--out DIR]
   mapforge manifest build [--set ID] [--spec PATH] [--json] [--no-write] [--out DIR]
   mapforge manifest verify [--set ID] [--manifest PATH] [--json] [--out DIR]
   mapforge rehash <id> [--all] [--dry-run] [--out DIR]
@@ -234,6 +241,73 @@ async function runManifestVerify(
   if (!report.ok) process.exitCode = 1;
 }
 
+async function runDynVerify(
+  store: MapStore,
+  id: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const loaded = await store.load(id);
+  const dyn = await loadDynState(store, id);
+  const validation = await runValidationReport(
+    loaded,
+    { ...(dyn === undefined ? {} : { dyn }) },
+    store.safeFs,
+  );
+  const boundary = validation.checks.find((item) => item.id === 'B-23');
+  const report = await verifyDyn(store, id, loaded);
+  if (values.json === true) {
+    console.log(
+      JSON.stringify(
+        {
+          map_id: id,
+          dyn: report,
+          boundary,
+          validation: { pass: validation.summary.pass, fail: validation.summary.fail },
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log(
+      `DYN ${id} ${report.present ? (report.ok ? 'OK' : 'FAIL') : 'NONE'} present=${report.present} actors=${report.actors_checked} base_hash_match=${report.base_hash_match ?? 'n/a'} dyn_hash=${report.dyn_hash ?? 'none'}`,
+    );
+    if (boundary !== undefined) {
+      console.log(
+        `B-23 ${boundary.status} ${boundary.metric ?? ''} ${boundary.details ?? ''}`.trim(),
+      );
+    }
+    for (const issue of report.issues) {
+      console.error(`E ${issue.code} ${issue.path}: ${issue.message}`);
+    }
+  }
+  if (!report.ok || boundary?.status === 'fail') process.exitCode = 1;
+}
+
+async function runDynShow(
+  store: MapStore,
+  id: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const dyn = await loadDynState(store, id);
+  if (values.json === true) {
+    console.log(JSON.stringify(dyn?.state ?? null, null, 2));
+    return;
+  }
+  if (dyn === undefined) {
+    console.log(`DYN ${id} NONE`);
+    return;
+  }
+  console.log(
+    `DYN ${id} rev=${dyn.state.rev} actors=${dyn.state.actors.length} base=${dyn.state.base_hash} hash=${dyn.state.dyn_hash ?? 'none'}`,
+  );
+  for (const actor of dyn.state.actors) {
+    console.log(
+      `ACTOR ${actor.id} ${actor.kind} ${actor.pos[0]},${actor.pos[1]} sprite=${actor.sprite?.file ?? 'none'}`,
+    );
+  }
+}
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
@@ -280,6 +354,7 @@ async function main(): Promise<void> {
       expect: { type: 'string' },
       field: { type: 'string' },
       json: { type: 'boolean' },
+      dyn: { type: 'boolean' },
       files: { type: 'boolean' },
       force: { type: 'boolean' },
       'allow-read': { type: 'string', multiple: true },
@@ -302,6 +377,44 @@ async function main(): Promise<void> {
   const store = new MapStore(outDir, {
     safeFs: buildCliSafeFs(outDir, values, explicitInputFor(command, positionals)),
   });
+
+  if (command === 'dyn') {
+    const sub = positionals[1] ?? 'verify';
+    const id = requirePositional(positionals, 2, 'map id');
+    if (sub === 'migrate') {
+      const result = await migratePlayerToDyn(store, id);
+      if (values.json === true) {
+        console.log(JSON.stringify(result, null, 2));
+      } else if (result.migrated) {
+        console.log(
+          `DYN MIGRATE ${id} player=${result.player_id} pos=${result.player_pos?.join(',')} base=${result.base?.hash ?? 'none'} dyn=${result.dyn?.dyn_hash ?? 'none'}`,
+        );
+      } else {
+        console.log(`DYN MIGRATE ${id} NONE no player in static package`);
+      }
+      return;
+    }
+    if (sub === 'verify') {
+      await runDynVerify(store, id, values);
+      return;
+    }
+    if (sub === 'show') {
+      await runDynShow(store, id, values);
+      return;
+    }
+    throw new Error(`unknown dyn subcommand: ${sub}`);
+  }
+
+  if (command === 'verify' && values.dyn === true) {
+    const all = values.all === true;
+    const ids = all
+      ? await listMapIds(store)
+      : [requirePositional(positionals, 1, 'map id')];
+    for (const id of ids) {
+      await runDynVerify(store, id, values);
+    }
+    return;
+  }
 
   if (command === 'manifest') {
     const sub = positionals[1] ?? 'build';
@@ -451,6 +564,12 @@ async function main(): Promise<void> {
     printMap(result.base);
     console.log(
       `IMAGE ${result.manifest.renders.withCharacters} tile=${result.manifest.tileSize} origin=${result.manifest.origin[0]},${result.manifest.origin[1]} filled=${result.manifest.coverage.canvas.toFixed(3)} content=${result.manifest.coverage.content.toFixed(3)} walkable=${result.manifest.coverage.walkable.toFixed(3)} textures=${result.manifest.uniqueTextures ?? '?'}/${result.manifest.rawTextures ?? '?'} merged=${result.manifest.mergedTextures ?? 0} audit=${result.manifest.dedupAuditPairs ?? 0} characters=${result.manifest.characters.map((record) => record.id).join(',') || 'none'} time=${Math.round(result.timings.total ?? elapsedMs)}ms`,
+    );
+    const player = result.dyn?.actors.find((actor) => actor.kind === 'player');
+    console.log(
+      player === undefined
+        ? 'DYN none'
+        : `DYN ${player.id} pos=${player.pos[0]},${player.pos[1]} hash=${result.dyn?.dyn_hash ?? 'none'}`,
     );
     for (const warning of result.warnings) console.log(`W ${warning}`);
     return;

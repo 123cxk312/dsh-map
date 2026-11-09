@@ -39,12 +39,12 @@
 
 ### 当前视觉输出规则
 
-- 角色写入同一份 `base.json` / `visual.json` / `visual.bin`。
+- 静态 NPC 写入 `visual.json` / `visual.bin`；主角只写入 `dyn/state.json` + `dyn/player.png`。
 - 不生成 `characters.json` / `characters.png`。
-- 唯一地图图片：`map.characters.png`（地形 + 角色）。
+- 唯一静态地图图片：`map.characters.png`（地形 + 静态 NPC，不含主角）。
 - 外圈黑边裁掉；地图内部黑底（void）保留。
 - 图片只从 `base.json + visual.json + visual.bin + visual.png` 渲染。
-- 角色不烘焙进地形 tile。
+- 角色不烘焙进地形 tile；主角格子仍从地形 mask 掉。
 
 ## 3. 快速开始
 
@@ -74,7 +74,7 @@ src/map/
   calibrate.ts       从 visual/vision 推导 calibration
   audit.ts           实体审计补齐/缺失统计
   derive.ts          regions/chokes/routes/distances
-  validation-report.ts B-01..B-22
+  validation-report.ts B-01..B-23
   preview.ts         SVG 调试图
   preview-image.ts   preview.png 叠加
   deliverables.ts    finalize
@@ -130,8 +130,8 @@ maps/<id>/
 - content hash 前物理删除（不是设为 null）：顶层 `hash/meta/version/name/ext`；`meta` 内 5 个易变键 `status/verified_at/completed_at/completed_by/freeze_hash`，以及 3 个质量/溯源键 `confidence/source/author`。
 - 因此 confidence/source/author/version/name/ext 的变化不改变 content hash；同一内容重跑不产生噪声。
 - Canonical JSON：递归键排序（UTF-16 code unit）、无空白、数组保序、拒绝 NaN/Infinity、UTF-8；层顺序 `walkable/solid/terrain`，行优先，walkable/solid 0/1，terrain 0/1/2；hash 用解码后的每格 1 字节，不依赖 bitboard LSB-first 位序或 chunk padding。
-- `visual_hash`：对 visual.json + visual.bin 做语义投影；覆盖 terrain 纹理映射与角色记录，排除 timings/warnings/atlas 布局/PNG 字节。
-- 权责（方案 A 分层）：visual.bin 的 terrain/角色语义进入 visual_hash 并参与 freeze_hash；PNG 渲染图仍是派生物，由 meta.files 校验。
+- `visual_hash`（`dsh-map/visual-hash/2`）：对 visual.json（`dsh-map/visual/3`）+ visual.bin 做语义投影；覆盖 terrain 纹理映射与**静态 NPC** 记录，排除 timings/warnings/atlas 布局/PNG 字节；主角在 `dyn/`，不进入 visual_hash。
+- 权责（方案 A 分层）：visual.bin 的 terrain/静态 NPC 语义进入 visual_hash 并参与 freeze_hash；PNG 渲染图仍是派生物，由 meta.files 校验；`dyn/**` 不进入 meta.files / files_hash。
 - `freeze_hash`：无 visual 时等于 content hash；有 visual 时为 `sha256("dsh-map/freeze/2\n"+content+"\n"+visual)`。
 - `meta.files` 记录所有交付文件 hash；`mapforge verify <id> --files` 与 `tools/verify-map.mjs` 可逐文件校验。
 - Phase 4 验收脚本 `tools/hash-acceptance.mjs`（需先 `npm run build`）：删除键 vs null 同 hash、confidence/source/author/version/name/ext 不变 hash、内容变更必变 hash、`verify` 通过。
@@ -350,6 +350,15 @@ interface ValidationReport {
 
 ## 14. 变更记录
 
+### 2026-11-09
+
+- 静态/动态分层：`base` / `visual` 禁止 player；新增 `src/map/static-boundary.ts`，player POI 抛 `ERR_PLAYER_IN_BASE`，visual player 抛 `ERR_PLAYER_IN_VISUAL`；`MapStore.load` / `save` / `verify` 硬拦截。
+- 新增 `src/map/dyn-store.ts`：`dyn/state.json` + `dyn/player.png`，`dyn_hash` 绑定 `base_hash`、actors 与 sprite 字节；`dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest。
+- 新增 `src/map/dyn-migrate.ts` 与 `mapforge dyn migrate`：从旧 `base.pois` / `visual.json` / `visual.bin` / `visual.png` 提取 player，重建 visual（schema `dsh-map/visual/3`），写 dyn，重派生并重算 hash。
+- `visual_hash` 升到 `dsh-map/visual-hash/2`，只覆盖静态 NPC；新增 B-23 static/dyn boundary；`mapforge verify --dyn` / `dyn verify`。
+- `rpg_dungeon_2` 完成迁移：version 11→12，player C1 从 base/visual 移入 `dyn/`，content/visual/files/set hash 一次性变更；其余 11 张图不变。
+- `buildImageMap` 的 player seed / 自动检测结果路由到 dyn，静态 atlas / `map.characters.png` 只保留 NPC；README 重建命令从 dyn 读取 player seed。
+
 ### 2026-11-08
 
 - Security Phase 1：新增 `src/security/`（PathPolicy、SafeFs、limits、audit、approval、config）；插件与 CLI 的 `MapStore` 读写全部经 SafeFs；插件默认 `ask` 并桥接 DSH approval（缺失 fail closed），CLI 使用 `strict` + 关闭审计 + `--allow-read/--allow-write`；`.audit/` 只存审计日志，不参与地图数据与 hash。
@@ -366,7 +375,7 @@ interface ValidationReport {
 - P0：内容 bbox 裁切、origin 归一、固定 64 网格、感知去重、语义地形、tile 尺度证据。
 - P1-1/P1-2：全库 chunks 存储 + stride 8；旧根目录层一次性迁移。
 - P1-3/P1-4：自动 regions/chokes/routes/distances/region adjacency；配置覆盖优先。
-- P1-5：validation.json（B-01..B-22）。
+- P1-5：validation.json（B-01..B-23）。
 - P1-6/P1-10：每图 README、preview.png、preview.svg。
 - P1-7：实体/区域/choke/route audit；meta 增加 tool/timestamps/validation。
 - P1-8：coverage 改为 `{canvas, content, walkable}`。

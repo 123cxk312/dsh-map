@@ -79,12 +79,49 @@ export interface AssetMeta {
   readonly tags?: readonly string[];
 }
 
+export interface DynSpriteRef {
+  readonly file: string;
+  readonly width: number;
+  readonly height: number;
+  readonly hash: HashString;
+}
+
+export interface DynActorSource {
+  readonly kind?: 'detected' | 'seed';
+  readonly coords?: 'tile' | 'screen';
+  readonly pixel?: [number, number];
+  readonly tile?: [number, number];
+  readonly frame?: number;
+  readonly path?: string;
+}
+
+export interface DynActor {
+  readonly id: string;
+  readonly kind: 'player' | 'npc';
+  readonly pos: [number, number];
+  readonly sprite?: DynSpriteRef;
+  readonly source?: DynActorSource;
+}
+
+/** Persisted runtime state. Never enters base_hash, visual_hash, files_hash or set_hash. */
+export interface DynState {
+  readonly schema: 'dsh-map/dyn/1';
+  readonly map_id: string;
+  readonly base_hash: HashString;
+  readonly rev: number;
+  readonly tick?: number;
+  readonly actors: readonly DynActor[];
+  readonly changes: readonly unknown[];
+  readonly dyn_hash?: HashString;
+}
+
 export interface DynSnapshot {
   readonly schema: 'dsh-map/dyn/1';
   readonly map_id: string;
   readonly base_hash: HashString;
   readonly rev: number;
   readonly tick?: number;
+  readonly actors?: readonly DynActor[];
   readonly changes: readonly unknown[];
   readonly layers?: Readonly<Record<string, Uint8Array>>;
 }

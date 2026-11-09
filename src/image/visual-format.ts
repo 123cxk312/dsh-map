@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import type {
   AtlasEntry,
-  CharacterRecord,
-  CharacterSprite,
   GridSpec,
   RgbaImage,
   RawVisualBinary,
+  StaticCharacterRecord,
+  StaticCharacterSprite,
   TerrainModel,
 } from './types.ts';
 
@@ -19,7 +19,7 @@ export interface VisualBinaryInput {
   grid: GridSpec;
   terrain: Uint16Array;
   terrainCount: number;
-  characters: CharacterRecord[];
+  characters: readonly StaticCharacterRecord[];
 }
 
 function atlasRect(
@@ -60,9 +60,9 @@ function copyRect(
 }
 
 export function buildVisualAtlas(
-  terrain: TerrainModel,
-  sprites: CharacterSprite[],
-): { atlas: RgbaImage; entries: AtlasEntry[]; characters: CharacterRecord[] } {
+  terrain: Pick<TerrainModel, 'grid' | 'entries' | 'atlas'>,
+  sprites: readonly StaticCharacterSprite[],
+): { atlas: RgbaImage; entries: AtlasEntry[]; characters: StaticCharacterRecord[] } {
   const tileWidth = terrain.grid.tileSize;
   const tileHeight = terrain.grid.tileSize;
   if (!Number.isInteger(tileWidth) || tileWidth <= 0) {
@@ -107,7 +107,7 @@ export function buildVisualAtlas(
     );
   }
 
-  const characters: CharacterRecord[] = [];
+  const characters: StaticCharacterRecord[] = [];
   for (let index = 0; index < sprites.length; index++) {
     const sprite = sprites[index]!;
     const atlasIndex = terrainCount + index;
@@ -204,10 +204,10 @@ export function encodeVisualBinary(input: VisualBinaryInput): Buffer {
     if (!Number.isInteger(atlasIndex) || atlasIndex < 0 || atlasIndex > 0xffff) {
       throw new RangeError(`invalid character atlas index: ${atlasIndex}`);
     }
-    let flags = 0;
-    if (record.kind === 'player') flags |= 1;
-    else if (record.kind === 'npc') flags |= 2;
-    else throw new RangeError(`invalid character kind: ${String(record.kind)}`);
+    if (record.kind !== 'npc') {
+      throw new RangeError(`static visual character ${record.id} must be an npc`);
+    }
+    let flags = 2;
     const offset = characterOffset + index * 8;
     buffer.writeUInt16LE(x, offset);
     buffer.writeUInt16LE(y, offset + 2);

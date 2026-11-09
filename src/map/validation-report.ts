@@ -7,8 +7,10 @@ import { createDefaultSafeFs } from '../security/index.ts';
 import type { SafeFs } from '../security/index.ts';
 import { missingAuditCount } from './audit.ts';
 import { roundTripStats } from './coord.ts';
+import { dynStateIssues, type DynBundle } from './dyn-store.ts';
 import { contentHash, freezeHash, hashProfileOf, hashSpec, HASH_PROFILE, sha256 } from './hash.ts';
 import { validateSchema } from './schema.ts';
+import { playerBaseIssues, playerVisualIssuesFromBuffer } from './static-boundary.ts';
 import type { FileIssue, MapStore } from './store.ts';
 import type { BaseMap, LoadedMap, Pos } from './types.ts';
 import { errorsOnly, validateBase } from './validate.ts';
@@ -48,6 +50,7 @@ export interface ValidationOptions {
   previewPath?: string;
   readmePath?: string;
   fileIssues?: FileIssue[];
+  dyn?: DynBundle;
 }
 
 function check(
@@ -245,6 +248,16 @@ export async function runValidationReport(
   const visual = loaded.visual_hash ?? null;
   const visualPresent = visual !== null || base.ext?.visual !== undefined;
   const fileIssues = options.fileIssues ?? [];
+  const baseBoundary = playerBaseIssues(base);
+  const visualBoundary =
+    loaded.visual === undefined
+      ? []
+      : playerVisualIssuesFromBuffer(loaded.visual.manifest, loaded.visual.binary);
+  const dynBoundary =
+    options.dyn === undefined
+      ? []
+      : dynStateIssues(options.dyn.state, options.dyn.assets, base, loaded.walkable);
+  const boundaryIssues = [...baseBoundary, ...visualBoundary, ...dynBoundary];
   const freeze =
     base.meta.status === 'completed' ? (base.meta.freeze_hash ?? freezeHash(content, visual)) : null;
 
@@ -417,6 +430,18 @@ export async function runValidationReport(
         metric: options.fileIssues === undefined ? 'not checked' : `${fileIssues.length} issues`,
         expected: '0',
         ...(options.fileIssues === undefined ? { details: 'run mapforge verify --files' } : {}),
+      },
+    ),
+    check(
+      'B-23',
+      'static/dyn boundary',
+      boundaryIssues.length === 0 ? 'pass' : 'fail',
+      {
+        metric: `base=${baseBoundary.length} visual=${visualBoundary.length} dyn=${dynBoundary.length}`,
+        expected: '0 player in base/visual; dyn bound to current base',
+        ...(options.dyn === undefined
+          ? { details: 'no dyn/state.json' }
+          : { details: `dyn actors=${options.dyn.state.actors.length}` }),
       },
     ),
   ];

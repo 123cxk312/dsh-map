@@ -49,3 +49,9 @@
 - `edges` 使用 `EdgeSpec`；Phase A 仅支持 identity/translation 变换，rotate/flip/scale 会返回 `ERR_UNSUPPORTED_TRANSFORM`。
 - `assets` 默认根目录为 `config/assets/<id>`，`files` 为相对路径；资产内容进入 `asset_hash`，不进入地图 `base_hash`。
 - 生成：`mapforge manifest build --out maps`；校验：`mapforge manifest verify --out maps` 或 `mapforge verify --set default`。
+
+## dyn
+
+- 主角只在 `maps/<map_id>/dyn/state.json` 和 `maps/<map_id>/dyn/player.png`，不写入 `config/`，也不进入静态地图包。
+- `base.entities.spawns` 只保留出生点；`base.entities.pois` 和 `visual.json.characters` 中禁止出现 `player`。
+- 迁移：`mapforge dyn migrate <map_id>`；校验：`mapforge dyn verify <map_id>` 或 `mapforge verify <map_id> --dyn`。

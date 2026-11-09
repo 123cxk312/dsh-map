@@ -15,6 +15,7 @@ export function hashDyn(base: HashString, snapshot: DynSnapshot): HashString {
       base_hash: snapshot.base_hash,
       rev: snapshot.rev,
       ...(snapshot.tick === undefined ? {} : { tick: snapshot.tick }),
+      actors: snapshot.actors ?? [],
       changes: snapshot.changes,
     }),
   );

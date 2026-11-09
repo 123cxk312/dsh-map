@@ -7,9 +7,11 @@ import { finalizeMap } from '../map/deliverables.ts';
 import { applyDerived, deriveMap, loadRegionOverrides } from '../map/derive.ts';
 import { defaultProfile } from '../map/profile.ts';
 import { MapStore } from '../map/store.ts';
+import { writeDynState } from '../map/dyn-store.ts';
 import type { BaseMap, CoordSpec, Pos } from '../map/types.ts';
 import { createDefaultSafeFs, DEFAULT_SECURITY_LIMITS } from '../security/index.ts';
 import type { AccessContext } from '../security/index.ts';
+import { sha256Bytes, type DynActor, type DynState, type HashString } from '../core/hash/index.ts';
 import { detectCharacters } from './characters.ts';
 import { listImages, loadRgb, toGray } from './io.ts';
 import { renderMapImage } from './render.ts';
@@ -345,7 +347,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   const charactersStart = performance.now();
   const characters =
     options.characters === false
-      ? { sprites: [], maskCells: new Set<string>(), warnings: ['characters disabled'] }
+      ? { sprites: [], player: null, maskCells: new Set<string>(), warnings: ['characters disabled'] }
       : await detectCharacters(workingStitch, grid, {
           spawn: guessedSpawn,
           ...(characterSeeds === undefined ? {} : { seeds: characterSeeds }),
@@ -379,7 +381,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   });
   const decoded = decodeVisualBinary(visualBin);
   const visualManifest: VisualManifest = {
-    schema: 'dsh-map/visual/2',
+    schema: 'dsh-map/visual/3',
     canvas: grid.canvas,
     tileSize: grid.tileSize,
     origin: grid.origin,
@@ -457,7 +459,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     pois.push({
       id: record.id,
       pos: [x, y],
-      kind: record.kind === 'player' ? 'player' : 'npc',
+      kind: 'npc',
       name: record.id,
     });
   }
@@ -523,6 +525,44 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     walkable: terrain.walkable,
     terrain: Uint8Array.from(terrain.kinds),
   });
+  let dyn: DynState | undefined;
+  if (characters.player !== null) {
+    const dynStart = performance.now();
+    const playerPng = await encodePng(
+      characters.player.rgba.data,
+      characters.player.rgba.width,
+      characters.player.rgba.height,
+      4,
+    );
+    const actor: DynActor = {
+      id: characters.player.record.id,
+      kind: 'player',
+      pos: [spawn[0], spawn[1]],
+      sprite: {
+        file: 'player.png',
+        width: characters.player.rgba.width,
+        height: characters.player.rgba.height,
+        hash: sha256Bytes(playerPng),
+      },
+      ...(characters.player.record.source === undefined
+        ? {}
+        : { source: characters.player.record.source }),
+    };
+    dyn = await writeDynState(
+      store,
+      saved.id,
+      {
+        schema: 'dsh-map/dyn/1',
+        map_id: saved.id,
+        base_hash: saved.hash as HashString,
+        rev: 1,
+        actors: [actor],
+        changes: [],
+      },
+      { 'player.png': playerPng },
+    );
+    timings.dyn = roundMs(performance.now() - dynStart);
+  }
   visualManifest.timings = timings;
   visualManifest.warnings = warnings;
   const writeStart = performance.now();
@@ -552,6 +592,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     visualBin,
     visualPng,
     charactersPng,
+    ...(dyn === undefined ? {} : { dyn }),
     timings,
     warnings,
   };

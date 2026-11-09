@@ -65,7 +65,7 @@
 - 二进制层只写 `chunks/<cx>_<cy>/`，固定 64×64、`stride=8`；不再读根目录 `walkable.bin` / `solid.bin` / `terrain.rle`。
 - `game` 必须是稳定小写 ID；`rpg_dungeon_2` 固定 `rpg_maker_vxace_dungeon`。
 - 每个实体/区域/choke/route 必须有 `audit: {source, confidence, version}`。
-- 必须生成 regions/chokes/derived routes、`validation.json`（B-01..B-22）、`preview.png`、`preview.svg`、地图级 `README.md`。
+- 必须生成 regions/chokes/derived routes、`validation.json`（B-01..B-23）、`preview.png`、`preview.svg`、地图级 `README.md`。
 - `config/<map_id>.regions.json` 优先级最高；自动 regions 只在没有覆盖时使用。
 - 切图固定按全局 64×64 网格，不做单 tile bbox/居中；去重必须用 pHash + 直方图 + 平移容忍 SSIM，并做传递闭包聚类，`dedupAuditPairs` 必须为 0。
 
@@ -82,6 +82,9 @@
 - MapSet：`src/core/hash/` 提供 base/geometry/deps/effective/edge/seam/asset/dyn；`src/map/manifest.ts` 生成/校验 `mapset.json`。`dependencies/assets` 不进入 base hash，由 deps hash 承担。
 - 只对 `kind='map' && mode='effective'` 做环检测，发现环抛 `ERR_CYCLIC_DEPENDENCY`；base/visual 弱依赖允许成环。
 - `set_hash` 不含 `files_hash`/version/name/时间戳；`manifest_hash` 覆盖完整 manifest。单 set 写 `maps/mapset.json`，多 set 写 `maps/<set_id>/mapset.json`，不打包。
+- 静态/动态边界：`base` / `visual` 禁止出现 player；`base.entities.pois[].kind="player"` 抛 `ERR_PLAYER_IN_BASE`，`visual` 中 player 抛 `ERR_PLAYER_IN_VISUAL`。主角只在 `maps/<id>/dyn/state.json` + `dyn/player.png`，`base.entities.spawns` 只保留出生点。
+- `dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest / package；主角移动只改变 `dyn_hash`，不改变 set/manifest。迁移唯一入口：`mapforge dyn migrate <id>`。
+- `visual.json` 使用 `dsh-map/visual/3`，`visual_hash` 使用 `dsh-map/visual-hash/2`，`characters` 仅表示静态 NPC。
 - 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
 
 ### 视觉建图输出契约

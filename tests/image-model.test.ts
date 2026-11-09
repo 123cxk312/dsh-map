@@ -8,8 +8,8 @@ import {
   encodeVisualBinary,
 } from '../src/image/visual-format.ts';
 import type {
-  CharacterRecord,
   GridSpec,
+  StaticCharacterSprite,
   StitchFrame,
   StitchResult,
 } from '../src/image/types.ts';
@@ -226,12 +226,12 @@ test('terrain model merges near-duplicate tiles and records semantic kinds', asy
   assert.equal(merged.entries[0]!.terrainKind, 'floor');
 });
 
-test('character detection finds one moving sprite and masks both dynamic cells', async () => {
+test('character detection routes the player to dyn and keeps static sprites empty', async () => {
   const { stitch, grid } = characterScene();
   const detected = await detectCharacters(stitch, grid, { spawn: [1, 1] });
 
-  assert.equal(detected.sprites.length, 1);
-  const sprite = detected.sprites[0]!;
+  assert.equal(detected.sprites.length, 0);
+  const sprite = detected.player!;
   assert.equal(sprite.record.id, 'C1');
   assert.equal(sprite.record.kind, 'player');
   assert.deepEqual(sprite.record.pos, [1, 1]);
@@ -254,35 +254,30 @@ test('character detection finds one moving sprite and masks both dynamic cells',
   assert.ok([...terrain.walkable].every((value) => value === 1));
 });
 
-test('visual atlas packs characters after terrain and visual.bin round-trips', async () => {
+test('visual atlas packs static npcs after terrain and visual.bin round-trips', async () => {
   const { stitch: terrainStitch, grid: terrainGrid } = terrainScene();
   const terrain = await buildTerrainModel(terrainStitch, terrainGrid);
   const { stitch: characterStitch, grid: characterGrid } = characterScene();
   const detected = await detectCharacters(characterStitch, characterGrid, { spawn: [1, 1] });
-  const visual = buildVisualAtlas(terrain, detected.sprites);
+  const npcSprite: StaticCharacterSprite = {
+    record: { ...detected.player!.record, id: 'C2', kind: 'npc' },
+    rgba: detected.player!.rgba,
+  };
+  const visual = buildVisualAtlas(terrain, [npcSprite]);
   const terrainCount = terrain.entries.length;
 
   assert.equal(visual.entries.length, terrainCount + 1);
   assert.equal(visual.entries[0]!.kind, 'terrain');
   assert.equal(visual.entries[terrainCount]!.kind, 'character');
-  assert.equal(visual.entries[terrainCount]!.characterId, 'C1');
-  assert.equal(detected.sprites[0]!.record.atlasIndex, terrainCount);
-  assert.deepEqual(detected.sprites[0]!.record.rect, visual.entries[terrainCount]!.rect);
+  assert.equal(visual.entries[terrainCount]!.characterId, 'C2');
+  assert.equal(npcSprite.record.atlasIndex, terrainCount);
+  assert.deepEqual(npcSprite.record.rect, visual.entries[terrainCount]!.rect);
   for (const entry of visual.entries) {
     assert.ok(entry.rect[0] + entry.rect[2] <= visual.atlas.width);
     assert.ok(entry.rect[1] + entry.rect[3] <= visual.atlas.height);
   }
 
-  const npc: CharacterRecord = {
-    id: 'C2',
-    kind: 'npc',
-    pos: [2, 2],
-    atlasIndex: terrainCount,
-    rect: [0, 0, TILE, TILE],
-    draw: [2 * TILE, 2 * TILE],
-    confidence: 0.4,
-  };
-  const characters = [...visual.characters, npc];
+  const characters = [...visual.characters];
   const buffer = encodeVisualBinary({
     grid: terrain.grid,
     terrain: terrain.tiles,
@@ -299,9 +294,8 @@ test('visual atlas packs characters after terrain and visual.bin round-trips', a
   assert.deepEqual(raw.canvas, [64, 48]);
   assert.equal(raw.terrainCount, terrainCount);
   assert.deepEqual([...raw.terrain], [...terrain.tiles]);
-  assert.equal(raw.characters.length, 2);
-  assert.deepEqual(raw.characters[0], { x: 1, y: 1, atlasIndex: terrainCount, flags: 1 });
-  assert.deepEqual(raw.characters[1], { x: 2, y: 2, atlasIndex: terrainCount, flags: 2 });
+  assert.equal(raw.characters.length, 1);
+  assert.deepEqual(raw.characters[0], { x: 1, y: 1, atlasIndex: terrainCount, flags: 2 });
 
   assert.throws(() => decodeVisualBinary(buffer.subarray(0, 32)));
   const badMagic = Buffer.from(buffer);

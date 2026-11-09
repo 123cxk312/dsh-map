@@ -64,6 +64,7 @@ async function build(
     if (exec.callId !== undefined) store.safeFs.release(exec.callId);
   });
   const characters = result.base.entities.pois?.map((poi) => `${poi.id} ${poi.kind} (${poi.pos[0]},${poi.pos[1]})`) ?? [];
+  const player = result.dyn?.actors.find((actor) => actor.kind === 'player');
   const text = [
     `BUILT ${result.base.id} v${result.base.version} ${result.base.coord.size[0]}x${result.base.coord.size[1]}`,
     `IMAGE ${result.manifest.renders.withCharacters}`,
@@ -73,6 +74,9 @@ async function build(
     `TEXTURES ${result.manifest.uniqueTextures ?? '?'}/${result.manifest.rawTextures ?? '?'} merged=${result.manifest.mergedTextures ?? 0} audit=${result.manifest.dedupAuditPairs ?? 0}`,
     `CROP ${result.manifest.sourceBounds?.join(',') ?? 'none'}`,
     characters.length > 0 ? `CHARACTERS ${characters.join('; ')}` : 'CHARACTERS none',
+    player === undefined
+      ? 'PLAYER none'
+      : `PLAYER ${player.id} (${player.pos[0]},${player.pos[1]}) dyn=${result.dyn?.dyn_hash ?? 'none'}`,
     `TIME ${Math.round(result.timings.total ?? 0)}ms`,
     ...result.warnings.map((warning) => `W ${warning}`),
   ].join('\n');
@@ -105,6 +109,16 @@ async function build(
         coord_source: record.source?.kind === 'seed' ? (record.source.coords ?? 'tile') : 'detected',
         pixel: record.source?.pixel,
       })),
+      player:
+        player === undefined
+          ? null
+          : {
+              id: player.id,
+              kind: player.kind,
+              pos: player.pos,
+              sprite: player.sprite?.file ?? null,
+            },
+      dyn_hash: result.dyn?.dyn_hash ?? null,
       timings: result.timings,
     },
   };

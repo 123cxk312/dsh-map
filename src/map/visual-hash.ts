@@ -3,15 +3,21 @@ import { decodeVisualBinary } from '../image/visual-format.ts';
 import type { RawVisualBinary, VisualManifest } from '../image/types.ts';
 import { canonicalJson } from './hash.ts';
 
-export const VISUAL_HASH_SCHEMA = 'dsh-map/visual-hash/1';
+export const VISUAL_HASH_SCHEMA = 'dsh-map/visual-hash/2';
 
 export class VisualHashError extends Error {
-  readonly code = 'VISUAL_INVALID';
+  readonly code: string;
 
-  constructor(message: string) {
+  constructor(message: string, code = 'VISUAL_INVALID') {
     super(message);
     this.name = 'VisualHashError';
+    this.code = code;
   }
+}
+
+export interface VisualHashOptions {
+  /** Migration-only: accept legacy visual/2 player records. */
+  allowPlayer?: boolean;
 }
 
 interface VisualCharacterProjection {
@@ -46,7 +52,11 @@ function atlasHash(manifest: VisualManifest, index: number, expected: 'terrain' 
 export function visualSemanticProjection(
   manifest: VisualManifest,
   binary: RawVisualBinary,
+  options: VisualHashOptions = {},
 ): Record<string, unknown> {
+  if (manifest.schema !== 'dsh-map/visual/2' && manifest.schema !== 'dsh-map/visual/3') {
+    throw new VisualHashError(`unsupported visual schema: ${String(manifest.schema)}`);
+  }
   if (manifest.tileSize !== binary.tileSize) {
     throw new VisualHashError(
       `visual tileSize mismatch: manifest=${manifest.tileSize} binary=${binary.tileSize}`,
@@ -94,6 +104,18 @@ export function visualSemanticProjection(
         `visual character ${record.id} kind mismatch: manifest=${record.kind} binary=${kind}`,
       );
     }
+    if (kind === 'player' && options.allowPlayer !== true) {
+      throw new VisualHashError(
+        `player ${record.id} must not appear in static visual`,
+        'ERR_PLAYER_IN_VISUAL',
+      );
+    }
+    if (manifest.schema === 'dsh-map/visual/3' && kind === 'player') {
+      throw new VisualHashError(
+        `visual/3 does not allow player ${record.id}; move it to dyn`,
+        'ERR_PLAYER_IN_VISUAL',
+      );
+    }
     characters.push({
       id: record.id,
       kind,
@@ -123,7 +145,11 @@ export function visualSemanticProjection(
   };
 }
 
-export function visualHashFromBuffers(manifest: VisualManifest, buffer: Uint8Array): string {
+export function visualHashFromBuffers(
+  manifest: VisualManifest,
+  buffer: Uint8Array,
+  options: VisualHashOptions = {},
+): string {
   let binary: RawVisualBinary;
   try {
     binary = decodeVisualBinary(Buffer.from(buffer));
@@ -131,6 +157,6 @@ export function visualHashFromBuffers(manifest: VisualManifest, buffer: Uint8Arr
     throw new VisualHashError(`visual.bin is invalid: ${(error as Error).message}`);
   }
   const hash = createHash('sha256');
-  hash.update(canonicalJson(visualSemanticProjection(manifest, binary)));
+  hash.update(canonicalJson(visualSemanticProjection(manifest, binary, options)));
   return `sha256:${hash.digest('hex')}`;
 }

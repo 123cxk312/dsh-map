@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { sha256 } from './hash.ts';
+import { loadDynState } from './dyn-store.ts';
 import type { MapStore } from './store.ts';
 import type { LoadedMap } from './types.ts';
 import { writePreviewArtifacts } from './preview-image.ts';
@@ -38,13 +39,22 @@ async function generationCommand(store: MapStore, loaded: LoadedMap): Promise<st
       manifest = {};
     }
     const stitched = manifest.source?.stitched ?? 'samples/rpg-dungeon-2/stitched.png';
-    const characters = (manifest.characters ?? [])
+    const staticCharacters = (manifest.characters ?? [])
       .filter((record) => record.source?.pixel !== undefined)
       .map(
         (record) =>
           `${record.id}:${record.kind}:screen:${record.source!.pixel![0]},${record.source!.pixel![1]}`,
-      )
-      .join(';');
+      );
+    const dyn = await loadDynState(store, base.id);
+    const dynCharacters = (dyn?.state.actors ?? [])
+      .filter((actor) => actor.kind === 'player')
+      .map((actor) => {
+        if (actor.source?.pixel !== undefined) {
+          return `${actor.id}:${actor.kind}:screen:${actor.source.pixel[0]},${actor.source.pixel[1]}`;
+        }
+        return `${actor.id}:${actor.kind}:tile:${actor.pos[0]},${actor.pos[1]}`;
+      });
+    const characters = [...staticCharacters, ...dynCharacters].join(';');
     return [
       `node lib/mapforge.js build-image --id ${base.id} \\`,
       `  --stitched ${quotePowerShell(stitched)} \\`,
@@ -104,11 +114,12 @@ export async function writeMapReadme(
     '- `chunks/<cx>_<cy>/walkable.bin` — 64x64 walkable bitboards, stride 8',
     '- `chunks/<cx>_<cy>/terrain.rle` — semantic terrain (void/floor/wall)',
     '- `chunks/<cx>_<cy>/solid.bin` — side-view solid layer, when present',
-    '- `visual.json` / `visual.bin` / `visual.png` / `map.characters.png` — visual map, when present',
+    '- `visual.json` / `visual.bin` / `visual.png` / `map.characters.png` — static visual map (NPCs only), when present',
+    '- `dyn/state.json` / `dyn/player.png` — runtime player state and sprite, when present; never packaged or hashed into static files',
     '- `vision.json` — vision source summary, when present',
     '- `preview.png` — overlay preview (walls, roads, regions, routes, entities)',
     '- `preview.svg` — vector/debug preview',
-    '- `validation.json` — B-01..B-22 results',
+    '- `validation.json` — B-01..B-23 results',
     '- `meta.json` — manifest, hashes, tool version, timestamps',
     '',
     '## Hash recipe',
@@ -122,11 +133,13 @@ export async function writeMapReadme(
     '5. Layers are `width*height`, row-major: walkable `0=blocked,1=walkable`; solid `0=empty,1=solid`; terrain `0=void,1=floor,2=wall`. The hash consumes decoded per-tile bytes; raw bitboard LSB-first packing (`bit = x & 7`), chunk padding and raw chunk bytes are storage-only and excluded.',
     '6. SHA-256, lowercase hex, prefix `sha256:`.',
     '',
-    '`visual_hash`: canonical JSON over `tileSize`, `origin`, `grid`, `screen`, `calibration`, the per-cell terrain texture hash (not atlas index), and characters sorted by id (`id/kind/pos/confidence/sprite hash`). Timings, warnings, PNG bytes and atlas layout are excluded. `visual.bin` terrain/character semantics are therefore covered.',
+    '`visual_hash` (profile `dsh-map/visual-hash/2`): canonical JSON over `tileSize`, `origin`, `grid`, `screen`, `calibration`, the per-cell terrain texture hash (not atlas index), and **static NPC** characters sorted by id (`id/kind/pos/confidence/sprite hash`). The player is not part of visual.json/visual.bin; it lives in `dyn/`. Timings, warnings, PNG bytes and atlas layout are excluded.',
+    '',
+    '`dyn_hash`: `sha256("dsh-map/dyn/1\\n" + base_hash + "\\n" + canonicalJson({schema,map_id,base_hash,rev,tick,actors,changes}) + sorted sprite frames)`. It binds the player state to the current base but is excluded from `set_hash`, `manifest_hash` and `files_hash`.',
     '',
     '`freeze_hash`: `visual_hash == null ? content_hash : sha256("dsh-map/freeze/2\\n" + content_hash + "\\n" + visual_hash)`.',
     '',
-    '`meta.files` records SHA-256 for every delivered file (including `visual.*`). Verify with `node lib/mapforge.js verify <id> --files` or `node tools/verify-map.mjs maps/<id>`.',
+    '`meta.files` records SHA-256 for every delivered static file (including `visual.*`, excluding `dyn/**`). Verify with `node lib/mapforge.js verify <id> --files` or `node tools/verify-map.mjs maps/<id>`.',
     '',
     '## Rebuild',
     '',
@@ -190,12 +203,14 @@ export async function finalizeMap(
   const fileIssues = verification.issues.filter(
     (issue) => issue.path !== 'README.md' && issue.path !== 'validation.json',
   );
+  const dyn = await loadDynState(store, id);
   const report = await runValidationReport(
     loaded,
     {
       loadMs,
       previewPath: preview.pngPath,
       fileIssues,
+      ...(dyn === undefined ? {} : { dyn }),
     },
     store.safeFs,
   );

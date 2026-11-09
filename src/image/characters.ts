@@ -3,6 +3,7 @@ import type {
   CharacterSeed,
   CharacterSprite,
   GridSpec,
+  StaticCharacterSprite,
   StitchFrame,
   StitchResult,
 } from './types.ts';
@@ -689,11 +690,31 @@ function extractSeedSprite(
   };
 }
 
+export class CharacterDetectionError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'CharacterDetectionError';
+    this.code = code;
+  }
+}
+
+export interface DetectCharactersResult {
+  /** Static visual characters; NPCs only. */
+  sprites: StaticCharacterSprite[];
+  /** Player sprite routed to dyn; never part of visual.json/visual.png. */
+  player: CharacterSprite | null;
+  /** All dynamic cells, including the player, so terrain does not bake them in. */
+  maskCells: Set<string>;
+  warnings: string[];
+}
+
 export async function detectCharacters(
   stitch: StitchResult,
   grid: GridSpec,
   options: DetectCharactersOptions = {},
-): Promise<{ sprites: CharacterSprite[]; maskCells: Set<string>; warnings: string[] }> {
+): Promise<DetectCharactersResult> {
   const tileSize = grid.tileSize;
   if (!Number.isInteger(tileSize) || tileSize <= 0) {
     throw new RangeError(`invalid tile size: ${tileSize}`);
@@ -726,7 +747,8 @@ export async function detectCharacters(
 
   if (options.seeds && options.seeds.length > 0) {
     const maskCells = new Set<string>();
-    const sprites: CharacterSprite[] = [];
+    const sprites: StaticCharacterSprite[] = [];
+    let player: CharacterSprite | null = null;
     const seeds = options.seeds.slice(0, maxCharacters);
     if (options.seeds.length > seeds.length) {
       warnings.push(
@@ -763,9 +785,20 @@ export async function detectCharacters(
         options.sourcePath,
       );
       if (result.warning) warnings.push(result.warning);
-      if (result.sprite) sprites.push(result.sprite);
+      if (!result.sprite) continue;
+      if (seed.kind === 'player') {
+        if (player !== null) {
+          throw new CharacterDetectionError(
+            'ERR_MULTIPLE_PLAYERS',
+            `multiple player seeds: ${player.record.id}, ${seed.id}`,
+          );
+        }
+        player = result.sprite;
+      } else {
+        sprites.push(result.sprite as StaticCharacterSprite);
+      }
     }
-    return { sprites, maskCells, warnings };
+    return { sprites, player, maskCells, warnings };
   }
 
   let spawn: [number, number] | undefined;
@@ -780,7 +813,7 @@ export async function detectCharacters(
 
   if (stitch.frames.length < 2) {
     warnings.push('at least two frames are required to detect characters');
-    return { sprites: [], maskCells: new Set<string>(), warnings };
+    return { sprites: [], player: null, maskCells: new Set<string>(), warnings };
   }
 
   const coverage = buildCoverage(stitch, grid, tileSize, warnings);
@@ -807,7 +840,7 @@ export async function detectCharacters(
   const clusters = clusterDynamic(dynamic, scores, cols, rows);
   if (clusters.length === 0) {
     warnings.push('no dynamic characters detected');
-    return { sprites: [], maskCells, warnings };
+    return { sprites: [], player: null, maskCells, warnings };
   }
 
   const sorted = [...clusters].sort(compareByScore);
@@ -819,7 +852,7 @@ export async function detectCharacters(
   }
   if (kept.length === 0) {
     warnings.push('no characters kept because maxCharacters is 0');
-    return { sprites: [], maskCells, warnings };
+    return { sprites: [], player: null, maskCells, warnings };
   }
 
   let playerCluster: Cluster;
@@ -840,7 +873,8 @@ export async function detectCharacters(
   const rest = kept.filter((cluster) => cluster !== playerCluster).sort(compareByPosition);
   const ordered = [playerCluster, ...rest];
 
-  const sprites: CharacterSprite[] = [];
+  const sprites: StaticCharacterSprite[] = [];
+  let player: CharacterSprite | null = null;
   for (let index = 0; index < ordered.length; index++) {
     const cluster = ordered[index]!;
     const id = `C${index + 1}`;
@@ -859,8 +893,10 @@ export async function detectCharacters(
       useFilled,
     );
     if (result.warning) warnings.push(result.warning);
-    if (result.sprite) sprites.push(result.sprite);
+    if (!result.sprite) continue;
+    if (kind === 'player') player = result.sprite;
+    else sprites.push(result.sprite as StaticCharacterSprite);
   }
 
-  return { sprites, maskCells, warnings };
+  return { sprites, player, maskCells, warnings };
 }

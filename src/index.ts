@@ -85,6 +85,19 @@ export type {
 } from './image/dedup.ts';
 export { renderMapImage } from './image/render.ts';
 export { buildVisualAtlas, decodeVisualBinary, encodeVisualBinary } from './image/visual-format.ts';
+export {
+  DYN_SCHEMA,
+  DynError,
+  computeDynHash,
+  dynStateIssues,
+  loadDynState,
+  verifyDyn,
+  writeDynState,
+} from './map/dyn-store.ts';
+export type { DynBundle, DynIssue, DynVerifyReport } from './map/dyn-store.ts';
+export { PlayerInStaticError, playerBaseIssues, playerVisualIssues } from './map/static-boundary.ts';
+export { migratePlayerToDyn } from './map/dyn-migrate.ts';
+export type { PlayerMigrationResult } from './map/dyn-migrate.ts';
 export type {
   AtlasEntry,
   BuildImageOptions,
@@ -95,8 +108,11 @@ export type {
   RawVisualBinary,
   RgbImage,
   RgbaImage,
+  StaticCharacterRecord,
+  StaticCharacterSprite,
   StitchFrame,
   StitchResult,
   TerrainModel,
   VisualManifest,
+  VisualSchema,
 } from './image/types.ts';

@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeVisualBinary } from '../src/image/visual-format.ts';
-import type { CharacterRecord, VisualManifest } from '../src/image/types.ts';
+import type { StaticCharacterRecord, VisualManifest } from '../src/image/types.ts';
 import { visualHashFromBuffers } from '../src/map/visual-hash.ts';
 
 const TERRAIN_HASH = 'a'.repeat(64);
 const CHARACTER_HASH = 'b'.repeat(64);
 const OTHER_HASH = 'c'.repeat(64);
 
-function character(pos: [number, number] = [1, 1]): CharacterRecord {
+function character(pos: [number, number] = [1, 1]): StaticCharacterRecord {
   return {
     id: 'C1',
-    kind: 'player',
+    kind: 'npc',
     pos,
     atlasIndex: 1,
     rect: [16, 0, 16, 16],
@@ -22,14 +22,14 @@ function character(pos: [number, number] = [1, 1]): CharacterRecord {
 
 function visualFixture(options: {
   terrain?: Uint16Array;
-  characters?: CharacterRecord[];
+  characters?: StaticCharacterRecord[];
   terrainHash?: string;
   characterHash?: string;
 } = {}): { manifest: VisualManifest; binary: Buffer } {
   const terrain = options.terrain ?? new Uint16Array([0, 0xffff, 0, 0]);
   const characters = options.characters ?? [character()];
   const manifest = {
-    schema: 'dsh-map/visual/2',
+    schema: 'dsh-map/visual/3',
     canvas: [32, 32],
     tileSize: 16,
     origin: [0, 0],

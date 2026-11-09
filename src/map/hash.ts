@@ -41,6 +41,11 @@ export const FILES_HASH_EXCLUDED = [
   'preview.png',
   'preview.svg',
 ] as const;
+
+/** Runtime state is never part of static file integrity. */
+export function isDynPath(path: string): boolean {
+  return path === 'dyn' || path.startsWith('dyn/') || path.startsWith('dyn\\');
+}
 export { canonicalJson };
 
 export { HASH_ALL_META_EXCLUDED };
@@ -142,7 +147,7 @@ export function freezeHash(content: string, visual: string | null | undefined): 
 export function filesHash(files: Record<string, string>): string {
   const excluded = new Set<string>(FILES_HASH_EXCLUDED);
   const paths = Object.keys(files)
-    .filter((path) => !excluded.has(path) && !isAuditPath(path))
+    .filter((path) => !excluded.has(path) && !isAuditPath(path) && !isDynPath(path))
     .sort();
   let actual = '';
   for (const path of paths) {
@@ -184,12 +189,16 @@ export function hashSpec(): Record<string, unknown> {
     effective_preimage:
       'visual==null && deps==null ? base_hash : sha256("dsh-map/effective/1\\n"+base_hash+"\\n"+(visual??"-")+"\\n"+(deps??"-"))',
     visual_preimage:
-      'canonicalJson({schema,tileSize,origin,grid,screen,calibration,terrain:textureHashes[],characters[{id,kind,pos,confidence,sprite}]})',
+      'canonicalJson({schema:"dsh-map/visual-hash/2",tileSize,origin,grid,screen,calibration,terrain:textureHashes[],characters[{id,kind:"npc",pos,confidence,sprite}]})',
+    visual_note:
+      'static characters are NPCs only; the player lives in dyn/state.json and never enters visual_hash',
     freeze_preimage:
       'visual==null ? content_hash : sha256("dsh-map/freeze/2\\n"+content_hash+"\\n"+visual_hash)',
     sealed_preimage:
       'sha256("dsh-map/seal/1\\n"+base_hash+"\\n"+(visual??"-")+"\\n"+(deps??"-"))',
+    dyn_preimage:
+      'sha256("dsh-map/dyn/1\\n"+base_hash+"\\n"+canonicalJson({schema,map_id,base_hash,rev,tick,actors,changes})+for each asset: name+"\\0"+byteLength+"\\0"+bytes)',
     files_preimage:
-      'for each meta.files path except meta.json/validation.json/README.md/preview.*: utf8(path+"\\0"+sha256+"\\n"), sorted by path',
+      'for each meta.files path except meta.json/validation.json/README.md/preview.*/dyn/**: utf8(path+"\\0"+sha256+"\\n"), sorted by path',
   };
 }
