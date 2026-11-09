@@ -95,7 +95,7 @@ Usage:
   mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out DIR]
   mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out DIR]
   mapforge log tail <map_id> [--limit N] [--json] [--out DIR]
-  mapforge log replay <map_id> [--at T] [--json] [--out DIR]
+  mapforge log replay <map_id> [--at T] [--context JSON|--context-file PATH] [--from REF --to REF] [--json] [--out DIR]
   mapforge log metrics <map_id> [--json] [--out DIR]
   mapforge log verify <map_id> [--json] [--out DIR]
   mapforge var list <map_id> [--json] [--out DIR]
@@ -959,17 +959,40 @@ async function runLogCommand(
     const mapId = requirePositional(positionals, 2, 'map id');
     const loaded = await store.load(mapId);
     const log = await loadLogEvents(store, mapId);
-    const result = replayLog(loaded, log, logTime(values.at, '--at'));
+    const from = str(values.from);
+    const to = str(values.to);
+    if ((from === undefined) !== (to === undefined)) {
+      throw new Error('--from and --to must be used together');
+    }
+    const context =
+      values.context === undefined && values['context-file'] === undefined
+        ? undefined
+        : await varContextFrom(store, values);
+    const varSet =
+      context === undefined ? undefined : await loadActiveVarSet(store, mapId, context);
+    const result = replayLog(loaded, log, logTime(values.at, '--at'), {
+      ...(varSet === undefined ? {} : { varSet }),
+      ...(to === undefined
+        ? {}
+        : { route: { ...(from === undefined ? {} : { from }), to } }),
+    });
     if (values.json === true) {
       console.log(JSON.stringify(result, null, 2));
     } else {
       console.log(
-        `LOG REPLAY ${mapId} at=${result.at.toFixed(3)} applied=${result.applied} ignored=${result.ignored} actors=${result.actors.length} vars=${result.active_vars.length} last_seq=${result.last_seq ?? 'none'}`,
+        `LOG REPLAY ${mapId} at=${result.at.toFixed(3)} applied=${result.applied} ignored=${result.ignored} actors=${result.actors.length} vars=${result.active_vars.length} last_seq=${result.last_seq ?? 'none'}${result.var_set_hash === undefined ? '' : ` var_set=${result.var_set_hash}`}`,
       );
       for (const fact of result.facts) {
         console.log(
           `${fact.actor.id} ${fact.actor.kind} ${fact.actor.pos[0]},${fact.actor.pos[1]} ${fact.state}${fact.expired ? ' expired' : ''} conf=${fact.conf.toFixed(2)}`,
         );
+      }
+      if (result.route !== undefined) {
+        console.log(
+          `ROUTE ${result.route.from.label} -> ${result.route.to.label} found=${result.route.found}${result.route.found ? ` cost=${result.route.cost.toFixed(1)} steps=${result.route.steps}` : ` reason=${result.route.reason ?? 'NO_PATH'}`}`,
+        );
+      } else if (result.route_error !== undefined) {
+        console.log(`ROUTE ${result.route_error}`);
       }
     }
     return;
@@ -1254,6 +1277,8 @@ async function main(): Promise<void> {
       until: { type: 'string' },
       'after-seq': { type: 'string' },
       limit: { type: 'string' },
+      from: { type: 'string' },
+      to: { type: 'string' },
       var: { type: 'string' },
       context: { type: 'string' },
       'context-file': { type: 'string' },

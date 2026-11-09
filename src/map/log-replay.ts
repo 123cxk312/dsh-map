@@ -5,10 +5,25 @@ import type {
   DynActorState,
   DynFactSource,
   DynScope,
+  HashString,
 } from '../core/hash/types.ts';
+import { computeRoute, type RouteResult } from '../nav/route.ts';
+import { MapIndex, type PointRef } from '../query/index.ts';
 import { evaluateDynActors, type DynFactView } from './dyn-facts.ts';
 import { LogError, type LogBundle, type LogEvent } from './log.ts';
+import { mergeVarSet } from './merge.ts';
+import type { VarSet } from './var.ts';
 import type { LoadedMap } from './types.ts';
+
+export interface LogReplayOptions {
+  /** Active VAR set merged read-only before DYN replay. */
+  readonly varSet?: VarSet;
+  /** Optional read-only route query on the replayed snapshot. */
+  readonly route?: {
+    readonly from?: PointRef;
+    readonly to: PointRef;
+  };
+}
 
 export interface LogReplayResult {
   readonly map_id: string;
@@ -19,6 +34,9 @@ export interface LogReplayResult {
   readonly actors: readonly DynActor[];
   readonly facts: readonly DynFactView[];
   readonly active_vars: readonly string[];
+  readonly var_set_hash?: HashString;
+  readonly route?: RouteResult;
+  readonly route_error?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -132,6 +150,7 @@ export function replayLog(
   loaded: LoadedMap,
   log: LogBundle,
   at?: number,
+  options: LogReplayOptions = {},
 ): LogReplayResult {
   if (log.issues.length > 0) {
     const first = log.issues[0]!;
@@ -206,6 +225,22 @@ export function replayLog(
   }
 
   const sorted = [...actors.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const facts = evaluateDynActors(sorted, replayAt, { includeExpired: true });
+  const map =
+    options.varSet === undefined ? loaded : mergeVarSet(loaded, options.varSet);
+  let route: RouteResult | undefined;
+  let routeError: string | undefined;
+  if (options.route !== undefined) {
+    const from =
+      options.route.from ??
+      sorted.find((actor) => actor.kind === 'player')?.id ??
+      map.base.entities.spawns?.[0]?.id;
+    if (from === undefined) {
+      routeError = 'NO_START';
+    } else {
+      route = computeRoute(new MapIndex(map, { dyn: facts }), from, options.route.to);
+    }
+  }
   return {
     map_id: loaded.base.id,
     at: replayAt,
@@ -213,7 +248,10 @@ export function replayLog(
     ignored,
     last_seq: selected[selected.length - 1]?.seq ?? null,
     actors: sorted,
-    facts: evaluateDynActors(sorted, replayAt, { includeExpired: true }),
+    facts,
     active_vars: [...activeVars].sort(),
+    ...(options.varSet === undefined ? {} : { var_set_hash: options.varSet.var_set_hash }),
+    ...(route === undefined ? {} : { route }),
+    ...(routeError === undefined ? {} : { route_error: routeError }),
   };
 }

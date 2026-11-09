@@ -98,7 +98,7 @@
 - LOG（`src/map/log.ts` / `log-store.ts`）：`maps/<id>/log/events.jsonl` 只追加，不改写/删除；事件必须有 `seq/t/type/map_id/source/v`，`seq` 从 1 连续。
 - LOG 写入走 SafeFs；`log/**` 不进入 `meta.files` / `files_hash` / MapSet manifest / package。`log append` 发现已有日志损坏时拒绝继续写。
 - DYN CLI 写 DYN 后追加 LOG；LOG 失败不回滚 DYN，但必须输出 `E LOG` 并返回非零退出码，不能静默。
-- `log verify` / B-26 校验 JSON、schema、payload 必填字段和 seq 连续性；`log replay` 必须在内存中重建快照，只读，不得写 BASE/VAR/DYN；`log metrics` 只读聚合。
+- `log verify` / B-26 校验 JSON、schema、payload 必填字段和 seq 连续性；`log replay` 必须在内存中重建快照，只读，不得写 BASE/VAR/DYN；`--context` 只能把 VAR 合并进只读快照，`--from/--to` 只能计算路线；`log metrics` 只读聚合。
 - DYN `ERR_DYN_CONFLICT` 必须追加 `conflict` 事件；第一版不做日志轮转/压缩。
 - 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
 

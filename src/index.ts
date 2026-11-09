@@ -179,7 +179,7 @@ export {
 } from './map/log-store.ts';
 export type { LogAppendInput, LogQuery } from './map/log-store.ts';
 export { replayLog } from './map/log-replay.ts';
-export type { LogReplayResult } from './map/log-replay.ts';
+export type { LogReplayOptions, LogReplayResult } from './map/log-replay.ts';
 export { computeLogMetrics } from './map/log-metrics.ts';
 export type { LogMetrics } from './map/log-metrics.ts';
 export { PlayerInStaticError, playerBaseIssues, playerVisualIssues } from './map/static-boundary.ts';

@@ -235,10 +235,11 @@ maps/<map_id>/log/events.jsonl
   - `mapforge log append <map_id> --type TYPE [--payload JSON|--payload-file PATH]`
   - `mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--limit N]`
   - `mapforge log tail <map_id> [--limit N]`
-  - `mapforge log replay <map_id> [--at T]`
+  - `mapforge log replay <map_id> [--at T] [--context JSON|--context-file PATH] [--from REF --to REF]`
   - `mapforge log metrics <map_id>`
   - `mapforge log verify <map_id>`
 - `log replay` 是纯只读时光机：只在内存中按 seq 应用 `dyn_write` / `entity_move` / `entity_despawn` / `dyn_expire` / `var_activate` / `var_deactivate`，输出某时刻的 actors/facts，不写回 BASE、VAR 或 DYN。
+- `log replay --context` 会把当前激活的 VAR 集合并入只读快照；`--from/--to` 可直接在回放快照上计算路线（不写任何文件）。
 - `log metrics` 输出事件总数、类型分布、DYN 写入/过期、冲突和错误计数。
 - 校验项：`B-26 LOG integrity`。
 - 第一版单文件、未做按天轮转/zstd 压缩/回放；这些是 LOG 后续阶段。
@@ -305,7 +306,7 @@ mapforge dyn upgrade <id> [--out maps]
 mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out maps]
 mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out maps]
 mapforge log tail <map_id> [--limit N] [--json] [--out maps]
-mapforge log replay <map_id> [--at T] [--json] [--out maps]
+mapforge log replay <map_id> [--at T] [--context JSON|--context-file PATH] [--from REF --to REF] [--json] [--out maps]
 mapforge log metrics <map_id> [--json] [--out maps]
 mapforge log verify <map_id> [--json] [--out maps]
 mapforge var list <map_id> [--json] [--out maps]

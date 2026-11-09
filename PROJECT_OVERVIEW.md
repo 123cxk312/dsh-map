@@ -384,6 +384,7 @@ interface ValidationReport {
 - 新增 `src/map/log.ts` / `log-store.ts`：`dsh-map/log/1` JSONL 事件、append-only、seq 连续性、`log append/list/tail/verify/replay/metrics`、B-26；`log/**` 不进入 files hash/MapSet/package。
 - DYN CLI 的 `set/move/remove/apply/expire` 自动写 `dyn_write` / `dyn_expire` / `entity_despawn` 事件；DYN 冲突追加 `conflict` 事件。
 - LOG V2 新增 `log replay`（纯内存只读时光机）与 `log metrics`；`dyn_write` payload 补齐 state/ttl/blocking/version/sprite/origin/时间戳，支持按 `--at` 重建 DYN facts。
+- LOG replay 支持 `--context` 合并 VAR 到只读快照，并支持 `--from/--to` 在回放快照上计算路线；仍然零写文件。
 - LOG 第一版单文件，轮转/压缩留待后续；`log/**` 仍不进入静态 hash。
 - 统一 `map_image` 错误码：新增 `src/image/errors.ts` 与 `IMAGE_*` 错误类型；characters、输入图片、空网格、拼接失败、多 player 等不再落成 `INTERNAL`；`toErrorResult` 识别 `ABORTED`。README 增补错误码表。
 - README 的“DSH Web 插件”章节改为面向用户的使用指南（安装/启用、地图根目录、插件配置、`map`/`nav`/`map_image`、DYN/VAR 行为、安全边界）；`package.json` description 与 `plugin/locale` 元数据同步为 BASE+VAR+DYN；`AGENTS.md` 明确插件使用说明统一写根目录 README。

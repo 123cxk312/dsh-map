@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { appendLog, loadLogEvents } from '../src/map/log-store.ts';
 import { computeLogMetrics } from '../src/map/log-metrics.ts';
 import { replayLog } from '../src/map/log-replay.ts';
+import { selectActiveVars, type VarPatch } from '../src/map/var.ts';
 import { MapStore } from '../src/map/store.ts';
 import { cleanup, fixture, tempDir } from './helpers.ts';
 
@@ -82,6 +83,31 @@ test('LOG replay rebuilds DYN actors at a past time without writing files', asyn
     const moved = replayLog(loaded, log, 102.5);
     assert.deepEqual(moved.actors.find((actor) => actor.id === 'E1')?.pos, [3, 3]);
     assert.deepEqual(moved.active_vars, ['night']);
+
+    const routed = replayLog(loaded, log, 102.5, { route: { from: 'C1', to: 'E1' } });
+    assert.equal(routed.route?.found, true);
+    assert.ok(routed.route?.cost !== undefined);
+
+    const patch: VarPatch = {
+      schema: 'dsh-map/var/1',
+      var_id: 'open_corner',
+      map_id: 'replay_map',
+      scope: 'quest',
+      priority: 1,
+      when: { quest: 'OPEN', state: 'done' },
+      chunks: [{ cx: 0, cy: 0, tiles: [{ x: 0, y: 0, layer: 'walkable', from: 1, to: 0 }] }],
+      entities: [],
+      portals: [],
+      regions: [],
+      meta: { source: 'human', confidence: 1, version: 1 },
+    };
+    const varSet = selectActiveVars('replay_map', [patch], { quests: { OPEN: 'done' } });
+    const withVar = replayLog(loaded, log, 102.5, {
+      varSet,
+      route: { from: 'C1', to: 'E1' },
+    });
+    assert.equal(withVar.var_set_hash, varSet.var_set_hash);
+    assert.equal(withVar.route?.found, true);
 
     const expired = replayLog(loaded, log, 103.5);
     assert.deepEqual(expired.actors.map((actor) => actor.id), ['C1']);
