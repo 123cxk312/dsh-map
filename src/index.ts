@@ -45,6 +45,7 @@ export {
   hashProfileOf,
   hashSpec,
   isDynPath,
+  isLogPath,
   isVarPath,
   HASH_PROFILE,
   sha256,
@@ -129,6 +130,35 @@ export type {
 } from './map/dyn-facts.ts';
 export { buildWorldSnapshot, loadWorldSnapshot, worldPlayerRef } from './map/world.ts';
 export type { WorldSnapshot, WorldSnapshotOptions } from './map/world.ts';
+export {
+  LOG_DIR,
+  LOG_EVENT_TYPES,
+  LOG_FILE,
+  LOG_SOURCES,
+  LOG_VERSION,
+  LogError,
+  logEventIssues,
+  validateLogEvent,
+} from './map/log.ts';
+export type {
+  LogBundle,
+  LogEvent,
+  LogEventType,
+  LogIssue,
+  LogSource,
+  LogVerifyReport,
+} from './map/log.ts';
+export {
+  LOG_MAX_EVENT_BYTES,
+  appendLog,
+  listLogEvents,
+  loadLogEvents,
+  logDir,
+  logPath,
+  tailLogEvents,
+  verifyLog,
+} from './map/log-store.ts';
+export type { LogAppendInput, LogQuery } from './map/log-store.ts';
 export { PlayerInStaticError, playerBaseIssues, playerVisualIssues } from './map/static-boundary.ts';
 export { migratePlayerToDyn } from './map/dyn-migrate.ts';
 export type { PlayerMigrationResult } from './map/dyn-migrate.ts';

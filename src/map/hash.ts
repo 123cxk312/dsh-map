@@ -51,6 +51,11 @@ export function isDynPath(path: string): boolean {
 export function isVarPath(path: string): boolean {
   return path === 'var' || path.startsWith('var/') || path.startsWith('var\\');
 }
+
+/** Append-only event logs are runtime data, not BASE deliverables. */
+export function isLogPath(path: string): boolean {
+  return path === 'log' || path.startsWith('log/') || path.startsWith('log\\');
+}
 export { canonicalJson };
 
 export { HASH_ALL_META_EXCLUDED };
@@ -152,7 +157,14 @@ export function freezeHash(content: string, visual: string | null | undefined): 
 export function filesHash(files: Record<string, string>): string {
   const excluded = new Set<string>(FILES_HASH_EXCLUDED);
   const paths = Object.keys(files)
-    .filter((path) => !excluded.has(path) && !isAuditPath(path) && !isDynPath(path) && !isVarPath(path))
+    .filter(
+      (path) =>
+        !excluded.has(path) &&
+        !isAuditPath(path) &&
+        !isDynPath(path) &&
+        !isVarPath(path) &&
+        !isLogPath(path),
+    )
     .sort();
   let actual = '';
   for (const path of paths) {
@@ -208,6 +220,6 @@ export function hashSpec(): Record<string, unknown> {
     snapshot_preimage:
       'sha256("dsh-map/snapshot/1\\n"+canonicalJson({base_hash,var_set_hash}))',
     files_preimage:
-      'for each meta.files path except meta.json/validation.json/README.md/preview.*/dyn/**/var/**: utf8(path+"\\0"+sha256+"\\n"), sorted by path',
+      'for each meta.files path except meta.json/validation.json/README.md/preview.*/dyn/**/var/**/log/**: utf8(path+"\\0"+sha256+"\\n"), sorted by path',
   };
 }

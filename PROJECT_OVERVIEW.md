@@ -29,7 +29,7 @@
 - M4：CSV / JSON / TMX / LDtk 导入。
 - P0：校准强制、内容 bbox、tile 尺度、感知去重、语义地形。
 - P1：chunks 存储/stride 8、稳定 game ID、实体 audit、regions/chokes/routes、validation、preview、地图 README。
-- M5：DYN（V2 facts / WorldSnapshot）与 VAR 已完成；LOG 尚未完成。M6（多视角/UI）未完成。
+- M5：DYN（V2 facts / WorldSnapshot）、VAR 与 LOG V1 已完成；LOG 轮转/压缩/回放未完成。M6（多视角/UI）未完成。
 
 ### 当前地图
 
@@ -74,12 +74,14 @@ src/map/
   calibrate.ts       从 visual/vision 推导 calibration
   audit.ts           实体审计补齐/缺失统计
   derive.ts          regions/chokes/routes/distances
-  validation-report.ts B-01..B-25
+  validation-report.ts B-01..B-26
   static-boundary.ts  base/visual player 硬拦截
   dyn-store.ts       dyn/state.json + dyn/player.png + dyn_hash
   dyn-facts.ts       dyn/2 facts、TTL/置信度、乐观冲突
   dyn-migrate.ts     旧 player POI/visual 迁移到 dyn
   world.ts           WorldSnapshot（BASE + VAR + DYN 只读视图）
+  log.ts             dsh-map/log/1 事件 schema 与校验
+  log-store.ts       append-only JSONL、seq/查询/verify
   var.ts             dsh-map/var/1 schema + 条件求值 + var_set_hash
   var-store.ts       maps/<id>/var/*.json 读写
   merge.ts           BASE+VAR 只读快照
@@ -140,7 +142,7 @@ maps/<id>/
 - 因此 confidence/source/author/version/name/ext 的变化不改变 content hash；同一内容重跑不产生噪声。
 - Canonical JSON：递归键排序（UTF-16 code unit）、无空白、数组保序、拒绝 NaN/Infinity、UTF-8；层顺序 `walkable/solid/terrain`，行优先，walkable/solid 0/1，terrain 0/1/2；hash 用解码后的每格 1 字节，不依赖 bitboard LSB-first 位序或 chunk padding。
 - `visual_hash`（`dsh-map/visual-hash/2`）：对 visual.json（`dsh-map/visual/3`）+ visual.bin 做语义投影；覆盖 terrain 纹理映射与**静态 NPC** 记录，排除 timings/warnings/atlas 布局/PNG 字节；主角在 `dyn/`，不进入 visual_hash。
-- 权责（方案 A 分层）：visual.bin 的 terrain/静态 NPC 语义进入 visual_hash 并参与 freeze_hash；PNG 渲染图仍是派生物，由 meta.files 校验；`dyn/**` 不进入 meta.files / files_hash。
+- 权责（方案 A 分层）：visual.bin 的 terrain/静态 NPC 语义进入 visual_hash 并参与 freeze_hash；PNG 渲染图仍是派生物，由 meta.files 校验；`dyn/**`、`var/**`、`log/**` 不进入 meta.files / files_hash。
 - `freeze_hash`：无 visual 时等于 content hash；有 visual 时为 `sha256("dsh-map/freeze/2\n"+content+"\n"+visual)`。
 - `meta.files` 记录所有交付文件 hash；`mapforge verify <id> --files` 与 `tools/verify-map.mjs` 可逐文件校验。
 - Phase 4 验收脚本 `tools/hash-acceptance.mjs`（需先 `npm run build`）：删除键 vs null 同 hash、confidence/source/author/version/name/ext 不变 hash、内容变更必变 hash、`verify` 通过。
@@ -327,7 +329,7 @@ interface ValidationReport {
 2. 角色 sprite 从单 tile 提取，极端情况下可能裁掉顶部几像素。
 3. `meta.files` 已记录并可经 `verify` / `tools/verify-map.mjs` 逐文件校验；日常 `load` 默认只对 completed 地图做 critical 校验，完整字节校验需显式 `verify --files`。
 4. `map_image` 通用错误码尚未完全统一。
-5. DYN/VAR/LOG、跨地图门/传送、多视角/UI、真实 DSH Web 全流程联调未完成。
+5. LOG 轮转/压缩/回放、DYN 写入队列/四道闸/提升、跨地图门/传送、多视角/UI、真实 DSH Web 全流程联调未完成。
 6. `map.png` 已移除；需要无角色地形图时临时用 `renderMapImage(...,{characters:false})`。
 7. 网格推导的 `rmse=0` 是精确映射值，不是实测拟合残差。
 8. 旧布局地图必须先运行 `migrate-layout`；旧校准先运行 `calibrate`；旧 hash profile 用 `rehash` 升级。
@@ -364,7 +366,7 @@ interface ValidationReport {
 - 静态/动态分层：`base` / `visual` 禁止 player；新增 `src/map/static-boundary.ts`，player POI 抛 `ERR_PLAYER_IN_BASE`，visual player 抛 `ERR_PLAYER_IN_VISUAL`；`MapStore.load` / `save` / `verify` 硬拦截。
 - 新增 `src/map/dyn-store.ts`：`dyn/state.json` + `dyn/player.png`，`dyn_hash` 绑定 `base_hash`、actors 与 sprite 字节；新写入 `dyn/2`，`dyn/1` 只读兼容；`dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest。
 - 新增 `src/map/dyn-migrate.ts` 与 `mapforge dyn migrate`：从旧 `base.pois` / `visual.json` / `visual.bin` / `visual.png` 提取 player，重建 visual（schema `dsh-map/visual/3`），写 dyn，重派生并重算 hash。
-- `visual_hash` 升到 `dsh-map/visual-hash/2`，只覆盖静态 NPC；新增 B-23 static/dyn boundary、B-24 VAR overlay、B-25 DYN facts；`mapforge verify --dyn` / `dyn verify` / `var validate`。
+- `visual_hash` 升到 `dsh-map/visual-hash/2`，只覆盖静态 NPC；新增 B-23 static/dyn boundary、B-24 VAR overlay、B-25 DYN facts、B-26 LOG integrity；`mapforge verify --dyn` / `dyn verify` / `var validate` / `log verify`。
 - `rpg_dungeon_2` 完成迁移：version 11→12，player C1 从 base/visual 移入 `dyn/`，content/visual/files/set hash 一次性变更；其余 11 张图不变。
 - `buildImageMap` 的 player seed / 自动检测结果路由到 dyn，静态 atlas / `map.characters.png` 只保留 NPC；README 重建命令从 dyn 读取 player seed。
 - 新增 `src/map/var.ts` / `var-store.ts` / `merge.ts` / `var-preview.ts`：`dsh-map/var/1` 条件覆盖补丁，第一版 scope `quest|save`，支持 `all/any/not` + quest/save/flag。
@@ -373,7 +375,9 @@ interface ValidationReport {
 - DYN 升级 `dsh-map/dyn/2`：actor 扩展为运行时事实（kind/state/conf/ttl/timestamps/zone/source/version/blocking），保留 `dyn/1` 只读兼容；新增 `dyn-facts.ts` TTL/置信度投影与 `expected_rev` + actor `version` 乐观冲突（`ERR_DYN_CONFLICT`）。
 - 新增 `mapforge dyn show|list|set|move|remove|apply|expire|upgrade`；DYN 写入仍经 SafeFs，只允许 `maps/<id>/dyn/`。
 - 新增 `world.ts` WorldSnapshot（BASE + 可选 VAR + DYN 只读视图）；`MapIndex` 叠加 DYN actor，`map` / `card` / `near` / `search` / `preview` 读取它，`nav` 省略 `from` 时默认从主角出发并回退出生点；`map` / `nav` 支持 `context` 激活 VAR。
-- 新增 B-25 DYN facts 校验；B-23 保持 static/dyn 边界。静态 BASE/VAR/hash 不变；既有地图的 `validation.json` 未重算，下次 `finalize` 时补 B-25。
+- 新增 B-25 DYN facts、B-26 LOG integrity 校验；B-23 保持 static/dyn 边界。静态 BASE/VAR/hash 不变；既有地图的 `validation.json` 未重算（11 张为 B-01..B-22，`rpg_dungeon_2` 为 B-01..B-24），下次 `finalize` 时补齐到 B-26。
+- 新增 `src/map/log.ts` / `log-store.ts`：`dsh-map/log/1` JSONL 事件、append-only、seq 连续性、`log append/list/tail/verify`、B-26；`log/**` 不进入 files hash/MapSet/package。
+- DYN CLI 的 `set/move/remove/apply/expire` 自动写 `dyn_write` / `dyn_expire` / `entity_despawn` 事件；LOG 第一版单文件，轮转/压缩/回放留待后续。
 - README 的“DSH Web 插件”章节改为面向用户的使用指南（安装/启用、地图根目录、插件配置、`map`/`nav`/`map_image`、DYN/VAR 行为、安全边界）；`package.json` description 与 `plugin/locale` 元数据同步为 BASE+VAR+DYN；`AGENTS.md` 明确插件使用说明统一写根目录 README。
 
 ### 2026-11-08
@@ -392,13 +396,13 @@ interface ValidationReport {
 - P0：内容 bbox 裁切、origin 归一、固定 64 网格、感知去重、语义地形、tile 尺度证据。
 - P1-1/P1-2：全库 chunks 存储 + stride 8；旧根目录层一次性迁移。
 - P1-3/P1-4：自动 regions/chokes/routes/distances/region adjacency；配置覆盖优先。
-- P1-5：validation.json（B-01..B-25）。
+- P1-5：validation.json（B-01..B-26）。
 - P1-6/P1-10：每图 README、preview.png、preview.svg。
 - P1-7：实体/区域/choke/route audit；meta 增加 tool/timestamps/validation。
 - P1-8：coverage 改为 `{canvas, content, walkable}`。
 - P1-9：game 稳定 ID；rpg `rpg_maker_vxace_dungeon`，smb1 `super_mario_bros`，rpg_demo `rpg_maker_vxace_demo`。
 - 最终地图：rpg_dungeon_2 v11、smb1_1_1 v5、rpg_demo_01 v7；全库 rehash 到 profile 2，validation 0 fail。
-- 当前门禁：235 tests、typecheck、build、validate、verify 通过。
+- 当前门禁：240 tests、typecheck、build、validate、verify 通过。
 
 ### 2026-11-07
 

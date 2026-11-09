@@ -5,6 +5,7 @@
 - BASE 基准地图：导入、校验、版本、冻结、分块存储。
 - VAR 状态变体：按 quest/save 条件激活的只读地图覆盖补丁。
 - DYN 动态层：`dyn/2` 运行时事实、TTL/置信度、乐观并发与 `WorldSnapshot`。
+- LOG 事件日志：`log/events.jsonl` append-only、seq 连续性、B-26 校验。
 - AI 查询：`MapIndex`、Map Card、near/nearest/search/where。
 - 导航：grid4/grid8 A*、Dijkstra、平台图 A*、jump/drop 路线。
 - 视觉建图：截图/视频/中间图 → 结构化 BASE + visual 数据 + 唯一地图图片。
@@ -58,11 +59,17 @@ src/
     calibrate.ts      从 visual/vision 数据推导 calibration
     audit.ts          实体审计字段补齐与缺失统计
     derive.ts         自动 regions/chokes/routes/distances
-    validation-report.ts B-01..B-25 验证报告
+    validation-report.ts B-01..B-26 验证报告
     preview.ts        SVG 调试图
     preview-image.ts  preview.png 叠加预览
     deliverables.ts   finalize（validation + preview + README + meta）
     visual-store.ts   写 visual 数据并更新 meta 哈希
+    dyn-store.ts      dyn/state.json、dyn_hash、dyn verify
+    dyn-facts.ts      dyn/2 facts、TTL/置信度、乐观冲突
+    world.ts          WorldSnapshot（BASE + VAR + DYN 只读视图）
+    log.ts            dsh-map/log/1 事件 schema 与校验
+    log-store.ts      append-only JSONL、seq/查询/verify
+    var.ts            VAR schema、条件求值、var_set_hash
   import/             CSV / JSON / TMX / LDtk 导入
   nav/                A*、路线、平台图
   query/              MapIndex、near/nearest/search/resolve
@@ -137,7 +144,7 @@ maps/<map_id>/
 - 层顺序固定 `walkable`、`solid`、`terrain`；每层 `width*height`、行优先；walkable/solid 为 `0/1`，terrain 为 `0=void/1=floor/2=wall`。v2 追加 `name\0byteLength\0` 帧；hash 使用解码后的每格 1 字节，不依赖 bitboard 的 LSB-first 位序、字节序或 chunk padding。
 - `visual_hash`（profile `dsh-map/visual-hash/2`）：对 `visual.json`（`dsh-map/visual/3`）+ `visual.bin` 做语义投影（tileSize/origin/grid/screen/calibration、每格纹理 hash、按 id 排序的**静态 NPC** 及 sprite hash）；排除 timings/warnings/atlas 索引/PNG 字节。`visual.bin` 的 terrain 与 NPC 记录因此被冻结覆盖。
 - **静态/动态边界**：`base` 与 `visual` 中禁止出现 player。主角只存在于 `dyn/state.json` 和 `dyn/player.png`；`base.entities.spawns` 只保留出生点。发现 `base.entities.pois[].kind="player"` 返回 `ERR_PLAYER_IN_BASE`；`visual.json` / `visual.bin` 中出现 player 返回 `ERR_PLAYER_IN_VISUAL`。
-- 权责（方案 A 分层实现）：`visual.bin` 的 terrain/角色语义进入 `visual_hash` 并参与 `freeze_hash`；`visual.png` / `map.characters.png` 仍是派生物，由 `meta.files` 校验字节一致性。`dyn/**` 不进入 `meta.files` / `files_hash`。
+- 权责（方案 A 分层实现）：`visual.bin` 的 terrain/角色语义进入 `visual_hash` 并参与 `freeze_hash`；`visual.png` / `map.characters.png` 仍是派生物，由 `meta.files` 校验字节一致性。`dyn/**`、`var/**`、`log/**` 不进入 `meta.files` / `files_hash`。
 - `freeze_hash`：`visual_hash == null ? content_hash : sha256("dsh-map/freeze/2\n" + content_hash + "\n" + visual_hash)`。
 - `meta.files` 记录所有交付文件的 SHA-256；`visual.*` 也在其中。`mapforge verify <id> --files` 或 `node tools/verify-map.mjs maps/<id>` 可逐文件校验。
 - Phase 4 验收：`npm run build` 后运行 `node tools/hash-acceptance.mjs maps/<id>`，断言“删除 5 键 vs 设为 null”同 hash、confidence/source/author/version/name/ext 不变 hash、内容变更必变 hash，并跑 `verify`。
@@ -174,7 +181,7 @@ maps/<map_id>/dyn/player.png   # 主角精灵（可选）
 - `dyn_hash` 绑定当前 `base_hash`、actor 状态和 sprite 字节；主角移动只改变 `dyn_hash`，不改变 `base_hash` / `visual_hash` / `files_hash` / `set_hash`。
 - `runtime_hash = f(effective_hash, dyn_hash)`，仅用于运行时缓存 key。
 - `dyn/**` 不写入 `meta.files`，不进入 `files_hash`，不进入 MapSet manifest，不打包。
-- 迁移：`mapforge dyn migrate <id>`；校验：`mapforge dyn verify <id>` 或 `mapforge verify <id> --dyn`。B-23 检查 base/visual 无 player、dyn 绑定当前 base；B-25 检查 DYN facts 的 kind/state/conf/ttl/时间戳/重复 ID/blocking 与可行走性。
+- 迁移：`mapforge dyn migrate <id>`；校验：`mapforge dyn verify <id>` 或 `mapforge verify <id> --dyn`。B-23 检查 base/visual 无 player、dyn 绑定当前 base；B-25 检查 DYN facts；B-26 检查 LOG。
 
 ### 状态变体 / VAR
 
@@ -199,6 +206,29 @@ maps/<map_id>/var/night.json
   - `mapforge var hash <map_id> [--context JSON]`
   - `mapforge var preview <map_id> <var_id> [--context JSON]`
 - 校验项：`B-24 VAR overlay`。
+
+### 事件日志 / LOG
+
+```text
+maps/<map_id>/log/events.jsonl
+```
+
+- append-only JSONL，一行一个事件；写入后不修改、不删除。
+- 必填：`seq`、`t`、`type`、`map_id`、`source`、`v`。
+- 可选：`session`、`actor`、`payload`。
+- 事件类型包括 `map_load/map_unload/var_activate/var_deactivate/dyn_write/dyn_expire/entity_spawn/entity_move/entity_despawn/poi_discover/route_request/route_result/action_result/ai_test/ai_label/profile_change/settings_change/conflict/error/degrade`。
+- `seq` 从 1 开始且连续；`log verify` 检查 JSON、schema、payload 必填字段和 seq 连续性。
+- DYN 的 `set/move/remove/apply/expire` CLI 会自动写 `dyn_write` / `dyn_expire` / `entity_despawn` 事件。
+- LOG 写入失败不会回滚已完成的 DYN 写入，但 CLI 会输出 `E LOG` 并以非零退出码提示审计失败。
+- `map` / `nav` 工具目前只读，不写 LOG；LOG 不注入模型上下文。
+- `log/**` 不进入 `meta.files`、`files_hash`、MapSet manifest 或 package。
+- 命令：
+  - `mapforge log append <map_id> --type TYPE [--payload JSON|--payload-file PATH]`
+  - `mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--limit N]`
+  - `mapforge log tail <map_id> [--limit N]`
+  - `mapforge log verify <map_id>`
+- 校验项：`B-26 LOG integrity`。
+- 第一版单文件、未做按天轮转/zstd 压缩/回放；这些是 LOG 后续阶段。
 
 ### meta.json
 
@@ -258,6 +288,10 @@ mapforge dyn remove <id> <actor> [--expected-rev N] [--out maps]
 mapforge dyn apply <id> --file PATH [--expected-rev N] [--out maps]
 mapforge dyn expire <id> [--at T] [--out maps]
 mapforge dyn upgrade <id> [--out maps]
+mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out maps]
+mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out maps]
+mapforge log tail <map_id> [--limit N] [--json] [--out maps]
+mapforge log verify <map_id> [--json] [--out maps]
 mapforge var list <map_id> [--json] [--out maps]
 mapforge var show <map_id> <var_id> [--out maps]
 mapforge var write <map_id> <var_id> --file PATH [--out maps]
@@ -494,7 +528,8 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 
 ### 只读与安全边界
 
-- `map` / `nav` 只读，不修改 BASE、VAR 或 DYN；可以并发读取同一 `DSH_MAP_ROOT`。
+- `map` / `nav` 只读，不修改 BASE、VAR、DYN 或 LOG；可以并发读取同一 `DSH_MAP_ROOT`。
+- LOG 事件由 CLI（以及 DYN CLI 写入）产生；`map` / `nav` 查询不会写 LOG。
 - `map_image` 会写地图目录，属于离线建图操作；同一 `map_id` 只能有一个 writer。
 - 所有文件访问经 SafeFs；路径越界、凭据文件、`.audit/` 目录和系统文件会被拒绝。
 - 常见错误：`MAP_NOT_FOUND`、`UNKNOWN_ID`、`OUT_OF_BOUNDS`、`BAD_REQUEST`、`FS_APPROVAL_UNAVAILABLE`。
@@ -515,9 +550,10 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `smb1_1_1` v5：191×15，solid 550，platforms 65，pipes 6，jump links 274；S1→G1 35.4t / 21 jumps；content `sha256:6cabf67f…`。
 - `rpg_dungeon_2` v12：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201；content `sha256:5f4463a1…`、visual `sha256:ab5ed1a9…`、files `sha256:2a020d23…`。
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
-- M5：DYN/VAR 已完成；LOG 尚未完成。M6 多视角/UI 尚未完成。
+- M5：DYN/VAR/LOG V1 已完成；LOG 的轮转/压缩/回放尚未完成。M6 多视角/UI 尚未完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容。
-- 本轮未重算既有地图的 `validation.json` / `files_hash`；旧文件仍为 B-01..B-24，下次 `mapforge finalize <id>` 时补 B-25。
+- LOG V1 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify` 与 B-26；单文件、无轮转/压缩/回放。
+- 本轮未重算既有地图的 `validation.json` / `files_hash`；11 张旧地图仍是 B-01..B-22，`rpg_dungeon_2` 是 B-01..B-24；代码已到 B-26，下次 `mapforge finalize <id>` 时补齐。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
 
 ## 安全 / 文件访问（Security / file access）

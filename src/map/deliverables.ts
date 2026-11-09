@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { sha256 } from './hash.ts';
 import { actorOrigin } from './dyn-facts.ts';
 import { loadDynState } from './dyn-store.ts';
+import { loadLogEvents } from './log-store.ts';
 import type { MapStore } from './store.ts';
 import type { LoadedMap } from './types.ts';
 import { writePreviewArtifacts } from './preview-image.ts';
@@ -120,10 +121,11 @@ export async function writeMapReadme(
     '- `dyn/state.json` / `dyn/player.png` — runtime facts (dyn/2; dyn/1 readable) and sprites, when present; never packaged or hashed into static files',
     '- `var/<var_id>.json` — conditional state overlay (quest/save), not packaged or hashed into static files',
     '- `var/<var_id>.preview.png` / `.svg` — VAR preview, when generated',
+    '- `log/events.jsonl` — append-only runtime event log, never packaged or hashed into static files',
     '- `vision.json` — vision source summary, when present',
     '- `preview.png` — overlay preview (walls, roads, regions, routes, entities)',
     '- `preview.svg` — vector/debug preview',
-    '- `validation.json` — B-01..B-25 results',
+    '- `validation.json` — B-01..B-26 results',
     '- `meta.json` — manifest, hashes, tool version, timestamps',
     '',
     '## Hash recipe',
@@ -149,7 +151,9 @@ export async function writeMapReadme(
     '',
     '`freeze_hash`: `visual_hash == null ? content_hash : sha256("dsh-map/freeze/2\\n" + content_hash + "\\n" + visual_hash)`.',
     '',
-    '`meta.files` records SHA-256 for every delivered static file (including `visual.*`, excluding `dyn/**` and `var/**`). Verify with `node lib/mapforge.js verify <id> --files` or `node tools/verify-map.mjs maps/<id>`.',
+    '`meta.files` records SHA-256 for every delivered static file (including `visual.*`, excluding `dyn/**`, `var/**` and `log/**`). Verify with `node lib/mapforge.js verify <id> --files` or `node tools/verify-map.mjs maps/<id>`.',
+    '',
+    '`log/events.jsonl` is append-only JSONL: one event per line, required `seq/t/type/map_id/source/v`, optional `session/actor/payload`. It is runtime/audit data and never enters `files_hash`, `set_hash` or `manifest_hash`.',
     '',
     '## Rebuild',
     '',
@@ -214,6 +218,7 @@ export async function finalizeMap(
     (issue) => issue.path !== 'README.md' && issue.path !== 'validation.json',
   );
   const dyn = await loadDynState(store, id);
+  const log = await loadLogEvents(store, id);
   const report = await runValidationReport(
     loaded,
     {
@@ -221,6 +226,7 @@ export async function finalizeMap(
       previewPath: preview.pngPath,
       fileIssues,
       ...(dyn === undefined ? {} : { dyn }),
+      ...(log.present ? { log } : {}),
     },
     store.safeFs,
   );

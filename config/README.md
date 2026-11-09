@@ -65,3 +65,10 @@
 - 第一版支持 `scope: quest|save`，条件支持 `all/any/not` + `quest/save/flag`。
 - VAR 只写差异（chunks/entities/portals/regions），不复制 BASE；冲突抛 `ERR_VAR_CONFLICT`。
 - 命令：`mapforge var list|show|write|validate|hash|preview`。
+
+## LOG
+
+- 真实日志：`maps/<map_id>/log/events.jsonl`，append-only JSONL，不写入 `config/`。
+- 事件必填 `seq/t/type/map_id/source/v`；`seq` 从 1 连续，`log verify` / B-26 会校验。
+- 命令：`mapforge log append|list|tail|verify`；DYN CLI 写入会自动追加 `dyn_write` / `dyn_expire` / `entity_despawn`。
+- `log/**` 不进入静态 files hash；第一版单文件，无轮转/压缩/回放。

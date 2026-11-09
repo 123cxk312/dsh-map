@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=22.15"
   },
-  "description": "2D map database for DSH: BASE + VAR + DYN WorldSnapshot, map/nav tools and mapforge CLI",
+  "description": "2D map database for DSH: BASE + VAR + DYN WorldSnapshot, append-only LOG, map/nav tools and mapforge CLI",
   "exports": {
     ".": "./lib/index.js",
     "./plugin": "./lib/plugin.js",

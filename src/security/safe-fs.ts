@@ -217,6 +217,35 @@ export class SafeFs {
     }
   }
 
+  /** Append-only write used by the event log; never truncates or replaces the file. */
+  async appendFile(request: AccessRequest, data: string | Uint8Array): Promise<void> {
+    const resolved = await this.resolve({ ...request, mode: 'write' });
+    const bytes = typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength;
+    if (bytes > this.limits.maxWriteBytes) {
+      throw new FsDeniedError(
+        'FS_TOO_LARGE',
+        resolved.realPath,
+        `append is ${bytes} bytes, limit is ${this.limits.maxWriteBytes}`,
+        resolved.root,
+      );
+    }
+    const directory = dirname(resolved.realPath);
+    await mkdir(directory, { recursive: true });
+    const handle = await open(resolved.realPath, 'a');
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) {
+        throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
+      }
+      this.assertHardLink(info, resolved);
+      await this.assertUnchanged(resolved, info);
+      const buffer = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
+      await handle.write(buffer);
+    } finally {
+      await handle.close();
+    }
+  }
+
   async mkdir(request: AccessRequest): Promise<void> {
     const resolved = await this.resolve({ ...request, mode: 'write' });
     await mkdir(resolved.realPath, { recursive: true });

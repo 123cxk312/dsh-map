@@ -115,6 +115,8 @@ test('files hash covers content files but excludes regenerated deliverables', ()
     'dyn/player.png': 'sha256:other',
     'var/q12_done.json': 'sha256:other',
     'var/q12_done.preview.png': 'sha256:other',
+    'log/events.jsonl': 'sha256:other',
+    'log/part-0001.jsonl': 'sha256:other',
   });
   assert.equal(deliverablesChanged, baseline);
   assert.notEqual(filesHash({ ...files, 'visual.bin': 'sha256:other' }), baseline);

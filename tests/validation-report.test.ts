@@ -7,7 +7,7 @@ import { applyDerived, deriveMap } from '../src/map/derive.ts';
 import { runValidationReport } from '../src/map/validation-report.ts';
 import { MapStore } from '../src/map/store.ts';
 
-test('validation report covers B-01..B-25 and passes the derived fixture', async () => {
+test('validation report covers B-01..B-26 and passes the derived fixture', async () => {
   const dir = await tempDir();
   try {
     const store = new MapStore(dir);
@@ -18,10 +18,10 @@ test('validation report covers B-01..B-25 and passes the derived fixture', async
     const preview = join(dir, 'preview.png');
     await writeFile(preview, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const report = await runValidationReport(loaded, { loadMs: 1, previewPath: preview });
-    assert.equal(report.checks.length, 25);
+    assert.equal(report.checks.length, 26);
     assert.deepEqual(
       report.checks.map((check) => check.id),
-      Array.from({ length: 25 }, (_, index) => `B-${String(index + 1).padStart(2, '0')}`),
+      Array.from({ length: 26 }, (_, index) => `B-${String(index + 1).padStart(2, '0')}`),
     );
     assert.equal(report.summary.fail, 0);
     assert.equal(report.checks.find((check) => check.id === 'B-07')?.status, 'pass');
@@ -33,6 +33,7 @@ test('validation report covers B-01..B-25 and passes the derived fixture', async
     assert.equal(report.checks.find((check) => check.id === 'B-23')?.status, 'pass');
     assert.equal(report.checks.find((check) => check.id === 'B-24')?.status, 'skip');
     assert.equal(report.checks.find((check) => check.id === 'B-25')?.status, 'skip');
+    assert.equal(report.checks.find((check) => check.id === 'B-26')?.status, 'skip');
   } finally {
     await cleanup(dir);
   }

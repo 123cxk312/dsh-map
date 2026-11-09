@@ -20,6 +20,8 @@ import {
 } from '../map/dyn-facts.ts';
 import { loadDynState, updateDynState, verifyDyn, writeDynState } from '../map/dyn-store.ts';
 import { sha256 } from '../map/hash.ts';
+import { appendLog, listLogEvents, loadLogEvents, tailLogEvents, verifyLog } from '../map/log-store.ts';
+import { LOG_EVENT_TYPES, type LogEventType, type LogSource } from '../map/log.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
 import { runValidationReport } from '../map/validation-report.ts';
@@ -85,6 +87,10 @@ Usage:
   mapforge dyn apply <id> --file PATH [--expected-rev N] [--out DIR]
   mapforge dyn expire <id> [--at T] [--out DIR]
   mapforge dyn upgrade <id> [--out DIR]
+  mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out DIR]
+  mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out DIR]
+  mapforge log tail <map_id> [--limit N] [--json] [--out DIR]
+  mapforge log verify <map_id> [--json] [--out DIR]
   mapforge var list <map_id> [--json] [--out DIR]
   mapforge var show <map_id> <var_id> [--out DIR]
   mapforge var write <map_id> <var_id> --file PATH [--out DIR]
@@ -207,7 +213,7 @@ function buildCliSafeFs(
 ): SafeFs {
   const readRoots = [
     ...(explicitInput === undefined ? [] : [explicitInput]),
-    ...['input', 'stitched', 'overrides', 'spec', 'manifest', 'file', 'context-file'].flatMap((key) => {
+    ...['input', 'stitched', 'overrides', 'spec', 'manifest', 'file', 'context-file', 'payload-file'].flatMap((key) => {
       const value = values[key];
       return typeof value === 'string' ? [value] : [];
     }),
@@ -278,13 +284,18 @@ async function runDynVerify(
 ): Promise<void> {
   const loaded = await store.load(id);
   const dyn = await loadDynState(store, id);
+  const log = await loadLogEvents(store, id);
   const validation = await runValidationReport(
     loaded,
-    { ...(dyn === undefined ? {} : { dyn }) },
+    {
+      ...(dyn === undefined ? {} : { dyn }),
+      ...(log.present ? { log } : {}),
+    },
     store.safeFs,
   );
   const boundary = validation.checks.find((item) => item.id === 'B-23');
   const facts = validation.checks.find((item) => item.id === 'B-25');
+  const logCheck = validation.checks.find((item) => item.id === 'B-26');
   const report = await verifyDyn(store, id, loaded);
   if (values.json === true) {
     console.log(
@@ -294,6 +305,7 @@ async function runDynVerify(
           dyn: report,
           boundary,
           facts,
+          log: logCheck,
           validation: { pass: validation.summary.pass, fail: validation.summary.fail },
         },
         null,
@@ -304,7 +316,7 @@ async function runDynVerify(
     console.log(
       `DYN ${id} ${report.present ? (report.ok ? 'OK' : 'FAIL') : 'NONE'} present=${report.present} actors=${report.actors_checked} base_hash_match=${report.base_hash_match ?? 'n/a'} dyn_hash=${report.dyn_hash ?? 'none'}`,
     );
-    for (const check of [boundary, facts]) {
+    for (const check of [boundary, facts, logCheck]) {
       if (check !== undefined) {
         console.log(
           `${check.id} ${check.status} ${check.metric ?? ''} ${check.details ?? ''}`.trim(),
@@ -315,7 +327,12 @@ async function runDynVerify(
       console.error(`E ${issue.code} ${issue.path}: ${issue.message}`);
     }
   }
-  if (!report.ok || boundary?.status === 'fail' || facts?.status === 'fail') {
+  if (
+    !report.ok ||
+    boundary?.status === 'fail' ||
+    facts?.status === 'fail' ||
+    logCheck?.status === 'fail'
+  ) {
     process.exitCode = 1;
   }
 }
@@ -343,6 +360,40 @@ async function readJsonInput(store: MapStore, file: string): Promise<unknown> {
     return JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, ''));
   } catch {
     throw new Error(`${file} is not valid JSON`);
+  }
+}
+
+function dynActorPayload(actor: DynActor): Record<string, unknown> {
+  return {
+    id: actor.id,
+    kind: actor.kind,
+    pos: actor.pos,
+    conf: actor.conf ?? 1,
+    source: typeof actor.source === 'string' ? actor.source : 'cli',
+    ...(actor.version === undefined ? {} : { version: actor.version }),
+  };
+}
+
+async function logOrWarn(
+  store: MapStore,
+  mapId: string,
+  event: {
+    type: 'dyn_write' | 'dyn_expire' | 'entity_despawn';
+    payload: Record<string, unknown>;
+  },
+): Promise<void> {
+  try {
+    await appendLog(store, mapId, {
+      type: event.type,
+      source: 'cli',
+      actor: 'mapforge',
+      payload: event.payload,
+    });
+  } catch (error) {
+    console.error(
+      `E LOG ${error instanceof Error ? error.message : String(error)} (dyn state was already written)`,
+    );
+    process.exitCode = 1;
   }
 }
 
@@ -479,6 +530,10 @@ async function runDynSet(
     console.log(
       `DYN SET ${id}/${actorId} rev=${written.rev} state=${written.actors.find((item) => item.id === actorId)?.state ?? 'none'} hash=${written.dyn_hash ?? 'none'}`,
     );
+    const writtenActor = written.actors.find((item) => item.id === actorId);
+    if (writtenActor !== undefined) {
+      await logOrWarn(store, id, { type: 'dyn_write', payload: dynActorPayload(writtenActor) });
+    }
     return;
   }
   const exists = bundle.state.actors.some((item) => item.id === actorId);
@@ -502,6 +557,10 @@ async function runDynSet(
   console.log(
     `DYN SET ${id}/${actorId} rev=${next.rev} state=${next.actors.find((item) => item.id === actorId)?.state ?? 'none'} hash=${next.dyn_hash ?? 'none'}`,
   );
+  const nextActor = next.actors.find((item) => item.id === actorId);
+  if (nextActor !== undefined) {
+    await logOrWarn(store, id, { type: 'dyn_write', payload: dynActorPayload(nextActor) });
+  }
 }
 
 async function runDynMove(
@@ -546,6 +605,10 @@ async function runDynMove(
   console.log(
     `DYN MOVE ${id}/${actorId} pos=${pos.join(',')} rev=${next.rev} hash=${next.dyn_hash ?? 'none'}`,
   );
+  const moved = next.actors.find((item) => item.id === actorId);
+  if (moved !== undefined) {
+    await logOrWarn(store, id, { type: 'dyn_write', payload: dynActorPayload(moved) });
+  }
 }
 
 async function runDynRemove(
@@ -579,6 +642,10 @@ async function runDynRemove(
     },
   );
   console.log(`DYN REMOVE ${id}/${actorId} rev=${next.rev} hash=${next.dyn_hash ?? 'none'}`);
+  await logOrWarn(store, id, {
+    type: 'entity_despawn',
+    payload: { id: actorId, reason: 'dyn_remove' },
+  });
 }
 
 async function runDynApply(
@@ -605,6 +672,19 @@ async function runDynApply(
   console.log(
     `DYN APPLY ${id} updates=${updates.length} rev=${next.rev} actors=${next.actors.length} hash=${next.dyn_hash ?? 'none'}`,
   );
+  for (const update of updates) {
+    if (update.op === 'remove') {
+      await logOrWarn(store, id, {
+        type: 'entity_despawn',
+        payload: { id: update.id, reason: 'dyn_apply' },
+      });
+      continue;
+    }
+    const actor = next.actors.find((item) => item.id === update.id);
+    if (actor !== undefined) {
+      await logOrWarn(store, id, { type: 'dyn_write', payload: dynActorPayload(actor) });
+    }
+  }
 }
 
 async function runDynExpire(
@@ -617,16 +697,21 @@ async function runDynExpire(
   const now = nowFrom(values);
   const views = evaluateDynActors(bundle.state.actors, now, { includeExpired: true });
   const actors: DynActor[] = [];
+  const removed: string[] = [];
+  const changedActors: DynActor[] = [];
   let changed = false;
   for (const view of views) {
     if (view.expired) {
       changed = true;
+      removed.push(view.actor.id);
       continue;
     }
     const declared = view.actor.state ?? 'current';
     if (view.state !== declared || view.conf !== (view.actor.conf ?? 1)) {
       changed = true;
-      actors.push({ ...view.actor, state: view.state, conf: view.conf });
+      const nextActor = { ...view.actor, state: view.state, conf: view.conf };
+      actors.push(nextActor);
+      changedActors.push(nextActor);
     } else {
       actors.push(view.actor);
     }
@@ -648,6 +733,15 @@ async function runDynExpire(
   console.log(
     `DYN EXPIRE ${id} actors=${written.actors.length} rev=${written.rev} hash=${written.dyn_hash ?? 'none'} at=${now.toFixed(3)}`,
   );
+  for (const actorId of removed) {
+    await logOrWarn(store, id, {
+      type: 'dyn_expire',
+      payload: { id: actorId, at: now },
+    });
+  }
+  for (const actor of changedActors) {
+    await logOrWarn(store, id, { type: 'dyn_write', payload: dynActorPayload(actor) });
+  }
 }
 
 async function runDynUpgrade(
@@ -689,6 +783,132 @@ async function runDynUpgrade(
   console.log(
     `DYN UPGRADE ${id} rev=${written.rev} actors=${written.actors.length} hash=${written.dyn_hash ?? 'none'}`,
   );
+}
+
+function logType(value: string | undefined): LogEventType | undefined {
+  if (value === undefined) return undefined;
+  if (!LOG_EVENT_TYPES.includes(value as LogEventType)) {
+    throw new Error(`--type must be one of ${LOG_EVENT_TYPES.join('|')}`);
+  }
+  return value as LogEventType;
+}
+
+function logTime(value: unknown, label: string): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = float(value);
+  if (parsed === undefined || parsed < 0) throw new Error(`${label} must be a non-negative number`);
+  return parsed;
+}
+
+function logPayload(value: unknown, label: string): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+async function runLogCommand(
+  store: MapStore,
+  sub: string,
+  positionals: string[],
+  values: Record<string, unknown>,
+): Promise<void> {
+  if (sub === 'append') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const type = logType(str(values.type));
+    if (type === undefined) throw new Error('--type is required for log append');
+    const payloadValue = str(values.payload);
+    const payloadFile = str(values['payload-file']);
+    if (payloadValue !== undefined && payloadFile !== undefined) {
+      throw new Error('use either --payload or --payload-file, not both');
+    }
+    let payload: Record<string, unknown> | undefined;
+    if (payloadFile !== undefined) {
+      payload = logPayload(await readJsonInput(store, payloadFile), '--payload-file');
+    } else if (payloadValue !== undefined) {
+      try {
+        payload = logPayload(JSON.parse(payloadValue), '--payload');
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('must be a JSON object')) throw error;
+        throw new Error('--payload must be valid JSON');
+      }
+    }
+    const event = await appendLog(store, mapId, {
+      type,
+      source: (str(values.source) ?? 'cli') as LogSource,
+      ...(logTime(values.t, '--t') === undefined ? {} : { t: logTime(values.t, '--t')! }),
+      ...(str(values.session) === undefined ? {} : { session: str(values.session)! }),
+      ...(str(values.actor) === undefined ? {} : { actor: str(values.actor)! }),
+      ...(payload === undefined ? {} : { payload }),
+    });
+    console.log(
+      `LOG ${mapId} seq=${event.seq} type=${event.type} t=${event.t.toFixed(3)} source=${event.source}`,
+    );
+    return;
+  }
+
+  if (sub === 'list' || sub === 'tail') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const limit = int(values.limit);
+    if (limit !== undefined && limit < 0) throw new Error('--limit must be non-negative');
+    const type = logType(str(values.type));
+    const bundle =
+      sub === 'tail'
+        ? await tailLogEvents(store, mapId, limit ?? 20)
+        : await listLogEvents(store, mapId, {
+            ...(type === undefined ? {} : { type }),
+            ...(logTime(values.since, '--since') === undefined
+              ? {}
+              : { since: logTime(values.since, '--since')! }),
+            ...(logTime(values.until, '--until') === undefined
+              ? {}
+              : { until: logTime(values.until, '--until')! }),
+            ...(int(values['after-seq']) === undefined
+              ? {}
+              : { afterSeq: int(values['after-seq'])! }),
+            ...(limit === undefined ? {} : { limit }),
+          });
+    if (values.json === true) {
+      console.log(
+        JSON.stringify(
+          {
+            map_id: mapId,
+            count: bundle.events.length,
+            issues: bundle.issues,
+            events: bundle.events,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(`LOG ${mapId} count=${bundle.events.length}${bundle.issues.length > 0 ? ` issues=${bundle.issues.length}` : ''}`);
+      for (const event of bundle.events) {
+        const actor = event.actor === undefined ? '' : ` actor=${event.actor}`;
+        console.log(`${event.seq} ${event.t.toFixed(3)} ${event.type} ${event.source}${actor}`);
+      }
+    }
+    return;
+  }
+
+  if (sub === 'verify') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const report = await verifyLog(store, mapId);
+    if (values.json === true) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `LOG ${mapId} ${report.ok ? 'OK' : 'FAIL'} present=${report.present} events=${report.events} seq=${report.first_seq ?? 'none'}..${report.last_seq ?? 'none'}`,
+      );
+      for (const issue of report.issues) {
+        console.error(`E ${issue.code} ${issue.path}: ${issue.message}`);
+      }
+    }
+    if (!report.ok) process.exitCode = 1;
+    return;
+  }
+
+  throw new Error(`unknown log subcommand: ${sub}`);
 }
 
 async function varContextFrom(store: MapStore, values: Record<string, unknown>) {
@@ -737,8 +957,14 @@ async function runVarValidate(
     target === undefined
       ? await loadActiveVarSet(store, mapId, context)
       : forcedVarSet(mapId, context, [await loadVar(store, mapId, target)]);
-  const report = await runValidationReport(loaded, { varSet: set }, store.safeFs);
+  const log = await loadLogEvents(store, mapId);
+  const report = await runValidationReport(
+    loaded,
+    { varSet: set, ...(log.present ? { log } : {}) },
+    store.safeFs,
+  );
   const boundary = report.checks.find((item) => item.id === 'B-24');
+  const logCheck = report.checks.find((item) => item.id === 'B-26');
   if (values.json === true) {
     console.log(
       JSON.stringify(
@@ -747,6 +973,7 @@ async function runVarValidate(
           var_set_hash: set.var_set_hash,
           active_vars: set.vars.map((patch) => patch.var_id),
           boundary,
+          log: logCheck,
           validation: { pass: report.summary.pass, fail: report.summary.fail },
         },
         null,
@@ -760,8 +987,11 @@ async function runVarValidate(
     if (boundary !== undefined) {
       console.log(`B-24 ${boundary.status} ${boundary.metric ?? ''} ${boundary.details ?? ''}`.trim());
     }
+    if (logCheck !== undefined) {
+      console.log(`B-26 ${logCheck.status} ${logCheck.metric ?? ''} ${logCheck.details ?? ''}`.trim());
+    }
   }
-  if (boundary?.status === 'fail') process.exitCode = 1;
+  if (boundary?.status === 'fail' || logCheck?.status === 'fail') process.exitCode = 1;
 }
 
 async function runVarPreview(
@@ -914,6 +1144,17 @@ async function main(): Promise<void> {
       'expected-rev': { type: 'string' },
       'expected-version': { type: 'string' },
       add: { type: 'boolean' },
+      type: { type: 'string' },
+      source: { type: 'string' },
+      actor: { type: 'string' },
+      session: { type: 'string' },
+      t: { type: 'string' },
+      payload: { type: 'string' },
+      'payload-file': { type: 'string' },
+      since: { type: 'string' },
+      until: { type: 'string' },
+      'after-seq': { type: 'string' },
+      limit: { type: 'string' },
       var: { type: 'string' },
       context: { type: 'string' },
       'context-file': { type: 'string' },
@@ -999,6 +1240,11 @@ async function main(): Promise<void> {
       return;
     }
     throw new Error(`unknown dyn subcommand: ${sub}`);
+  }
+
+  if (command === 'log') {
+    await runLogCommand(store, positionals[1] ?? 'list', positionals, values);
+    return;
   }
 
   if (command === 'var') {

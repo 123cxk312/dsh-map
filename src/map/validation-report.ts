@@ -8,6 +8,7 @@ import type { SafeFs } from '../security/index.ts';
 import { missingAuditCount } from './audit.ts';
 import { roundTripStats } from './coord.ts';
 import { dynBoundaryIssues, dynStateFactIssues, type DynBundle } from './dyn-store.ts';
+import type { LogBundle } from './log.ts';
 import { mergeVarSet } from './merge.ts';
 import { contentHash, freezeHash, hashProfileOf, hashSpec, HASH_PROFILE, sha256 } from './hash.ts';
 import { validateSchema } from './schema.ts';
@@ -54,6 +55,7 @@ export interface ValidationOptions {
   fileIssues?: FileIssue[];
   dyn?: DynBundle;
   varSet?: VarSet;
+  log?: LogBundle;
 }
 
 function check(
@@ -264,6 +266,7 @@ export async function runValidationReport(
     options.dyn === undefined
       ? []
       : dynStateFactIssues(options.dyn.state, base, loaded.walkable);
+  const logIssues = options.log?.issues ?? [];
   const boundaryIssues = [...baseBoundary, ...visualBoundary, ...dynBoundary];
   let varCheck: { ok: boolean; metric: string; details?: string } | undefined;
   if (options.varSet !== undefined) {
@@ -499,6 +502,22 @@ export async function runValidationReport(
                 : { details: `${dynFacts[0]!.code} ${dynFacts[0]!.path}: ${dynFacts[0]!.message}` }),
             }),
         expected: 'kind/state/conf/ttl/timestamps/ids valid; actor cells walkable',
+      },
+    ),
+    check(
+      'B-26',
+      'LOG integrity',
+      options.log === undefined ? 'skip' : logIssues.length === 0 ? 'pass' : 'fail',
+      {
+        ...(options.log === undefined
+          ? { details: 'no log/events.jsonl' }
+          : {
+              metric: `events=${options.log.events.length} seq=${options.log.events[0]?.seq ?? 'none'}..${options.log.events.at(-1)?.seq ?? 'none'} issues=${logIssues.length}`,
+              ...(logIssues.length === 0
+                ? {}
+                : { details: `${logIssues[0]!.code} ${logIssues[0]!.path}: ${logIssues[0]!.message}` }),
+            }),
+        expected: 'append-only JSONL; seq contiguous; event schema valid',
       },
     ),
   ];
