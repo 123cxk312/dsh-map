@@ -596,7 +596,7 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - M5：DYN/VAR/LOG V2 已完成；LOG 的轮转/压缩尚未完成。M6 多视角/UI 尚未完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。
 - LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。单文件、无轮转/压缩。
-- 本轮未重算既有地图的 `validation.json` / `files_hash`；11 张旧地图仍是 B-01..B-22，`rpg_dungeon_2` 是 B-01..B-24；代码已到 B-26，下次 `mapforge finalize <id>` 时补齐。
+- 既有地图的 `validation.json` 已统一重算到 B-26；无日志时 B-26 为 skip。`validation.json` / `README.md` / `preview.*` 不进入 `files_hash`，静态 hash 未变。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
 
 ## 安全 / 文件访问（Security / file access）
