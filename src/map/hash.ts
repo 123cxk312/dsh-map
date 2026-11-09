@@ -46,6 +46,11 @@ export const FILES_HASH_EXCLUDED = [
 export function isDynPath(path: string): boolean {
   return path === 'dyn' || path.startsWith('dyn/') || path.startsWith('dyn\\');
 }
+
+/** VAR overlays and previews are conditional runtime data, not BASE deliverables. */
+export function isVarPath(path: string): boolean {
+  return path === 'var' || path.startsWith('var/') || path.startsWith('var\\');
+}
 export { canonicalJson };
 
 export { HASH_ALL_META_EXCLUDED };
@@ -147,7 +152,7 @@ export function freezeHash(content: string, visual: string | null | undefined): 
 export function filesHash(files: Record<string, string>): string {
   const excluded = new Set<string>(FILES_HASH_EXCLUDED);
   const paths = Object.keys(files)
-    .filter((path) => !excluded.has(path) && !isAuditPath(path) && !isDynPath(path))
+    .filter((path) => !excluded.has(path) && !isAuditPath(path) && !isDynPath(path) && !isVarPath(path))
     .sort();
   let actual = '';
   for (const path of paths) {
@@ -198,7 +203,11 @@ export function hashSpec(): Record<string, unknown> {
       'sha256("dsh-map/seal/1\\n"+base_hash+"\\n"+(visual??"-")+"\\n"+(deps??"-"))',
     dyn_preimage:
       'sha256("dsh-map/dyn/1\\n"+base_hash+"\\n"+canonicalJson({schema,map_id,base_hash,rev,tick,actors,changes})+for each asset: name+"\\0"+byteLength+"\\0"+bytes)',
+    var_set_preimage:
+      'sha256("dsh-map/var-set/1\\n"+canonicalJson({schema,map_id,vars:[{var_id,scope,priority,when,chunks,entities,portals,regions,version}]}))',
+    snapshot_preimage:
+      'sha256("dsh-map/snapshot/1\\n"+canonicalJson({base_hash,var_set_hash}))',
     files_preimage:
-      'for each meta.files path except meta.json/validation.json/README.md/preview.*/dyn/**: utf8(path+"\\0"+sha256+"\\n"), sorted by path',
+      'for each meta.files path except meta.json/validation.json/README.md/preview.*/dyn/**/var/**: utf8(path+"\\0"+sha256+"\\n"), sorted by path',
   };
 }

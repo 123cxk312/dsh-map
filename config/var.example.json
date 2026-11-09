@@ -1,0 +1,35 @@
+{
+  "schema": "dsh-map/var/1",
+  "var_id": "q12_done",
+  "map_id": "example_map",
+  "scope": "quest",
+  "priority": 10,
+  "when": {
+    "quest": "Q12",
+    "state": "done"
+  },
+  "chunks": [
+    {
+      "cx": 0,
+      "cy": 0,
+      "tiles": [
+        {
+          "x": 5,
+          "y": 6,
+          "layer": "terrain",
+          "from": "wall",
+          "to": "floor"
+        }
+      ]
+    }
+  ],
+  "entities": [],
+  "portals": [],
+  "regions": [],
+  "meta": {
+    "source": "human",
+    "confidence": 0.98,
+    "version": 1,
+    "reason": "Q12 completed"
+  }
+}

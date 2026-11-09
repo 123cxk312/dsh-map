@@ -16,6 +16,16 @@ import { sha256 } from '../map/hash.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
 import { runValidationReport } from '../map/validation-report.ts';
+import { mergeVarSet } from '../map/merge.ts';
+import {
+  listVarIds,
+  loadActiveVarSet,
+  loadAllVars,
+  loadVar,
+  writeVar,
+} from '../map/var-store.ts';
+import { varSetHash, parseVarContext, parseVarPatch, type VarSet } from '../map/var.ts';
+import { writeVarPreview } from '../map/var-preview.ts';
 import {
   buildMapSetManifest,
   loadMapSetManifest,
@@ -61,6 +71,12 @@ Usage:
   mapforge dyn migrate <id> [--json] [--out DIR]
   mapforge dyn verify <id> [--json] [--out DIR]
   mapforge dyn show <id> [--json] [--out DIR]
+  mapforge var list <map_id> [--json] [--out DIR]
+  mapforge var show <map_id> <var_id> [--out DIR]
+  mapforge var write <map_id> <var_id> --file PATH [--out DIR]
+  mapforge var validate <map_id> [--var ID] [--context JSON|--context-file PATH] [--json] [--out DIR]
+  mapforge var hash <map_id> [--context JSON|--context-file PATH] [--json] [--out DIR]
+  mapforge var preview <map_id> <var_id> [--context JSON|--context-file PATH] [--scale N] [--json] [--out DIR]
   mapforge manifest build [--set ID] [--spec PATH] [--json] [--no-write] [--out DIR]
   mapforge manifest verify [--set ID] [--manifest PATH] [--json] [--out DIR]
   mapforge rehash <id> [--all] [--dry-run] [--out DIR]
@@ -177,7 +193,7 @@ function buildCliSafeFs(
 ): SafeFs {
   const readRoots = [
     ...(explicitInput === undefined ? [] : [explicitInput]),
-    ...['input', 'stitched', 'overrides', 'spec', 'manifest'].flatMap((key) => {
+    ...['input', 'stitched', 'overrides', 'spec', 'manifest', 'file', 'context-file'].flatMap((key) => {
       const value = values[key];
       return typeof value === 'string' ? [value] : [];
     }),
@@ -308,6 +324,178 @@ async function runDynShow(
   }
 }
 
+async function varContextFrom(store: MapStore, values: Record<string, unknown>) {
+  let raw = str(values.context);
+  const contextFile = str(values['context-file']);
+  if (contextFile !== undefined) {
+    const bytes = await store.safeFs.readFile({
+      path: contextFile,
+      mode: 'read',
+      purpose: 'input',
+    });
+    raw = bytes.toString('utf8');
+  }
+  if (raw === undefined) return parseVarContext({});
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error('--context must be valid JSON');
+  }
+  return parseVarContext(parsed);
+}
+
+function forcedVarSet(
+  mapId: string,
+  context: Awaited<ReturnType<typeof varContextFrom>>,
+  varPatches: Awaited<ReturnType<typeof loadVar>>[],
+): VarSet {
+  return {
+    map_id: mapId,
+    context,
+    vars: varPatches,
+    var_set_hash: varSetHash(mapId, varPatches),
+  };
+}
+
+async function runVarValidate(
+  store: MapStore,
+  mapId: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const loaded = await store.load(mapId);
+  const context = await varContextFrom(store, values);
+  const target = str(values.var);
+  const set =
+    target === undefined
+      ? await loadActiveVarSet(store, mapId, context)
+      : forcedVarSet(mapId, context, [await loadVar(store, mapId, target)]);
+  const report = await runValidationReport(loaded, { varSet: set }, store.safeFs);
+  const boundary = report.checks.find((item) => item.id === 'B-24');
+  if (values.json === true) {
+    console.log(
+      JSON.stringify(
+        {
+          map_id: mapId,
+          var_set_hash: set.var_set_hash,
+          active_vars: set.vars.map((patch) => patch.var_id),
+          boundary,
+          validation: { pass: report.summary.pass, fail: report.summary.fail },
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log(
+      `VAR ${mapId} ${boundary?.status === 'pass' ? 'OK' : boundary?.status === 'skip' ? 'SKIP' : 'FAIL'} vars=${set.vars.length} hash=${set.var_set_hash}`,
+    );
+    if (boundary !== undefined) {
+      console.log(`B-24 ${boundary.status} ${boundary.metric ?? ''} ${boundary.details ?? ''}`.trim());
+    }
+  }
+  if (boundary?.status === 'fail') process.exitCode = 1;
+}
+
+async function runVarPreview(
+  store: MapStore,
+  mapId: string,
+  varId: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const loaded = await store.load(mapId);
+  const context = await varContextFrom(store, values);
+  const set = forcedVarSet(mapId, context, [await loadVar(store, mapId, varId)]);
+  const preview = await writeVarPreview(store, loaded, set, varId, {
+    ...(int(values.scale) === undefined ? {} : { scale: int(values.scale)! }),
+  });
+  if (values.json === true) {
+    console.log(JSON.stringify({ map_id: mapId, var_id: varId, ...preview }, null, 2));
+  } else {
+    console.log(
+      `VAR PREVIEW ${mapId}/${varId} png=${preview.pngPath} svg=${preview.svgPath} hash=${preview.var_set_hash} snapshot=${preview.snapshot_hash}`,
+    );
+  }
+}
+
+async function runVarCommand(
+  store: MapStore,
+  sub: string,
+  positionals: string[],
+  values: Record<string, unknown>,
+): Promise<void> {
+  if (sub === 'list') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const ids = await listVarIds(store, mapId);
+    if (values.json === true) {
+      console.log(JSON.stringify({ map_id: mapId, var_ids: ids }, null, 2));
+    } else {
+      console.log(`VAR ${mapId} count=${ids.length}`);
+      for (const id of ids) console.log(id);
+    }
+    return;
+  }
+  if (sub === 'show') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const varId = requirePositional(positionals, 3, 'var id');
+    const patch = await loadVar(store, mapId, varId);
+    console.log(JSON.stringify(patch, null, 2));
+    return;
+  }
+  if (sub === 'write') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const varId = requirePositional(positionals, 3, 'var id');
+    const file = str(values.file);
+    if (file === undefined) throw new Error('--file is required for var write');
+    const raw = await store.safeFs.readFile({
+      path: file,
+      mode: 'read',
+      purpose: 'input',
+    });
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, ''));
+    } catch {
+      throw new Error('VAR file is not valid JSON');
+    }
+    if (
+      parsed === null ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed) ||
+      (parsed as { var_id?: unknown }).var_id !== varId
+    ) {
+      throw new Error(`VAR file var_id must be ${varId}`);
+    }
+    const patch = parseVarPatch(parsed, mapId);
+    const path = await writeVar(store, patch);
+    console.log(`VAR WRITE ${mapId}/${varId} path=${path} hash=${varSetHash(mapId, [patch])}`);
+    return;
+  }
+  if (sub === 'validate' || sub === 'verify') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    await runVarValidate(store, mapId, values);
+    return;
+  }
+  if (sub === 'hash') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const context = await varContextFrom(store, values);
+    const set = await loadActiveVarSet(store, mapId, context);
+    if (values.json === true) {
+      console.log(JSON.stringify({ map_id: mapId, var_set_hash: set.var_set_hash, vars: set.vars.map((p) => p.var_id) }, null, 2));
+    } else {
+      console.log(`VAR ${mapId} hash=${set.var_set_hash} vars=${set.vars.length}`);
+    }
+    return;
+  }
+  if (sub === 'preview') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const varId = requirePositional(positionals, 3, 'var id');
+    await runVarPreview(store, mapId, varId, values);
+    return;
+  }
+  throw new Error(`unknown var subcommand: ${sub}`);
+}
+
 async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
@@ -355,6 +543,9 @@ async function main(): Promise<void> {
       field: { type: 'string' },
       json: { type: 'boolean' },
       dyn: { type: 'boolean' },
+      var: { type: 'string' },
+      context: { type: 'string' },
+      'context-file': { type: 'string' },
       files: { type: 'boolean' },
       force: { type: 'boolean' },
       'allow-read': { type: 'string', multiple: true },
@@ -403,6 +594,11 @@ async function main(): Promise<void> {
       return;
     }
     throw new Error(`unknown dyn subcommand: ${sub}`);
+  }
+
+  if (command === 'var') {
+    await runVarCommand(store, positionals[1] ?? 'list', positionals, values);
+    return;
   }
 
   if (command === 'verify' && values.dyn === true) {

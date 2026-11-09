@@ -55,3 +55,10 @@
 - 主角只在 `maps/<map_id>/dyn/state.json` 和 `maps/<map_id>/dyn/player.png`，不写入 `config/`，也不进入静态地图包。
 - `base.entities.spawns` 只保留出生点；`base.entities.pois` 和 `visual.json.characters` 中禁止出现 `player`。
 - 迁移：`mapforge dyn migrate <map_id>`；校验：`mapforge dyn verify <map_id>` 或 `mapforge verify <map_id> --dyn`。
+
+## VAR
+
+- 模板：`config/var.example.json`；真实 VAR：`maps/<map_id>/var/<var_id>.json`。
+- 第一版支持 `scope: quest|save`，条件支持 `all/any/not` + `quest/save/flag`。
+- VAR 只写差异（chunks/entities/portals/regions），不复制 BASE；冲突抛 `ERR_VAR_CONFLICT`。
+- 命令：`mapforge var list|show|write|validate|hash|preview`。

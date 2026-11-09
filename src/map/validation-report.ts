@@ -8,9 +8,11 @@ import type { SafeFs } from '../security/index.ts';
 import { missingAuditCount } from './audit.ts';
 import { roundTripStats } from './coord.ts';
 import { dynStateIssues, type DynBundle } from './dyn-store.ts';
+import { mergeVarSet } from './merge.ts';
 import { contentHash, freezeHash, hashProfileOf, hashSpec, HASH_PROFILE, sha256 } from './hash.ts';
 import { validateSchema } from './schema.ts';
 import { playerBaseIssues, playerVisualIssuesFromBuffer } from './static-boundary.ts';
+import { varSetHash, type VarSet } from './var.ts';
 import type { FileIssue, MapStore } from './store.ts';
 import type { BaseMap, LoadedMap, Pos } from './types.ts';
 import { errorsOnly, validateBase } from './validate.ts';
@@ -51,6 +53,7 @@ export interface ValidationOptions {
   readmePath?: string;
   fileIssues?: FileIssue[];
   dyn?: DynBundle;
+  varSet?: VarSet;
 }
 
 function check(
@@ -258,6 +261,29 @@ export async function runValidationReport(
       ? []
       : dynStateIssues(options.dyn.state, options.dyn.assets, base, loaded.walkable);
   const boundaryIssues = [...baseBoundary, ...visualBoundary, ...dynBoundary];
+  let varCheck: { ok: boolean; metric: string; details?: string } | undefined;
+  if (options.varSet !== undefined) {
+    const set = options.varSet;
+    if (set.map_id !== base.id) {
+      varCheck = { ok: false, metric: `map=${set.map_id}`, details: 'VAR map_id mismatch' };
+    } else if (set.var_set_hash !== varSetHash(set.map_id, set.vars)) {
+      varCheck = { ok: false, metric: `vars=${set.vars.length}`, details: 'VAR set hash mismatch' };
+    } else {
+      try {
+        const merged = mergeVarSet(loaded, set);
+        varCheck = {
+          ok: true,
+          metric: `vars=${set.vars.length} snapshot=${merged.snapshot_hash.slice(0, 19)}`,
+        };
+      } catch (error) {
+        varCheck = {
+          ok: false,
+          metric: `vars=${set.vars.length}`,
+          details: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+  }
   const freeze =
     base.meta.status === 'completed' ? (base.meta.freeze_hash ?? freezeHash(content, visual)) : null;
 
@@ -442,6 +468,17 @@ export async function runValidationReport(
         ...(options.dyn === undefined
           ? { details: 'no dyn/state.json' }
           : { details: `dyn actors=${options.dyn.state.actors.length}` }),
+      },
+    ),
+    check(
+      'B-24',
+      'VAR overlay',
+      varCheck === undefined ? 'skip' : varCheck.ok ? 'pass' : 'fail',
+      {
+        ...(varCheck === undefined
+          ? { details: 'no --context supplied' }
+          : { metric: varCheck.metric, ...(varCheck.details === undefined ? {} : { details: varCheck.details }) }),
+        expected: 'VAR set hash matches; merge changes base without mutating it',
       },
     ),
   ];

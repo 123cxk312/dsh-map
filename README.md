@@ -51,7 +51,7 @@ src/
     calibrate.ts      从 visual/vision 数据推导 calibration
     audit.ts          实体审计字段补齐与缺失统计
     derive.ts         自动 regions/chokes/routes/distances
-    validation-report.ts B-01..B-23 验证报告
+    validation-report.ts B-01..B-24 验证报告
     preview.ts        SVG 调试图
     preview-image.ts  preview.png 叠加预览
     deliverables.ts   finalize（validation + preview + README + meta）
@@ -163,6 +163,30 @@ maps/<map_id>/dyn/player.png   # 主角精灵（可选）
 - `dyn/**` 不写入 `meta.files`，不进入 `files_hash`，不进入 MapSet manifest，不打包。
 - 迁移：`mapforge dyn migrate <id>`；校验：`mapforge dyn verify <id>` 或 `mapforge verify <id> --dyn`。B-23 检查 base/visual 无 player、dyn 绑定当前 base、actor 在边界内且可行走。
 
+### 状态变体 / VAR
+
+```text
+maps/<map_id>/var/q12_done.json   # schema dsh-map/var/1
+maps/<map_id>/var/night.json
+```
+
+- VAR 是 BASE 上的条件覆盖补丁，不是第二张地图；第一版支持 `scope: "quest" | "save"`。
+- `when` 支持 `all/any/not` + `quest/state`、`save`、`flag`；条件是 JSON，不写自然语言。
+- 差异只写 `chunks`（64×64 局部 tile diff）、`entities`、`portals`、`regions`，不复制整图。
+- `entities.op` 为 `add|remove|update`；`update` 整条替换实体。`portals.op` 为 `enable|disable|add|remove|update`；`regions.op` 为 `add|remove|update`。
+- 多个 VAR 同时激活按 `priority` 排序；同一 tile/entity/portal/region 冲突抛 `ERR_VAR_CONFLICT`。
+- `var_set_hash` 由激活 VAR 的规范化 JSON 计算，遵循稳定 key 排序；不进入 `set_hash` / `manifest_hash` / `files_hash`。
+- `BASE + VAR` 合并为只读快照，`snapshot_hash = f(base_hash, var_set_hash)`；不写回 BASE。
+- `var/**` 不写入 `meta.files`，不进入 `files_hash`，不进入 MapSet manifest，不打包。
+- 命令：
+  - `mapforge var list <map_id>`
+  - `mapforge var show <map_id> <var_id>`
+  - `mapforge var write <map_id> <var_id> --file PATH`
+  - `mapforge var validate <map_id> [--var ID] [--context JSON]`
+  - `mapforge var hash <map_id> [--context JSON]`
+  - `mapforge var preview <map_id> <var_id> [--context JSON]`
+- 校验项：`B-24 VAR overlay`。
+
 ### meta.json
 
 包含：
@@ -214,6 +238,12 @@ mapforge verify <id> --dyn [--json] [--out maps]
 mapforge dyn migrate <id> [--json] [--out maps]
 mapforge dyn verify <id> [--json] [--out maps]
 mapforge dyn show <id> [--json] [--out maps]
+mapforge var list <map_id> [--json] [--out maps]
+mapforge var show <map_id> <var_id> [--out maps]
+mapforge var write <map_id> <var_id> --file PATH [--out maps]
+mapforge var validate <map_id> [--var ID] [--context JSON|--context-file PATH] [--json] [--out maps]
+mapforge var hash <map_id> [--context JSON|--context-file PATH] [--json] [--out maps]
+mapforge var preview <map_id> <var_id> [--context JSON|--context-file PATH] [--scale N] [--json] [--out maps]
 mapforge rehash <id>|--all [--dry-run] [--out maps]
 mapforge validate <id> [--out maps]
 mapforge freeze <id> --by S [--out maps]
@@ -372,9 +402,10 @@ dsh web --no-open
 - P1：chunks/stride 8、稳定 game ID、实体 audit、regions/chokes/routes、validation、preview、地图 README 已完成。
 - 全库 hash profile：`dsh-map/hash/2`；`mapforge verify --all` 通过。
 - `smb1_1_1` v5：191×15，solid 550，platforms 65，pipes 6，jump links 274；S1→G1 35.4t / 21 jumps；content `sha256:6cabf67f…`。
-- `rpg_dungeon_2` v11：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C1 `[1,3]`、C2 `[8,15]`；4 regions、7 chokes、3 routes；纹理 22/201；content `sha256:0ff4355b…`、visual `sha256:54ecdb62…`。
+- `rpg_dungeon_2` v12：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201；content `sha256:5f4463a1…`、visual `sha256:ab5ed1a9…`、files `sha256:2a020d23…`。
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
-- M5 DYN/VAR/LOG、M6 多视角/UI 尚未完成。
+- M5：DYN/VAR 已完成；LOG 尚未完成。M6 多视角/UI 尚未完成。
+- VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
 
 ## 安全 / 文件访问（Security / file access）
 

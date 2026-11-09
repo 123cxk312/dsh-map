@@ -29,12 +29,12 @@
 - M4：CSV / JSON / TMX / LDtk 导入。
 - P0：校准强制、内容 bbox、tile 尺度、感知去重、语义地形。
 - P1：chunks 存储/stride 8、稳定 game ID、实体 audit、regions/chokes/routes、validation、preview、地图 README。
-- M5（DYN/VAR/LOG）和 M6（多视角/UI）未完成。
+- M5：DYN/VAR 已完成；LOG 尚未完成。M6（多视角/UI）未完成。
 
 ### 当前地图
 
 - `smb1_1_1` v5：191×15，solid 550，platforms 65，pipes 6，jump links 274，unknown 0；S1→G1 35.4t / 21 jumps；`game=super_mario_bros`；`screen=[1200,970]`，`affine2d [75,0,38,0,70,7]`；`hash=sha256:6cabf67f…`（profile 2）。
-- `rpg_dungeon_2` v11：14×18，tile 64，origin `[0,0]`，canvas `896×1152`，walkable 124，coverage `{canvas:1, content:0.798, walkable:0.617}`；`game=rpg_maker_vxace_dungeon`；`screen=[1660,1725]`，`affine2d [64,0,446,0,64,255]`；C1 `[1,3]`、C2 `[8,15]`；4 regions、7 chokes、3 routes；纹理 22/201（merged 179，auditPairs 0）；`content=sha256:0ff4355b…`，`visual=sha256:54ecdb62…`。
+- `rpg_dungeon_2` v12：14×18，tile 64，origin `[0,0]`，canvas `896×1152`，walkable 124，coverage `{canvas:1, content:0.798, walkable:0.617}`；`game=rpg_maker_vxace_dungeon`；`screen=[1660,1725]`，`affine2d [64,0,446,0,64,255]`；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201（merged 179，auditPairs 0）；`content=sha256:5f4463a1…`，`visual=sha256:ab5ed1a9…`，`files=sha256:2a020d23…`，`dyn=sha256:c6d9f2b9…`。
 - `rpg_demo_01` v7：RPG Maker VX Ace `.rvdata2`，100×100，`game=rpg_maker_vxace_demo`，`none` 校准；6 regions、1 choke、3 routes；`hash=sha256:1bd1f68a…`（profile 2）。
 
 ### 当前视觉输出规则
@@ -74,7 +74,14 @@ src/map/
   calibrate.ts       从 visual/vision 推导 calibration
   audit.ts           实体审计补齐/缺失统计
   derive.ts          regions/chokes/routes/distances
-  validation-report.ts B-01..B-23
+  validation-report.ts B-01..B-24
+  static-boundary.ts  base/visual player 硬拦截
+  dyn-store.ts       dyn/state.json + dyn/player.png
+  dyn-migrate.ts     旧 player POI/visual 迁移到 dyn
+  var.ts             dsh-map/var/1 schema + 条件求值 + var_set_hash
+  var-store.ts       maps/<id>/var/*.json 读写
+  merge.ts           BASE+VAR 只读快照
+  var-preview.ts     VAR 预览
   preview.ts         SVG 调试图
   preview-image.ts   preview.png 叠加
   deliverables.ts    finalize
@@ -355,9 +362,12 @@ interface ValidationReport {
 - 静态/动态分层：`base` / `visual` 禁止 player；新增 `src/map/static-boundary.ts`，player POI 抛 `ERR_PLAYER_IN_BASE`，visual player 抛 `ERR_PLAYER_IN_VISUAL`；`MapStore.load` / `save` / `verify` 硬拦截。
 - 新增 `src/map/dyn-store.ts`：`dyn/state.json` + `dyn/player.png`，`dyn_hash` 绑定 `base_hash`、actors 与 sprite 字节；`dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest。
 - 新增 `src/map/dyn-migrate.ts` 与 `mapforge dyn migrate`：从旧 `base.pois` / `visual.json` / `visual.bin` / `visual.png` 提取 player，重建 visual（schema `dsh-map/visual/3`），写 dyn，重派生并重算 hash。
-- `visual_hash` 升到 `dsh-map/visual-hash/2`，只覆盖静态 NPC；新增 B-23 static/dyn boundary；`mapforge verify --dyn` / `dyn verify`。
+- `visual_hash` 升到 `dsh-map/visual-hash/2`，只覆盖静态 NPC；新增 B-23 static/dyn boundary、B-24 VAR overlay；`mapforge verify --dyn` / `dyn verify` / `var validate`。
 - `rpg_dungeon_2` 完成迁移：version 11→12，player C1 从 base/visual 移入 `dyn/`，content/visual/files/set hash 一次性变更；其余 11 张图不变。
 - `buildImageMap` 的 player seed / 自动检测结果路由到 dyn，静态 atlas / `map.characters.png` 只保留 NPC；README 重建命令从 dyn 读取 player seed。
+- 新增 `src/map/var.ts` / `var-store.ts` / `merge.ts` / `var-preview.ts`：`dsh-map/var/1` 条件覆盖补丁，第一版 scope `quest|save`，支持 `all/any/not` + quest/save/flag。
+- VAR 按 priority 排序，同一 tile/entity/portal/region 冲突抛 `ERR_VAR_CONFLICT`；`var_set_hash` 使用稳定 key 排序，`BASE+VAR` 合并为只读快照，`var/**` 不进入 files hash。
+- 新增 `mapforge var list|show|write|validate|hash|preview` 与 B-24 VAR overlay；`rpg_dungeon_2/var/q12_done.json` 示例：Q12 完成后打开 `[5,3]` 东墙。
 
 ### 2026-11-08
 
@@ -375,13 +385,13 @@ interface ValidationReport {
 - P0：内容 bbox 裁切、origin 归一、固定 64 网格、感知去重、语义地形、tile 尺度证据。
 - P1-1/P1-2：全库 chunks 存储 + stride 8；旧根目录层一次性迁移。
 - P1-3/P1-4：自动 regions/chokes/routes/distances/region adjacency；配置覆盖优先。
-- P1-5：validation.json（B-01..B-23）。
+- P1-5：validation.json（B-01..B-24）。
 - P1-6/P1-10：每图 README、preview.png、preview.svg。
 - P1-7：实体/区域/choke/route audit；meta 增加 tool/timestamps/validation。
 - P1-8：coverage 改为 `{canvas, content, walkable}`。
 - P1-9：game 稳定 ID；rpg `rpg_maker_vxace_dungeon`，smb1 `super_mario_bros`，rpg_demo `rpg_maker_vxace_demo`。
 - 最终地图：rpg_dungeon_2 v11、smb1_1_1 v5、rpg_demo_01 v7；全库 rehash 到 profile 2，validation 0 fail。
-- 当前门禁：150 tests、typecheck、build、validate、verify 通过。
+- 当前门禁：221 tests、typecheck、build、validate、verify 通过。
 
 ### 2026-11-07
 

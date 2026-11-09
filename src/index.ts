@@ -44,6 +44,8 @@ export {
   geometryHash,
   hashProfileOf,
   hashSpec,
+  isDynPath,
+  isVarPath,
   HASH_PROFILE,
   sha256,
 } from './map/hash.ts';
@@ -98,6 +100,45 @@ export type { DynBundle, DynIssue, DynVerifyReport } from './map/dyn-store.ts';
 export { PlayerInStaticError, playerBaseIssues, playerVisualIssues } from './map/static-boundary.ts';
 export { migratePlayerToDyn } from './map/dyn-migrate.ts';
 export type { PlayerMigrationResult } from './map/dyn-migrate.ts';
+export {
+  VAR_SCHEMA,
+  VarError,
+  assertNoVarConflicts,
+  evaluateWhen,
+  parseVarContext,
+  parseVarPatch,
+  selectActiveVars,
+  varSetHash,
+} from './map/var.ts';
+export type {
+  QuestState,
+  VarChunkDiff,
+  VarContext,
+  VarEntityGroup,
+  VarEntityPatch,
+  VarPatch,
+  VarPortalPatch,
+  VarRegionPatch,
+  VarScope,
+  VarSet,
+  VarTileDiff,
+  VarWhen,
+} from './map/var.ts';
+export {
+  VAR_DIR,
+  listVarIds,
+  loadActiveVarSet,
+  loadAllVars,
+  loadVar,
+  varDir,
+  varPath,
+  varSetAt,
+  writeVar,
+} from './map/var-store.ts';
+export { mergeVarSet } from './map/merge.ts';
+export type { VarMergedMap } from './map/merge.ts';
+export { writeVarPreview } from './map/var-preview.ts';
+export type { VarPreviewResult } from './map/var-preview.ts';
 export type {
   AtlasEntry,
   BuildImageOptions,

@@ -7,6 +7,8 @@ import type { BaseMap, BinaryLayers, Issue, Pos } from './types.ts';
 export interface ValidateOptions {
   checkReachability?: boolean;
   visualHash?: string | null;
+  /** Merged BASE+VAR snapshots intentionally differ from the frozen BASE. */
+  skipFreezeCheck?: boolean;
 }
 
 function binariesOf(layers: BinaryLayers): { walkable?: Uint8Array; solid?: Uint8Array; terrain?: Uint8Array } {
@@ -161,7 +163,7 @@ export function validateBase(base: BaseMap, layers: BinaryLayers = {}, options: 
     });
   }
 
-  if (base.meta.status === 'completed') {
+  if (base.meta.status === 'completed' && options.skipFreezeCheck !== true) {
     if (!base.meta.freeze_hash) {
       issues.push({
         path: 'meta.freeze_hash',
