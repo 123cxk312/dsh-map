@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  candidateFromActor,
   evaluateDynCandidate,
   gatePersistence,
   gateRelevance,
@@ -47,6 +48,25 @@ test('relevance gate drops low-value facts but keeps hard targets', () => {
   assert.equal(gateRelevance(candidate({ relevance: 0.5 })).keep, true);
   assert.equal(gateRelevance(candidate({ relevance: 0, threat: true })).keep, true);
   assert.equal(gateRelevance(candidate({ relevance: 0, objective: true })).keep, true);
+});
+
+test('candidateFromActor maps DYN facts into gate inputs', () => {
+  const candidate = candidateFromActor(
+    {
+      id: 'R1',
+      kind: 'resource',
+      pos: [2, 2],
+      state: 'current',
+      conf: 0.9,
+      version: 3,
+      last_seen: 100,
+    },
+    115,
+  );
+  assert.equal(candidate.observations, 3);
+  assert.equal(candidate.age, 15);
+  assert.equal(candidate.resource, true);
+  assert.equal(evaluateDynCandidate(candidate).keep, true);
 });
 
 test('evaluateDynCandidate applies gates in order', () => {

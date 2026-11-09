@@ -1,3 +1,5 @@
+import type { DynActor } from '../core/hash/types.ts';
+
 export type DynGate = 'sensor' | 'semantic' | 'persistence' | 'relevance';
 
 export interface DynCandidate {
@@ -142,6 +144,26 @@ export function evaluateDynCandidate(
     if (!decision.keep) return decision;
   }
   return { keep: true, gate: 'relevance', reason: 'keep' };
+}
+
+export function candidateFromActor(actor: DynActor, at: number): DynCandidate {
+  const seen = actor.last_seen ?? actor.observed_at ?? actor.updated_at;
+  const hard =
+    actor.blocking === true ||
+    actor.kind === 'resource' ||
+    actor.kind === 'hazard' ||
+    actor.kind === 'event';
+  return {
+    kind: actor.kind,
+    conf: actor.conf ?? 1,
+    observations: actor.version ?? 1,
+    ...(seen === undefined ? {} : { age: Math.max(0, at - seen) }),
+    ...(actor.blocking === undefined ? {} : { blocking: actor.blocking }),
+    relevance: hard ? 0.8 : 0.5,
+    threat: actor.kind === 'enemy' || actor.kind === 'hazard',
+    objective: actor.kind === 'event',
+    resource: actor.kind === 'resource',
+  };
 }
 
 export const DYN_GATE_DEFAULTS = DEFAULTS;

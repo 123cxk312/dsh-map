@@ -137,12 +137,23 @@ export { sweepDynState } from './map/dyn-sweep.ts';
 export type { DynSweepOptions, DynSweepResult } from './map/dyn-sweep.ts';
 export {
   DYN_GATE_DEFAULTS,
+  candidateFromActor,
   evaluateDynCandidate,
   gatePersistence,
   gateRelevance,
   gateSemantic,
   gateSensor,
 } from './map/dyn-gates.ts';
+export {
+  DynPromotionError,
+  demoteDynActor,
+  promoteDynActor,
+} from './map/dyn-promote.ts';
+export type {
+  DynDemoteResult,
+  DynPromoteOptions,
+  DynPromoteResult,
+} from './map/dyn-promote.ts';
 export type {
   DynCandidate,
   DynGate,

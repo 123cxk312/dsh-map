@@ -2688,7 +2688,7 @@ maps/<map_id>/var/
 ~/.dsh/dsh-map/sessions/<session_id>/dyn.db
 ```
 
-> 当前落地（2026-11-09）：DYN V2 使用 `maps/<id>/dyn/state.json`（schema `dsh-map/dyn/2`，兼容读 `dyn/1`），未引入 SQLite；已补 `DynWriter`、`dyn sweep` 与四道纯函数闸；提升/降级、归档留待后续阶段。
+> 当前落地（2026-11-09）：DYN V2 使用 `maps/<id>/dyn/state.json`（schema `dsh-map/dyn/2`，兼容读 `dyn/1`），未引入 SQLite；已补 `DynWriter`、`dyn sweep`、四道纯函数闸与显式 `dyn promote/demote`；自动提升规则、归档留待后续阶段。
 
 表：`dyn_facts`、`dyn_conflicts`、`dyn_meta`。
 

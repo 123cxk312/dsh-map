@@ -154,6 +154,69 @@ test('CLI dyn sweep removes expired actors and logs dyn_expire', async () => {
   }
 });
 
+test('CLI dyn candidates/promote/demote', async () => {
+  const dir = await tempDir();
+  try {
+    const init = run(['init', 'cli_dyn_promote', '--preset', 'empty', '--width', '8', '--height', '8', '--out', dir]);
+    assert.equal(init.status, 0, init.stderr);
+    const actorFile = join(dir, 'rx1.json');
+    await writeFile(
+      actorFile,
+      `${JSON.stringify(
+        {
+          id: 'RX1',
+          kind: 'resource',
+          pos: [2, 2],
+          state: 'current',
+          conf: 0.9,
+          version: 3,
+          ttl: 3600,
+          last_seen: Math.floor(Date.now() / 1000),
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    assert.equal(run(['dyn', 'set', 'cli_dyn_promote', 'RX1', '--file', actorFile, '--add', '--out', dir]).status, 0);
+
+    const candidates = run(['dyn', 'candidates', 'cli_dyn_promote', '--json', '--out', dir]);
+    assert.equal(candidates.status, 0, candidates.stderr);
+    const candidateReport = JSON.parse(candidates.stdout) as {
+      candidates: Array<{ id: string; keep: boolean }>;
+    };
+    assert.equal(candidateReport.candidates[0]?.id, 'RX1');
+
+    const promote = run([
+      'dyn', 'promote', 'cli_dyn_promote', 'RX1',
+      '--var', 'dyn_rx1',
+      '--when', JSON.stringify({ quest: 'Q', state: 'done' }),
+      '--name', 'Chest',
+      '--out', dir,
+    ]);
+    assert.equal(promote.status, 0, promote.stderr);
+    assert.match(promote.stdout, /DYN PROMOTE cli_dyn_promote\/RX1/);
+    const vars = run(['var', 'list', 'cli_dyn_promote', '--json', '--out', dir]);
+    assert.equal(vars.status, 0, vars.stderr);
+    const varReport = JSON.parse(vars.stdout) as { var_ids: string[] };
+    assert.deepEqual(varReport.var_ids, ['dyn_rx1']);
+
+    const demote = run(['dyn', 'demote', 'cli_dyn_promote', 'RX1', '--out', dir]);
+    assert.equal(demote.status, 0, demote.stderr);
+    assert.match(demote.stdout, /state=last_known/);
+
+    const actions = run(['log', 'list', 'cli_dyn_promote', '--type', 'action_result', '--json', '--out', dir]);
+    assert.equal(actions.status, 0, actions.stderr);
+    const actionReport = JSON.parse(actions.stdout) as { events: Array<{ payload?: { action?: string } }> };
+    assert.equal(actionReport.events.length, 2);
+    assert.deepEqual(
+      actionReport.events.map((event) => event.payload?.action).sort(),
+      ['dyn_demote', 'dyn_promote'],
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('CLI dyn upgrade rewrites legacy dyn/1 to dyn/2', async () => {
   const dir = await tempDir();
   try {

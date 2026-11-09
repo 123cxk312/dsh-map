@@ -56,8 +56,9 @@
 - 新写入 schema 为 `dsh-map/dyn/2`；`dyn/1` 只读兼容。`dyn/2` actor 支持 `kind/state/conf/ttl/observed_at/last_seen/updated_at/zone/source/version/blocking`。
 - `base.entities.spawns` 只保留出生点；`base.entities.pois` 和 `visual.json.characters` 中禁止出现 `player`。
 - 迁移：`mapforge dyn migrate <map_id>`；升级旧 dyn：`mapforge dyn upgrade <map_id>`；校验：`mapforge dyn verify <map_id>` 或 `mapforge verify <map_id> --dyn`。
-- 写事实：`mapforge dyn set|move|remove|apply|expire|sweep`；所有写入使用 `expected_rev` + actor `version`，冲突抛 `ERR_DYN_CONFLICT`。
+- 写事实：`mapforge dyn set|move|remove|apply|expire|sweep|candidates|promote|demote`；所有写入使用 `expected_rev` + actor `version`，冲突抛 `ERR_DYN_CONFLICT`。
 - `dyn sweep` 把 TTL 投影落盘并写 `dyn_write` / `dyn_expire`；`DynWriter` 在进程内按地图串行批量写入。
+- `dyn promote` 需要 `--var` 与 `--when`，写新的 VAR 文件；`dyn demote` 将 actor 置为 `last_known`。
 - `WorldSnapshot` 会把 BASE（可叠加 VAR）与 DYN 组合成只读视图；`nav` 省略 `from` 时默认主角位置。
 
 ## VAR

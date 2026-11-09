@@ -21,6 +21,8 @@ import {
 } from '../map/dyn-facts.ts';
 import { loadDynState, updateDynState, verifyDyn, writeDynState } from '../map/dyn-store.ts';
 import { sweepDynState } from '../map/dyn-sweep.ts';
+import { demoteDynActor, promoteDynActor } from '../map/dyn-promote.ts';
+import { candidateFromActor, evaluateDynCandidate } from '../map/dyn-gates.ts';
 import { sha256 } from '../map/hash.ts';
 import { appendLog, listLogEvents, loadLogEvents, tailLogEvents, verifyLog } from '../map/log-store.ts';
 import { computeLogMetrics } from '../map/log-metrics.ts';
@@ -37,7 +39,15 @@ import {
   loadVar,
   writeVar,
 } from '../map/var-store.ts';
-import { varSetHash, parseVarContext, parseVarPatch, type VarSet } from '../map/var.ts';
+import {
+  varSetHash,
+  parseVarContext,
+  parseVarPatch,
+  type VarEntityGroup,
+  type VarScope,
+  type VarSet,
+  type VarWhen,
+} from '../map/var.ts';
 import { writeVarPreview } from '../map/var-preview.ts';
 import {
   buildMapSetManifest,
@@ -91,6 +101,9 @@ Usage:
   mapforge dyn apply <id> --file PATH [--expected-rev N] [--out DIR]
   mapforge dyn expire <id> [--at T] [--out DIR]
   mapforge dyn sweep <id> [--at T] [--json] [--out DIR]
+  mapforge dyn candidates <id> [--at T] [--json] [--out DIR]
+  mapforge dyn promote <id> <actor> --var ID --when JSON|--when-file PATH [--scope quest|save] [--group GROUP] [--priority N] [--name NAME] [--out DIR]
+  mapforge dyn demote <id> <actor> [--expected-rev N] [--at T] [--json] [--out DIR]
   mapforge dyn upgrade <id> [--out DIR]
   mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out DIR]
   mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out DIR]
@@ -220,7 +233,7 @@ function buildCliSafeFs(
 ): SafeFs {
   const readRoots = [
     ...(explicitInput === undefined ? [] : [explicitInput]),
-    ...['input', 'stitched', 'overrides', 'spec', 'manifest', 'file', 'context-file', 'payload-file'].flatMap((key) => {
+    ...['input', 'stitched', 'overrides', 'spec', 'manifest', 'file', 'context-file', 'payload-file', 'when-file'].flatMap((key) => {
       const value = values[key];
       return typeof value === 'string' ? [value] : [];
     }),
@@ -398,7 +411,7 @@ async function logOrWarn(
   store: MapStore,
   mapId: string,
   event: {
-    type: 'dyn_write' | 'dyn_expire' | 'entity_despawn';
+    type: 'dyn_write' | 'dyn_expire' | 'entity_despawn' | 'action_result';
     payload: Record<string, unknown>;
   },
 ): Promise<void> {
@@ -762,6 +775,148 @@ async function runDynExpire(
   }
   for (const actor of changedActors) {
     await logOrWarn(store, id, { type: 'dyn_write', payload: dynActorPayload(actor) });
+  }
+}
+
+async function runDynCandidates(
+  store: MapStore,
+  id: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const dyn = await loadDynState(store, id);
+  if (dyn === undefined) {
+    if (values.json === true) console.log(JSON.stringify({ map_id: id, candidates: [] }, null, 2));
+    else console.log(`DYN CANDIDATES ${id} NONE`);
+    return;
+  }
+  const at = nowFrom(values);
+  const candidates = dyn.state.actors.map((actor) => {
+    const candidate = candidateFromActor(actor, at);
+    return { actor, candidate, decision: evaluateDynCandidate(candidate) };
+  });
+  if (values.json === true) {
+    console.log(
+      JSON.stringify(
+        {
+          map_id: id,
+          at,
+          candidates: candidates.map(({ actor, decision }) => ({
+            id: actor.id,
+            kind: actor.kind,
+            keep: decision.keep,
+            gate: decision.gate,
+            reason: decision.reason,
+          })),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  console.log(`DYN CANDIDATES ${id} count=${candidates.length} at=${at.toFixed(3)}`);
+  for (const { actor, decision } of candidates) {
+    console.log(`${actor.id} ${actor.kind} ${decision.keep ? 'keep' : 'drop'} gate=${decision.gate} reason=${decision.reason}`);
+  }
+}
+
+async function runDynPromote(
+  store: MapStore,
+  id: string,
+  actorId: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const varId = str(values.var);
+  if (varId === undefined) throw new Error('--var is required for dyn promote');
+  const whenValue = str(values.when);
+  const whenFile = str(values['when-file']);
+  if (whenValue !== undefined && whenFile !== undefined) {
+    throw new Error('use either --when or --when-file, not both');
+  }
+  let whenRaw: unknown;
+  if (whenFile !== undefined) {
+    whenRaw = await readJsonInput(store, whenFile);
+  } else if (whenValue !== undefined) {
+    try {
+      whenRaw = JSON.parse(whenValue);
+    } catch {
+      throw new Error('--when must be valid JSON');
+    }
+  } else {
+    throw new Error('--when or --when-file is required for dyn promote');
+  }
+  if (whenRaw === null || typeof whenRaw !== 'object' || Array.isArray(whenRaw)) {
+    throw new Error('--when must be a JSON object');
+  }
+  const scope = str(values.scope);
+  if (scope !== undefined && scope !== 'quest' && scope !== 'save') {
+    throw new Error('--scope must be quest or save');
+  }
+  const group = str(values.group) as VarEntityGroup | undefined;
+  const result = await promoteDynActor(store, id, actorId, {
+    varId,
+    when: whenRaw as VarWhen,
+    ...(scope === undefined ? {} : { scope: scope as VarScope }),
+    ...(int(values.priority) === undefined ? {} : { priority: int(values.priority)! }),
+    ...(group === undefined ? {} : { group }),
+    ...(str(values.name) === undefined ? {} : { name: str(values.name)! }),
+  });
+  if (values.json === true) {
+    console.log(JSON.stringify(result, null, 2));
+  } else {
+    console.log(
+      `DYN PROMOTE ${id}/${actorId} var=${result.var_id} group=${result.group} path=${result.path}`,
+    );
+  }
+  await logOrWarn(store, id, {
+    type: 'action_result',
+    payload: {
+      action: 'dyn_promote',
+      ok: true,
+      var_id: result.var_id,
+      actor_id: actorId,
+      group: result.group,
+    },
+  });
+}
+
+async function runDynDemote(
+  store: MapStore,
+  id: string,
+  actorId: string,
+  values: Record<string, unknown>,
+): Promise<void> {
+  const result = await demoteDynActor(store, id, actorId, {
+    ...(int(values['expected-rev']) === undefined
+      ? {}
+      : { expectedRev: int(values['expected-rev'])! }),
+    now: nowFrom(values),
+  });
+  if (values.json === true) {
+    console.log(
+      JSON.stringify(
+        {
+          map_id: id,
+          actor_id: actorId,
+          changed: result.changed,
+          state: result.actor.state ?? 'current',
+          rev: result.state.rev,
+          dyn_hash: result.state.dyn_hash ?? null,
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    console.log(
+      `DYN DEMOTE ${id}/${actorId} changed=${result.changed} state=${result.actor.state ?? 'current'} rev=${result.state.rev} hash=${result.state.dyn_hash ?? 'none'}`,
+    );
+  }
+  if (result.changed) {
+    await logOrWarn(store, id, {
+      type: 'action_result',
+      payload: { action: 'dyn_demote', ok: true, actor_id: actorId },
+    });
   }
 }
 
@@ -1279,6 +1434,11 @@ async function main(): Promise<void> {
       limit: { type: 'string' },
       from: { type: 'string' },
       to: { type: 'string' },
+      when: { type: 'string' },
+      'when-file': { type: 'string' },
+      scope: { type: 'string' },
+      priority: { type: 'string' },
+      group: { type: 'string' },
       var: { type: 'string' },
       context: { type: 'string' },
       'context-file': { type: 'string' },
@@ -1361,6 +1521,18 @@ async function main(): Promise<void> {
     }
     if (sub === 'sweep') {
       await runDynSweep(store, id, values);
+      return;
+    }
+    if (sub === 'candidates') {
+      await runDynCandidates(store, id, values);
+      return;
+    }
+    if (sub === 'promote') {
+      await runDynPromote(store, id, requirePositional(positionals, 3, 'actor id'), values);
+      return;
+    }
+    if (sub === 'demote') {
+      await runDynDemote(store, id, requirePositional(positionals, 3, 'actor id'), values);
       return;
     }
     if (sub === 'upgrade') {

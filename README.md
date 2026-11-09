@@ -69,6 +69,7 @@ src/
     dyn-writer.ts     进程内按地图串行批量写入
     dyn-sweep.ts      TTL 落盘（last_known / 删除过期）
     dyn-gates.ts      四道纯函数闸
+    dyn-promote.ts    DYN → VAR 提升 / last_known 降级
     world.ts          WorldSnapshot（BASE + VAR + DYN 只读视图）
     log.ts            dsh-map/log/1 事件 schema 与校验
     log-store.ts      append-only JSONL、seq/查询/verify
@@ -183,6 +184,9 @@ maps/<map_id>/dyn/player.png   # 主角精灵（可选）
 - `dyn sweep` 把 TTL 投影落盘（`current → last_known`、删除过期 actor），并写 `dyn_write` / `dyn_expire` LOG；置信度衰减本身仍由读取时投影，不重复写入。
 - `DynWriter` 在进程内按地图串行批量写入；跨进程仍遵循同一 `map_id` 单写者规则。
 - `dyn-gates` 提供四道纯函数闸（传感器/语义/持久性/决策相关性），供后续 Vision Adapter 或运行时写入使用。
+- `dyn candidates` 用当前 actor 的 `version` 作为观测次数代理，输出四道闸的 keep/drop 判断。
+- `dyn promote` 把稳定的 DYN 实体提升为新的 VAR 文件：必须显式给 `--var` 和 `--when`，先检查 BASE/region/derived 保留 ID，不自动改 BASE；支持 `resource/hazard/npc/item/event` 等实体 kind。
+- `dyn demote` 把 actor 状态改为 `last_known`，用于人工降级；真正的过期删除仍由 `dyn sweep` 完成。
 - 写入使用乐观并在冲突时快速失败：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，绝不静默覆盖；冲突会写 `conflict` LOG 事件。
 - `WorldSnapshot` = BASE（可叠加 VAR）+ DYN 的只读视图。`map` / `card` / `near` / `search` 会看到 DYN actor；`nav` 省略 `from` 时默认从主角当前坐标出发，没有主角时回退到出生点。
 - `map` / `nav` 可传 `context: {quests, save, flags}` 激活 VAR；不传时只读 BASE+DYN。`mapforge preview` 支持 `--context` / `--context-file`。
@@ -302,6 +306,9 @@ mapforge dyn remove <id> <actor> [--expected-rev N] [--out maps]
 mapforge dyn apply <id> --file PATH [--expected-rev N] [--out maps]
 mapforge dyn expire <id> [--at T] [--out maps]
 mapforge dyn sweep <id> [--at T] [--json] [--out maps]
+mapforge dyn candidates <id> [--at T] [--json] [--out maps]
+mapforge dyn promote <id> <actor> --var ID --when JSON|--when-file PATH [--scope quest|save] [--group GROUP] [--priority N] [--name NAME] [--out maps]
+mapforge dyn demote <id> <actor> [--expected-rev N] [--at T] [--json] [--out maps]
 mapforge dyn upgrade <id> [--out maps]
 mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out maps]
 mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out maps]
@@ -587,7 +594,7 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `rpg_dungeon_2` v12：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201；content `sha256:5f4463a1…`、visual `sha256:ab5ed1a9…`、files `sha256:2a020d23…`。
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5：DYN/VAR/LOG V2 已完成；LOG 的轮转/压缩尚未完成。M6 多视角/UI 尚未完成。
-- DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep` 与四道纯函数闸。
+- DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。
 - LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。单文件、无轮转/压缩。
 - 本轮未重算既有地图的 `validation.json` / `files_hash`；11 张旧地图仍是 B-01..B-22，`rpg_dungeon_2` 是 B-01..B-24；代码已到 B-26，下次 `mapforge finalize <id>` 时补齐。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
