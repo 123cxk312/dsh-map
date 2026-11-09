@@ -106,12 +106,60 @@
 - 每次新增、删除或修改功能/文件/接口/目录结构后，必须同步更新 `PROJECT_OVERVIEW.md`。
 - `PROJECT_OVERVIEW.md` 是项目总览与变更记录；README 只保留使用说明。
 
-## Chat Memory 压缩
+## 任务收尾协议
 
-- 完成任务后，memory 只保留：Request、Outcome、Verification、Next。
-- 每条控制在 6–8 行；不写完整命令输出、逐步调试、临时路径、重复证据和已废弃尝试。
-- 必须记录可验证信息：地图版本、关键文件、测试数、typecheck/build/validate/冒烟结果。
-- 没有未完成项时省略 Next；有风险时只写结论和下一步。
+每个任务结束前按顺序执行，**不要只依赖 opencode-mem 的 auto-capture**；auto-capture 是异步兜底，可能缺少 Verification/Next。
+
+### 1. 工程验证
+
+代码/配置/数据变更必须运行对应门禁：
+
+```powershell
+npm run typecheck
+npm test
+npm run build
+node lib/mapforge.js verify --all
+node tools/hash-acceptance.mjs maps/rpg_dungeon_2
+```
+
+- 涉及 MapSet/manifest 时再跑：
+  `node lib/mapforge.js manifest build` / `manifest verify` / `tools/verify-mapset.mjs --out maps`
+- 纯文档变更至少运行 `git diff --check`。
+- 记录**实际结果**：测试数、pass/fail、typecheck/build、verify 数量、关键 commit。
+- 测试失败或未验证时，不得写“已完成”；把失败写进 `Next`。
+
+### 2. 文档与提交
+
+- 修改功能/接口/目录/流程后，同步更新 `PROJECT_OVERVIEW.md`。
+- 提交前确认 `git status` clean；不要提交 `.work/`、`maps/` 产物、`.audit/`、凭据或日志。
+- commit message 使用 `feat|fix|test|docs|chore(scope): ...`。
+
+### 3. 显式写 memory
+
+任务完成后调用 `memory add`，不要等自动提取。固定四段，6–8 行：
+
+```text
+## Request
+<一句话：用户要什么>
+
+## Outcome
+<已完成什么；关键文件/接口；commit hash；未完成项明确写“未完成”>
+
+## Verification
+<实际命令结果：npm test 198/198、typecheck、build、verify 12/12、acceptance PASS、manifest verify OK>
+
+## Next
+<仅当有未完成/风险时写；没有就省略>
+```
+
+要求：
+
+- 只写可验证信息：commit、版本、文件路径、测试数、verify/acceptance 结果。
+- 不写完整命令输出、逐步调试、临时路径、重复证据、废弃尝试。
+- 不把密钥、cookie、auth token、绝对用户目录写进 memory。
+- `Outcome` 不要夸大；部分完成写“已完成 X，Y 未完成”。
+- 建议 tags：`dsh-map` + 领域标签（`security` / `mapset` / `hash` / `cli` / `vision` / `tests`）。
+- 未完成或需要用户决策的任务，`Next` 只写一条最重要的下一步。
 
 ## 交接格式
 

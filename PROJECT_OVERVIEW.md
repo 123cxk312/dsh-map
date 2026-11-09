@@ -357,6 +357,7 @@ interface ValidationReport {
 - Security Phase 1.6：库函数 `ERR_UNSAFE_FS_REQUIRED` 强制 SafeFs；`MapStore.list()` deprecated，生产根失败抛 `MAP_STORE_DEGRADED`；CLI/showcase 全部改用 `listWithStatus()`。
 - MapSet Phase A：新增 `src/core/hash/`（canonical/base/geometry/deps/cycle/edge/asset/dyn/mapset）；`geometry_hash` 排除 id/game；内容 hash 排除 dependencies/assets。
 - MapSet Phase B/C：新增 `src/map/manifest.ts` / `manifest-store.ts`；`mapforge manifest build|verify` 与 `verify --set`；`set_hash`/`manifest_hash` 分离；环检测抛 `ERR_CYCLIC_DEPENDENCY`；边界只校验物理层。
+- 任务收尾协议：`AGENTS.md` 增加显式 `memory add` 四段模板（Request/Outcome/Verification/Next）、工程门禁、文档/提交和脱敏规则；auto-capture 仅作异步兜底。
 - 新增 hash profile `dsh-map/hash/2`：content hash 物理删除 `hash/meta/version/name/ext` 及 meta 内 8 个元数据键；confidence/source/author 不再影响内容 hash。
 - 新增 `visual_hash` 语义投影（visual.bin terrain + characters），`freeze_hash = content + visual` 复合；`meta.files` 逐文件校验。
 - 新增 `mapforge verify` / `mapforge rehash`、`tools/verify-map.mjs`、B-19..B-22、`hash_spec`、每图 README 哈希规范。
