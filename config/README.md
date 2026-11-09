@@ -70,5 +70,6 @@
 
 - 真实日志：`maps/<map_id>/log/events.jsonl`，append-only JSONL，不写入 `config/`。
 - 事件必填 `seq/t/type/map_id/source/v`；`seq` 从 1 连续，`log verify` / B-26 会校验。
-- 命令：`mapforge log append|list|tail|verify`；DYN CLI 写入会自动追加 `dyn_write` / `dyn_expire` / `entity_despawn`。
-- `log/**` 不进入静态 files hash；第一版单文件，无轮转/压缩/回放。
+- 命令：`mapforge log append|list|tail|verify|replay|metrics`；DYN CLI 写入会自动追加 `dyn_write` / `dyn_expire` / `entity_despawn`，DYN 冲突追加 `conflict`。
+- `log replay` 只在内存中重建快照，不写 BASE/VAR/DYN；`log/**` 不进入静态 files hash。
+- 第一版单文件，无轮转/压缩。

@@ -2949,7 +2949,7 @@ LIMIT 100;
 ~/.dsh/dsh-map/sessions/<session_id>/log.jsonl
 ```
 
-> 当前落地（2026-11-09）：LOG V1 使用 `maps/<id>/log/events.jsonl` 单文件 append-only JSONL，已实现 seq/schema 校验、CLI 与 B-26；按天轮转、zstd 压缩、回放和指标留待后续阶段。
+> 当前落地（2026-11-09）：LOG V1 使用 `maps/<id>/log/events.jsonl` 单文件 append-only JSONL，已实现 seq/schema 校验、CLI、B-26、只读 `replay`（内存时光机）、`metrics` 与冲突事件；按天轮转、zstd 压缩留待后续阶段。
 
 ### 3.4.2 事件类型
 

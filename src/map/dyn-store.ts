@@ -13,6 +13,7 @@ import {
   type DynFactIssue,
   type DynUpdate,
 } from './dyn-facts.ts';
+import { appendLog } from './log-store.ts';
 import type { MapStore } from './store.ts';
 import type { BaseMap } from './types.ts';
 
@@ -207,10 +208,12 @@ export async function writeDynState(
   if (options.expectedRev !== undefined) {
     const current = await loadDynState(store, id);
     if (current === undefined || current.state.rev !== options.expectedRev) {
-      throw new DynError(
+      const conflict = new DynError(
         'ERR_DYN_CONFLICT',
         `expected dyn rev ${options.expectedRev}, found ${current?.state.rev ?? 'none'}`,
       );
+      await logDynConflict(store, id, conflict);
+      throw conflict;
     }
   }
   const factIssues = dynFactIssues(state);
@@ -254,6 +257,39 @@ export async function writeDynState(
   return withHash;
 }
 
+async function logDynConflict(
+  store: MapStore,
+  id: string,
+  error: unknown,
+): Promise<void> {
+  const code = (error as { code?: unknown }).code;
+  if (code !== 'ERR_DYN_CONFLICT') return;
+  const path = typeof (error as { path?: unknown }).path === 'string'
+    ? (error as { path: string }).path
+    : 'dyn.rev';
+  const captured = /^dyn\.([^.]+)/.exec(path)?.[1];
+  const actor = captured === undefined || captured === 'rev' ? '*' : captured;
+  const field = path.includes('.version') ? 'version' : 'rev';
+  try {
+    await appendLog(store, id, {
+      type: 'conflict',
+      source: 'system',
+      actor: 'dyn',
+      payload: {
+        entity_id: actor,
+        field,
+        values: {
+          code: 'ERR_DYN_CONFLICT',
+          message: error instanceof Error ? error.message : String(error),
+          path,
+        },
+      },
+    });
+  } catch {
+    // The conflict itself must still be reported even if the audit append fails.
+  }
+}
+
 export async function updateDynState(
   store: MapStore,
   id: string,
@@ -264,7 +300,13 @@ export async function updateDynState(
   if (bundle === undefined) {
     throw new DynError('DYN_NOT_FOUND', `no dyn/state.json for ${id}`);
   }
-  const next = applyDynUpdates(bundle.state, updates, options);
+  let next: DynState;
+  try {
+    next = applyDynUpdates(bundle.state, updates, options);
+  } catch (error) {
+    await logDynConflict(store, id, error);
+    throw error;
+  }
   return writeDynState(store, id, next, bundle.assets, {
     expectedRev: bundle.state.rev,
   });

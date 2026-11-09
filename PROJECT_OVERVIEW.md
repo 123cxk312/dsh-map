@@ -29,7 +29,7 @@
 - M4：CSV / JSON / TMX / LDtk 导入。
 - P0：校准强制、内容 bbox、tile 尺度、感知去重、语义地形。
 - P1：chunks 存储/stride 8、稳定 game ID、实体 audit、regions/chokes/routes、validation、preview、地图 README。
-- M5：DYN（V2 facts / WorldSnapshot）、VAR 与 LOG V1 已完成；LOG 轮转/压缩/回放未完成。M6（多视角/UI）未完成。
+- M5：DYN（V2 facts / WorldSnapshot）、VAR、LOG V2（append/replay/metrics/conflict）已完成；LOG 轮转/压缩未完成。M6（多视角/UI）未完成。
 
 ### 当前地图
 
@@ -82,6 +82,8 @@ src/map/
   world.ts           WorldSnapshot（BASE + VAR + DYN 只读视图）
   log.ts             dsh-map/log/1 事件 schema 与校验
   log-store.ts       append-only JSONL、seq/查询/verify
+  log-replay.ts      纯内存 replay（只读时光机）
+  log-metrics.ts     LOG 只读指标聚合
   var.ts             dsh-map/var/1 schema + 条件求值 + var_set_hash
   var-store.ts       maps/<id>/var/*.json 读写
   merge.ts           BASE+VAR 只读快照
@@ -329,7 +331,7 @@ interface ValidationReport {
 2. 角色 sprite 从单 tile 提取，极端情况下可能裁掉顶部几像素。
 3. `meta.files` 已记录并可经 `verify` / `tools/verify-map.mjs` 逐文件校验；日常 `load` 默认只对 completed 地图做 critical 校验，完整字节校验需显式 `verify --files`。
 4. `map_image` 通用错误码尚未完全统一。
-5. LOG 轮转/压缩/回放、DYN 写入队列/四道闸/提升、跨地图门/传送、多视角/UI、真实 DSH Web 全流程联调未完成。
+5. LOG 轮转/压缩、DYN 写入队列/四道闸/提升、跨地图门/传送、多视角/UI、真实 DSH Web 全流程联调未完成。
 6. `map.png` 已移除；需要无角色地形图时临时用 `renderMapImage(...,{characters:false})`。
 7. 网格推导的 `rmse=0` 是精确映射值，不是实测拟合残差。
 8. 旧布局地图必须先运行 `migrate-layout`；旧校准先运行 `calibrate`；旧 hash profile 用 `rehash` 升级。
@@ -376,8 +378,10 @@ interface ValidationReport {
 - 新增 `mapforge dyn show|list|set|move|remove|apply|expire|upgrade`；DYN 写入仍经 SafeFs，只允许 `maps/<id>/dyn/`。
 - 新增 `world.ts` WorldSnapshot（BASE + 可选 VAR + DYN 只读视图）；`MapIndex` 叠加 DYN actor，`map` / `card` / `near` / `search` / `preview` 读取它，`nav` 省略 `from` 时默认从主角出发并回退出生点；`map` / `nav` 支持 `context` 激活 VAR。
 - 新增 B-25 DYN facts、B-26 LOG integrity 校验；B-23 保持 static/dyn 边界。静态 BASE/VAR/hash 不变；既有地图的 `validation.json` 未重算（11 张为 B-01..B-22，`rpg_dungeon_2` 为 B-01..B-24），下次 `finalize` 时补齐到 B-26。
-- 新增 `src/map/log.ts` / `log-store.ts`：`dsh-map/log/1` JSONL 事件、append-only、seq 连续性、`log append/list/tail/verify`、B-26；`log/**` 不进入 files hash/MapSet/package。
-- DYN CLI 的 `set/move/remove/apply/expire` 自动写 `dyn_write` / `dyn_expire` / `entity_despawn` 事件；LOG 第一版单文件，轮转/压缩/回放留待后续。
+- 新增 `src/map/log.ts` / `log-store.ts`：`dsh-map/log/1` JSONL 事件、append-only、seq 连续性、`log append/list/tail/verify/replay/metrics`、B-26；`log/**` 不进入 files hash/MapSet/package。
+- DYN CLI 的 `set/move/remove/apply/expire` 自动写 `dyn_write` / `dyn_expire` / `entity_despawn` 事件；DYN 冲突追加 `conflict` 事件。
+- LOG V2 新增 `log replay`（纯内存只读时光机）与 `log metrics`；`dyn_write` payload 补齐 state/ttl/blocking/version/sprite/origin/时间戳，支持按 `--at` 重建 DYN facts。
+- LOG 第一版单文件，轮转/压缩留待后续；`log/**` 仍不进入静态 hash。
 - README 的“DSH Web 插件”章节改为面向用户的使用指南（安装/启用、地图根目录、插件配置、`map`/`nav`/`map_image`、DYN/VAR 行为、安全边界）；`package.json` description 与 `plugin/locale` 元数据同步为 BASE+VAR+DYN；`AGENTS.md` 明确插件使用说明统一写根目录 README。
 
 ### 2026-11-08
@@ -402,7 +406,7 @@ interface ValidationReport {
 - P1-8：coverage 改为 `{canvas, content, walkable}`。
 - P1-9：game 稳定 ID；rpg `rpg_maker_vxace_dungeon`，smb1 `super_mario_bros`，rpg_demo `rpg_maker_vxace_demo`。
 - 最终地图：rpg_dungeon_2 v11、smb1_1_1 v5、rpg_demo_01 v7；全库 rehash 到 profile 2，validation 0 fail。
-- 当前门禁：240 tests、typecheck、build、validate、verify 通过。
+- 当前门禁：242 tests、typecheck、build、validate、verify 通过。
 
 ### 2026-11-07
 

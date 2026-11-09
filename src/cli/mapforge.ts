@@ -13,6 +13,7 @@ import { finalizeMap } from '../map/deliverables.ts';
 import { applyDerived, deriveMap, loadRegionOverrides } from '../map/derive.ts';
 import { migratePlayerToDyn } from '../map/dyn-migrate.ts';
 import {
+  actorFactSource,
   actorOrigin,
   applyDynUpdates,
   evaluateDynActors,
@@ -21,6 +22,8 @@ import {
 import { loadDynState, updateDynState, verifyDyn, writeDynState } from '../map/dyn-store.ts';
 import { sha256 } from '../map/hash.ts';
 import { appendLog, listLogEvents, loadLogEvents, tailLogEvents, verifyLog } from '../map/log-store.ts';
+import { computeLogMetrics } from '../map/log-metrics.ts';
+import { replayLog } from '../map/log-replay.ts';
 import { LOG_EVENT_TYPES, type LogEventType, type LogSource } from '../map/log.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
@@ -90,6 +93,8 @@ Usage:
   mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out DIR]
   mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out DIR]
   mapforge log tail <map_id> [--limit N] [--json] [--out DIR]
+  mapforge log replay <map_id> [--at T] [--json] [--out DIR]
+  mapforge log metrics <map_id> [--json] [--out DIR]
   mapforge log verify <map_id> [--json] [--out DIR]
   mapforge var list <map_id> [--json] [--out DIR]
   mapforge var show <map_id> <var_id> [--out DIR]
@@ -364,13 +369,26 @@ async function readJsonInput(store: MapStore, file: string): Promise<unknown> {
 }
 
 function dynActorPayload(actor: DynActor): Record<string, unknown> {
+  const origin = actorOrigin(actor);
+  const factSource = actorFactSource(actor);
   return {
     id: actor.id,
     kind: actor.kind,
     pos: actor.pos,
+    state: actor.state ?? 'current',
     conf: actor.conf ?? 1,
-    source: typeof actor.source === 'string' ? actor.source : 'cli',
-    ...(actor.version === undefined ? {} : { version: actor.version }),
+    version: actor.version ?? 1,
+    ...(actor.ttl === undefined ? {} : { ttl: actor.ttl }),
+    ...(actor.blocking === undefined ? {} : { blocking: actor.blocking }),
+    ...(factSource === undefined ? {} : { source: factSource }),
+    ...(origin === undefined ? {} : { origin }),
+    ...(actor.zone === undefined ? {} : { zone: actor.zone }),
+    ...(actor.owner === undefined ? {} : { owner: actor.owner }),
+    ...(actor.scope === undefined ? {} : { scope: actor.scope }),
+    ...(actor.observed_at === undefined ? {} : { observed_at: actor.observed_at }),
+    ...(actor.last_seen === undefined ? {} : { last_seen: actor.last_seen }),
+    ...(actor.updated_at === undefined ? {} : { updated_at: actor.updated_at }),
+    ...(actor.sprite === undefined ? {} : { sprite: actor.sprite }),
   };
 }
 
@@ -888,6 +906,41 @@ async function runLogCommand(
         console.log(`${event.seq} ${event.t.toFixed(3)} ${event.type} ${event.source}${actor}`);
       }
     }
+    return;
+  }
+
+  if (sub === 'replay') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const loaded = await store.load(mapId);
+    const log = await loadLogEvents(store, mapId);
+    const result = replayLog(loaded, log, logTime(values.at, '--at'));
+    if (values.json === true) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(
+        `LOG REPLAY ${mapId} at=${result.at.toFixed(3)} applied=${result.applied} ignored=${result.ignored} actors=${result.actors.length} vars=${result.active_vars.length} last_seq=${result.last_seq ?? 'none'}`,
+      );
+      for (const fact of result.facts) {
+        console.log(
+          `${fact.actor.id} ${fact.actor.kind} ${fact.actor.pos[0]},${fact.actor.pos[1]} ${fact.state}${fact.expired ? ' expired' : ''} conf=${fact.conf.toFixed(2)}`,
+        );
+      }
+    }
+    return;
+  }
+
+  if (sub === 'metrics') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const log = await loadLogEvents(store, mapId);
+    const metrics = computeLogMetrics(log);
+    if (values.json === true) {
+      console.log(JSON.stringify(metrics, null, 2));
+    } else {
+      console.log(
+        `LOG METRICS ${mapId} events=${metrics.events} issues=${metrics.issues} seq=${metrics.first_seq ?? 'none'}..${metrics.last_seq ?? 'none'} dyn_write=${metrics.dyn_write} dyn_expire=${metrics.dyn_expire} conflicts=${metrics.conflicts}`,
+      );
+    }
+    if (metrics.issues > 0) process.exitCode = 1;
     return;
   }
 

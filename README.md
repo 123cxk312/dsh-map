@@ -69,6 +69,8 @@ src/
     world.ts          WorldSnapshot（BASE + VAR + DYN 只读视图）
     log.ts            dsh-map/log/1 事件 schema 与校验
     log-store.ts      append-only JSONL、seq/查询/verify
+    log-replay.ts     纯内存 replay（只读时光机）
+    log-metrics.ts    LOG 只读指标聚合
     var.ts            VAR schema、条件求值、var_set_hash
   import/             CSV / JSON / TMX / LDtk 导入
   nav/                A*、路线、平台图
@@ -219,6 +221,7 @@ maps/<map_id>/log/events.jsonl
 - 事件类型包括 `map_load/map_unload/var_activate/var_deactivate/dyn_write/dyn_expire/entity_spawn/entity_move/entity_despawn/poi_discover/route_request/route_result/action_result/ai_test/ai_label/profile_change/settings_change/conflict/error/degrade`。
 - `seq` 从 1 开始且连续；`log verify` 检查 JSON、schema、payload 必填字段和 seq 连续性。
 - DYN 的 `set/move/remove/apply/expire` CLI 会自动写 `dyn_write` / `dyn_expire` / `entity_despawn` 事件。
+- DYN 冲突（`ERR_DYN_CONFLICT`）会追加 `conflict` 事件，记录 `entity_id`、`field` 和错误信息。
 - LOG 写入失败不会回滚已完成的 DYN 写入，但 CLI 会输出 `E LOG` 并以非零退出码提示审计失败。
 - `map` / `nav` 工具目前只读，不写 LOG；LOG 不注入模型上下文。
 - `log/**` 不进入 `meta.files`、`files_hash`、MapSet manifest 或 package。
@@ -226,7 +229,11 @@ maps/<map_id>/log/events.jsonl
   - `mapforge log append <map_id> --type TYPE [--payload JSON|--payload-file PATH]`
   - `mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--limit N]`
   - `mapforge log tail <map_id> [--limit N]`
+  - `mapforge log replay <map_id> [--at T]`
+  - `mapforge log metrics <map_id>`
   - `mapforge log verify <map_id>`
+- `log replay` 是纯只读时光机：只在内存中按 seq 应用 `dyn_write` / `entity_move` / `entity_despawn` / `dyn_expire` / `var_activate` / `var_deactivate`，输出某时刻的 actors/facts，不写回 BASE、VAR 或 DYN。
+- `log metrics` 输出事件总数、类型分布、DYN 写入/过期、冲突和错误计数。
 - 校验项：`B-26 LOG integrity`。
 - 第一版单文件、未做按天轮转/zstd 压缩/回放；这些是 LOG 后续阶段。
 
@@ -291,6 +298,8 @@ mapforge dyn upgrade <id> [--out maps]
 mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out maps]
 mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out maps]
 mapforge log tail <map_id> [--limit N] [--json] [--out maps]
+mapforge log replay <map_id> [--at T] [--json] [--out maps]
+mapforge log metrics <map_id> [--json] [--out maps]
 mapforge log verify <map_id> [--json] [--out maps]
 mapforge var list <map_id> [--json] [--out maps]
 mapforge var show <map_id> <var_id> [--out maps]
@@ -550,9 +559,9 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `smb1_1_1` v5：191×15，solid 550，platforms 65，pipes 6，jump links 274；S1→G1 35.4t / 21 jumps；content `sha256:6cabf67f…`。
 - `rpg_dungeon_2` v12：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201；content `sha256:5f4463a1…`、visual `sha256:ab5ed1a9…`、files `sha256:2a020d23…`。
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
-- M5：DYN/VAR/LOG V1 已完成；LOG 的轮转/压缩/回放尚未完成。M6 多视角/UI 尚未完成。
+- M5：DYN/VAR/LOG V2 已完成；LOG 的轮转/压缩尚未完成。M6 多视角/UI 尚未完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容。
-- LOG V1 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify` 与 B-26；单文件、无轮转/压缩/回放。
+- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。单文件、无轮转/压缩。
 - 本轮未重算既有地图的 `validation.json` / `files_hash`；11 张旧地图仍是 B-01..B-22，`rpg_dungeon_2` 是 B-01..B-24；代码已到 B-26，下次 `mapforge finalize <id>` 时补齐。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, tempDir } from './helpers.ts';
@@ -76,11 +76,50 @@ test('CLI log append/list/tail/verify and DYN write logging', async () => {
     assert.equal(report.first_seq, 1);
     assert.equal(report.last_seq, 2);
 
+    const mapDir = join(dir, 'cli_log_map');
+    const baseBefore = await readFile(join(mapDir, 'base.json'));
+    const dynBefore = await readFile(join(mapDir, 'dyn', 'state.json'));
+    const replay = run(['log', 'replay', 'cli_log_map', '--at', '9999999999', '--json', '--out', dir]);
+    assert.equal(replay.status, 0, replay.stderr);
+    const replayed = JSON.parse(replay.stdout) as {
+      applied: number;
+      actors: Array<{ id: string; kind: string }>;
+    };
+    assert.equal(replayed.applied, 1);
+    assert.deepEqual(replayed.actors.map((actor) => actor.id), ['C1']);
+    assert.deepEqual(await readFile(join(mapDir, 'base.json')), baseBefore);
+    assert.deepEqual(await readFile(join(mapDir, 'dyn', 'state.json')), dynBefore);
+
+    const metrics = run(['log', 'metrics', 'cli_log_map', '--json', '--out', dir]);
+    assert.equal(metrics.status, 0, metrics.stderr);
+    const metricReport = JSON.parse(metrics.stdout) as {
+      events: number;
+      dyn_write: number;
+      conflicts: number;
+    };
+    assert.equal(metricReport.events, 2);
+    assert.equal(metricReport.dyn_write, 1);
+    assert.equal(metricReport.conflicts, 0);
+
     const dynVerify = run(['dyn', 'verify', 'cli_log_map', '--json', '--out', dir]);
     assert.equal(dynVerify.status, 0, dynVerify.stderr);
     const dynReport = JSON.parse(dynVerify.stdout) as { log: { id: string; status: string } };
     assert.equal(dynReport.log.id, 'B-26');
     assert.equal(dynReport.log.status, 'pass');
+
+    const conflict = run([
+      'dyn', 'move', 'cli_log_map', 'C1', '2,2', '--expected-rev', '1', '--out', dir,
+    ]);
+    assert.equal(conflict.status, 1);
+    assert.match(conflict.stderr, /ERR_DYN_CONFLICT/);
+    const conflicts = run(['log', 'list', 'cli_log_map', '--type', 'conflict', '--json', '--out', dir]);
+    assert.equal(conflicts.status, 0, conflicts.stderr);
+    const conflictReport = JSON.parse(conflicts.stdout) as {
+      events: Array<{ type: string; payload?: { entity_id?: string } }>;
+    };
+    assert.equal(conflictReport.events.length, 1);
+    assert.equal(conflictReport.events[0]?.type, 'conflict');
+    assert.equal(conflictReport.events[0]?.payload?.entity_id, '*');
   } finally {
     await cleanup(dir);
   }
