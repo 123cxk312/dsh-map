@@ -5,8 +5,8 @@ const ALLOWED: Record<
   { movement: Movement[]; canonical: CoordType[]; interaction: string[]; view: string[] }
 > = {
   top_down: {
-    movement: ['grid4', 'grid8', 'free2d'],
-    canonical: ['grid2d', 'world2d'],
+    movement: ['grid4', 'grid8', 'free2d', 'hex'],
+    canonical: ['grid2d', 'world2d', 'hex2d'],
     interaction: ['proximity', 'mouse'],
     view: ['top_down'],
   },
@@ -146,6 +146,28 @@ export function defaultProfile(canonical: CoordType): MapProfile {
       abilities: ['jump'],
       interaction: 'proximity',
       view: 'side_view',
+      canonical,
+    };
+  }
+  if (canonical === 'isometric2d') {
+    return {
+      perspective: 'isometric',
+      movement: 'grid8',
+      gravity: false,
+      abilities: [],
+      interaction: 'proximity',
+      view: 'isometric',
+      canonical,
+    };
+  }
+  if (canonical === 'hex2d') {
+    return {
+      perspective: 'top_down',
+      movement: 'hex',
+      gravity: false,
+      abilities: [],
+      interaction: 'proximity',
+      view: 'top_down',
       canonical,
     };
   }

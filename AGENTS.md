@@ -106,6 +106,11 @@
 - LOG 轮转只允许 `log rotate`：把活动文件整段移入 `log/parts/part-NNNNNN.jsonl` 后清空活动文件；`seq` 跨分段连续，读取端必须按 part 序号 + 活动文件顺序合并。
 - LOG 压缩只允许 `log compress`：保留最近 `--keep` 段原文，压缩前写盘并解压逐字节比对，校验通过才删除源文件；编码优先 zstd，运行时无 zstd 时回退 gzip。
 - `append` 遇到损坏日志必须拒绝；`rotate` 遇到损坏日志同样拒绝，不允许切分坏数据。
+- 视角层（`src/view/`）只做 canonical → 屏幕投影，不修改 BASE/VAR/DYN/LOG；查询和路线仍返回 canonical 坐标。
+- 视图 id 固定为 `top_down|isometric|hex|side_view`；默认可由 `coord.type` / `profile.view` 推断，显式 `--view` 优先。
+- `RenderFrame` 必须确定性：仅由 BASE/VAR/DYN 快照与显式选项决定，禁止时间戳、随机数、locale 相关排序；图元顺序和坐标舍入必须稳定。
+- `mapforge view` 纯只读，只写 stdout；`preview --view` 只允许写 `preview.png` / `preview.svg`（不进 `files_hash`），不得写 BASE/VAR/DYN/LOG。
+- 等距为 2:1 菱形，六边形为 flat-top odd-q，侧视使用 `solid` 层；新增视图必须补投影/边界/确定性测试。
 - 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
 
 ### 视觉建图输出契约

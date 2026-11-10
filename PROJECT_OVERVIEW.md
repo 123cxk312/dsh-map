@@ -36,7 +36,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 ## 3. 当前状态
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
-- 测试：**266 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
+- 测试：**275 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -58,6 +58,7 @@ dyn/2 rev=2  dyn_hash sha256:0aae90f6…
 src/
   core/hash/        规范化 JSON、SHA-256、hash profile
   map/              store、schema、derive、merge、world、dyn-*、var-*、log-*
+  view/             ViewProfile、四视图投影、RenderFrame、SVG
   nav/              astar/dijkstra、平台图、route
   query/            MapIndex、实体解析
   card/             Map Card 渲染
@@ -69,7 +70,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              262 条测试
+tests/              275 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -83,7 +84,7 @@ DSH 工具：
 | `nav` | route / reach / nearest / why（默认使用 DYN 主角） |
 | `map_image` | 截图 → BASE + visual + map.characters.png + dyn/player.png |
 
-CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`、`var *`、`log *`、`manifest *`、`rehash/validate/freeze`。
+CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`、`var *`、`log *`、`manifest *`、`view/preview`、`rehash/validate/freeze`。
 
 错误码：`MAP_*`、`FS_*`、`ERR_DYN_*`、`ERR_VAR_*`、`IMAGE_*`；未知错误为 `INTERNAL`。
 
@@ -94,13 +95,14 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - DYN 提升到 VAR 必须显式 `dyn promote`（`--var` + `--when`），校验 BASE/region/derived 保留 ID，不自动改 BASE；`dyn demote` 只置 `last_known`。
 - DYN 候选闸为四道纯函数（sensor / semantic / persistence / relevance），不写文件。
 - LOG 追加写单文件 + `parts/` 分段；`log rotate` 切段后 `seq` 跨段连续，`log compress` 保留最近 N 段原文、压缩段写盘后逐字节校验；replay 为纯内存只读，`--context` 使用调用时 VAR 集合，不是历史快照。
+- 视角层只做 canonical → 屏幕投影，不改 BASE/VAR/DYN/LOG；`RenderFrame` 仅由快照与显式选项决定，四视图共用同一套路线/实体/DYN 叠加。
 - 外部服务必须懒解析：`apply()` 不固化 `approval`，每次请求实时 `ctx.get('approval')`，避免晚挂载导致 `FS_APPROVAL_UNAVAILABLE`；服务缺失仍 fail closed。
 
 ## 7. 已知限制
 
 - LOG 按段保留，暂无按天归档/摘要压缩（`log compress --keep` 需手动执行）。
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
-- M6 多视角/UI 未完成；预览仍是单一俯视 SVG/PNG。
+- M6 核心视角层已完成；Map Card V2、单文件 HTML viewer、`grid_fp` / `point_click` 视图仍待做。默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
 - 跨地图门/传送未实现。
 - 同一 `map_id` 仍要求单写者（进程内由 `DynWriter` 串行）。
 - 历史回放不能还原当时的 VAR 激活快照。
@@ -109,6 +111,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 
 ### 2026-11-10
 
+- M6 核心视角层：`src/view/` 的 `ViewProfile`、`RenderFrame`、四视图投影（top_down/isometric/hex/side_view）、确定性 SVG；新增只读 `mapforge view` 与 `preview --view`；修复 `defaultProfile` 对 `isometric2d` / `hex2d` 的默认 profile；275 tests。
 - LOG V2 轮转/压缩：`log rotate/compress/segments`；分段 `parts/part-NNNNNN.jsonl`，跨段 seq 连续；zstd 压缩（无 zstd 回退 gzip），写盘后解压逐字节校验；`list/tail/replay/metrics/verify` 自动读取全部分段；266 tests。
 - 修复插件审批时序 Bug：`apply()` 改为懒解析 approval，新增 3 条回归测试（晚挂载可写、双主角报 `IMAGE_MULTIPLE_PLAYERS`、无服务仍 fail closed）；262 tests。
 - `rpg_dungeon_2` 升级到 `dyn/2`（rev=2，`dyn_hash=sha256:0aae90f6…`）；静态 hash 不变。
@@ -143,7 +146,7 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 ## 10. 下一步
 
 1. 真实 DSH Web 全流程手工联调收尾（M6 前置）。
-2. M6 多视角/UI：ViewProfile/RenderFrame、等距/六边形/侧视渲染、Map Card V2、viewer。
+2. M6 UI 收尾：Map Card V2、单文件 HTML viewer、`grid_fp` / `point_click` 视图。
 3. LOG 按天归档/摘要与保留策略（`rotate/compress` 已可用）。
 4. DYN 自动提升规则与归档。
 5. 跨地图门/传送。

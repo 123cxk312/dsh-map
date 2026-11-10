@@ -17,6 +17,7 @@ import {
   actorOrigin,
   applyDynUpdates,
   evaluateDynActors,
+  type DynFactView,
   type DynUpdate,
 } from '../map/dyn-facts.ts';
 import { loadDynState, updateDynState, verifyDyn, writeDynState } from '../map/dyn-store.ts';
@@ -39,6 +40,13 @@ import { replayLog } from '../map/log-replay.ts';
 import { LOG_EVENT_TYPES, type LogEventType, type LogSource } from '../map/log.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
+import { computePlatformRoute } from '../nav/platform.ts';
+import { computeRoute } from '../nav/route.ts';
+import { MapIndex } from '../query/index.ts';
+import { buildRenderFrame } from '../view/frame.ts';
+import { resolveViewId } from '../view/project.ts';
+import { frameToSvg } from '../view/svg.ts';
+import type { RenderViewId } from '../view/types.ts';
 import { runValidationReport } from '../map/validation-report.ts';
 import { mergeVarSet } from '../map/merge.ts';
 import {
@@ -65,7 +73,7 @@ import {
   verifyMapSet,
   writeMapSetManifest,
 } from '../map/manifest.ts';
-import type { BaseMap } from '../map/types.ts';
+import type { BaseMap, LoadedMap, Pos } from '../map/types.ts';
 import { formatIssues, validateBase } from '../map/validate.ts';
 import { buildVisionMapFromVideo } from '../vision/index.ts';
 import type { CropSpec, OriginSpec, TileLabel, TileSize, VisionConfig } from '../vision/types.ts';
@@ -134,7 +142,9 @@ Usage:
   mapforge rehash <id> [--all] [--dry-run] [--out DIR]
   mapforge validate <id> [--out DIR]
   mapforge freeze <id> [--by S] [--out DIR]
-  mapforge preview <id> [--scale N] [--at T] [--context JSON|--context-file PATH] [--file PATH] [--out DIR]
+  mapforge view <id> [--view top_down|isometric|hex|side_view] [--scale N] [--padding N]
+                       [--from REF --to REF] [--at T] [--svg|--json] [--out DIR]
+  mapforge preview <id> [--view ID] [--scale N] [--at T] [--context JSON|--context-file PATH] [--file PATH] [--out DIR]
   mapforge status <id> [--out DIR]
   mapforge list [--out DIR]
 
@@ -374,6 +384,29 @@ function nowFrom(values: Record<string, unknown>): number {
   const at = float(values.at);
   if (at === undefined) throw new Error('--at must be a number of seconds');
   return at;
+}
+
+function viewRoute(
+  loaded: LoadedMap,
+  from: string,
+  to: string,
+  facts: readonly DynFactView[],
+): Pos[] | undefined {
+  const index = new MapIndex(loaded, { dyn: facts });
+  try {
+    if (loaded.base.profile.movement === 'platformer') {
+      const result = computePlatformRoute(index, from, to);
+      if (!result.found) return undefined;
+      return result.platforms
+        .map((id) => loaded.base.entities.platforms?.find((platform) => platform.id === id))
+        .filter((platform): platform is NonNullable<typeof platform> => platform !== undefined)
+        .map((platform) => [platform.pos[0] + platform.size[0] / 2, platform.pos[1]] as Pos);
+    }
+    const result = computeRoute(index, from, to);
+    return result.found ? result.path : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function pointText(value: string): [number, number] {
@@ -1024,6 +1057,17 @@ function logType(value: string | undefined): LogEventType | undefined {
   return value as LogEventType;
 }
 
+const RENDER_VIEWS: readonly RenderViewId[] = ['top_down', 'isometric', 'hex', 'side_view'];
+
+function renderView(value: unknown): RenderViewId | undefined {
+  const id = str(value);
+  if (id === undefined) return undefined;
+  if (!RENDER_VIEWS.includes(id as RenderViewId)) {
+    throw new Error(`--view must be one of ${RENDER_VIEWS.join('|')}`);
+  }
+  return id as RenderViewId;
+}
+
 function logTime(value: unknown, label: string): number | undefined {
   if (value === undefined) return undefined;
   const parsed = float(value);
@@ -1472,6 +1516,9 @@ async function main(): Promise<void> {
       freeze: { type: 'boolean' },
       by: { type: 'string' },
       scale: { type: 'string' },
+      view: { type: 'string' },
+      padding: { type: 'string' },
+      svg: { type: 'boolean' },
       file: { type: 'string' },
       crop: { type: 'string' },
       tile: { type: 'string' },
@@ -2098,6 +2145,48 @@ async function main(): Promise<void> {
     return;
   }
 
+  if (command === 'view') {
+    const id = requirePositional(positionals, 1, 'map id');
+    if (values.svg === true && values.json === true) {
+      throw new Error('use either --svg or --json, not both');
+    }
+    const loaded = await store.load(id);
+    const dyn = await loadDynState(store, id);
+    const facts =
+      dyn === undefined ? [] : evaluateDynActors(dyn.state.actors, nowFrom(values));
+    const view = renderView(values.view) ?? resolveViewId(loaded.base);
+    const scale = int(values.scale);
+    if (scale !== undefined && scale <= 0) throw new Error('--scale must be positive');
+    const padding = float(values.padding);
+    if (padding !== undefined && padding < 0) throw new Error('--padding must be non-negative');
+    const from = str(values.from);
+    const to = str(values.to);
+    if ((from === undefined) !== (to === undefined)) {
+      throw new Error('use --from and --to together');
+    }
+    const route =
+      from !== undefined && to !== undefined
+        ? viewRoute(loaded, from, to, facts)
+        : undefined;
+    const frame = buildRenderFrame(loaded, {
+      view,
+      ...(scale === undefined ? {} : { scale }),
+      ...(padding === undefined ? {} : { padding }),
+      ...(route === undefined ? {} : { route }),
+      dyn: facts,
+    });
+    if (values.svg === true) {
+      console.log(frameToSvg(frame));
+    } else if (values.json === true) {
+      console.log(JSON.stringify(frame, null, 2));
+    } else {
+      console.log(
+        `VIEW ${id} view=${view} size=${frame.width}x${frame.height} primitives=${frame.primitives.length} terrain=${frame.stats.terrain} entities=${frame.stats.entities} dyn=${frame.stats.dyn} route=${frame.stats.route}`,
+      );
+    }
+    return;
+  }
+
   if (command === 'preview') {
     const id = requirePositional(positionals, 1, 'map id');
     const loaded = await store.load(id);
@@ -2106,9 +2195,11 @@ async function main(): Promise<void> {
       const context = await varContextFrom(store, values);
       previewMap = mergeVarSet(loaded, await loadActiveVarSet(store, id, context));
     }
+    const view = renderView(values.view);
     const result = await writePreviewArtifacts(store, previewMap, {
       ...(int(values.scale) === undefined ? {} : { scale: int(values.scale)! }),
       ...(values.at === undefined ? {} : { now: nowFrom(values) }),
+      ...(view === undefined ? {} : { view }),
     });
     const target = str(values.file);
     if (target !== undefined) {

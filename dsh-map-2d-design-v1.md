@@ -1248,6 +1248,8 @@ interface InteractionAdapter {
 4. 第一人称的“鼠标交互”= 从相机/光标发 2D 射线，命中 `hotspot`/`wall`/`door`；地图仍是 2D 网格。
 5. 横版的“跳跃”= 平台图上的 `jump_link`，不是自由飞行；参数来自 AI 试跳/视觉反馈。
 
+> 当前落地（2026-11-10）：`src/view/` 已实现 `top_down` / `isometric` / `hex` / `side_view` 的 `ViewProfile` + `RenderFrame` 投影，`mapforge view` 只读输出 frame/SVG，`preview --view` 用同一 frame 渲染 PNG/SVG。`grid_fp` / `point_click` 视图、Map Card V2 与 HTML viewer 留待后续；投影只影响显示，查询仍返回 canonical 坐标。
+
 ### 1.14.3 横版/平台跳跃的地图逻辑
 
 **节点**：
@@ -6400,7 +6402,7 @@ E QA 全程挂在不变量上
 - [ ] 2h soak 0 崩溃；错误率 ≤0.1%。
 - [ ] 游戏 FPS 下降 ≤3%。
 - [ ] 内存 ≤250MB。
-- [ ] 全视角包（俯视/等距/横版/沙盒/第一人称/点击式/车道）端到端通过。
+- [ ] 全视角包（俯视/等距/横版/沙盒/第一人称/点击式/车道）端到端通过。（当前：俯视/等距/六边形/侧视核心投影已完成）
 - [ ] AI 自动学习/试跳/标注可运行；人工可纠正；可回滚。
 - [ ] 本地 VLM 下载后默认开启；可关闭；离线导入可用。
 - [ ] 安装/卸载脚本可用。

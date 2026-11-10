@@ -3,6 +3,9 @@ import sharp from 'sharp';
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
+import { buildRenderFrame } from '../view/frame.ts';
+import { frameToSvg } from '../view/svg.ts';
+import type { RenderViewId } from '../view/types.ts';
 import { evaluateDynActors, type DynFactView } from './dyn-facts.ts';
 import { loadDynState } from './dyn-store.ts';
 import { sha256 } from './hash.ts';
@@ -14,6 +17,8 @@ export interface PreviewOptions {
   route?: { from: string; to: string };
   /** Unix seconds used for DYN TTL projection. */
   now?: number;
+  /** Render a schematic view instead of compositing the source visual. */
+  view?: RenderViewId;
 }
 
 const COLORS = {
@@ -230,7 +235,19 @@ export async function writePreviewArtifacts(
   const elements = overlayElements(loaded, scale, path, facts);
   const svgPath = join(dir, 'preview.svg');
   const pngPath = join(dir, 'preview.png');
-  if (imageBytes !== undefined && imageWidth > 0 && imageHeight > 0) {
+  if (options.view !== undefined) {
+    const frame = buildRenderFrame(loaded, {
+      view: options.view,
+      // Explicit views are schematic: keep the default small unless the caller asks for a scale.
+      scale: options.scale ?? 8,
+      route: path,
+      dyn: facts,
+    });
+    const svg = frameToSvg(frame);
+    const png = await sharp(Buffer.from(svg)).png().toBuffer();
+    await store.safeFs.writeFileAtomic({ path: pngPath, mode: 'write', purpose: 'map' }, png);
+    await store.safeFs.writeFileAtomic({ path: svgPath, mode: 'write', purpose: 'map' }, `${svg}\n`);
+  } else if (imageBytes !== undefined && imageWidth > 0 && imageHeight > 0) {
     const overlaySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}">${elements}</svg>`;
     const vectorSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}"><image href="${imageName}" width="${imageWidth}" height="${imageHeight}"/>${elements}</svg>`;
     const baseImage = await sharp(imageBytes).png().toBuffer();
