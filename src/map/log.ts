@@ -73,6 +73,10 @@ export interface LogVerifyReport {
   readonly first_seq: number | null;
   readonly last_seq: number | null;
   readonly last_t: number | null;
+  /** Number of physical files read (parts + active). */
+  readonly segments?: number;
+  /** Number of compressed segments among `segments`. */
+  readonly compressed?: number;
   readonly issues: readonly LogIssue[];
 }
 

@@ -21,7 +21,7 @@
 BASE  静态世界：base.json + chunks/* + visual.json/bin/png + meta.json
 VAR   条件覆盖：var/<var_id>.json（when + chunks/entities/portals/regions）
 DYN   运行时事实：dyn/state.json（dyn/2）+ dyn/player.png
-LOG   追加事件：log/events.jsonl（append-only、seq、replay、metrics）
+LOG   追加事件：log/events.jsonl + log/parts/*（append-only、seq、rotate、compress、replay）
 
 WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 ```
@@ -36,7 +36,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 ## 3. 当前状态
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
-- 测试：**262 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
+- 测试：**266 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -93,12 +93,12 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - BASE 不存运行时人物；主角与动态角色只进 DYN，静态 NPC 进 BASE/visual。
 - DYN 提升到 VAR 必须显式 `dyn promote`（`--var` + `--when`），校验 BASE/region/derived 保留 ID，不自动改 BASE；`dyn demote` 只置 `last_known`。
 - DYN 候选闸为四道纯函数（sensor / semantic / persistence / relevance），不写文件。
-- LOG 单文件 append-only；replay 为纯内存只读，`--context` 使用调用时 VAR 集合，不是历史快照。
+- LOG 追加写单文件 + `parts/` 分段；`log rotate` 切段后 `seq` 跨段连续，`log compress` 保留最近 N 段原文、压缩段写盘后逐字节校验；replay 为纯内存只读，`--context` 使用调用时 VAR 集合，不是历史快照。
 - 外部服务必须懒解析：`apply()` 不固化 `approval`，每次请求实时 `ctx.get('approval')`，避免晚挂载导致 `FS_APPROVAL_UNAVAILABLE`；服务缺失仍 fail closed。
 
 ## 7. 已知限制
 
-- LOG 轮转/压缩未实现（单文件）。
+- LOG 按段保留，暂无按天归档/摘要压缩（`log compress --keep` 需手动执行）。
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 多视角/UI 未完成；预览仍是单一俯视 SVG/PNG。
 - 跨地图门/传送未实现。
@@ -109,6 +109,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 
 ### 2026-11-10
 
+- LOG V2 轮转/压缩：`log rotate/compress/segments`；分段 `parts/part-NNNNNN.jsonl`，跨段 seq 连续；zstd 压缩（无 zstd 回退 gzip），写盘后解压逐字节校验；`list/tail/replay/metrics/verify` 自动读取全部分段；266 tests。
 - 修复插件审批时序 Bug：`apply()` 改为懒解析 approval，新增 3 条回归测试（晚挂载可写、双主角报 `IMAGE_MULTIPLE_PLAYERS`、无服务仍 fail closed）；262 tests。
 - `rpg_dungeon_2` 升级到 `dyn/2`（rev=2，`dyn_hash=sha256:0aae90f6…`）；静态 hash 不变。
 - 真实 DSH Web 联调环境补齐：`.dsh-dev` 安装 commandcode provider、模型配置与凭证。
@@ -143,6 +144,6 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 
 1. 真实 DSH Web 全流程手工联调收尾（M6 前置）。
 2. M6 多视角/UI：ViewProfile/RenderFrame、等距/六边形/侧视渲染、Map Card V2、viewer。
-3. LOG 轮转/压缩。
+3. LOG 按天归档/摘要与保留策略（`rotate/compress` 已可用）。
 4. DYN 自动提升规则与归档。
 5. 跨地图门/传送。

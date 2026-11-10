@@ -24,7 +24,16 @@ import { sweepDynState } from '../map/dyn-sweep.ts';
 import { demoteDynActor, promoteDynActor } from '../map/dyn-promote.ts';
 import { candidateFromActor, evaluateDynCandidate } from '../map/dyn-gates.ts';
 import { sha256 } from '../map/hash.ts';
-import { appendLog, listLogEvents, loadLogEvents, tailLogEvents, verifyLog } from '../map/log-store.ts';
+import {
+  appendLog,
+  compressLog,
+  listLogEvents,
+  listLogSegments,
+  loadLogEvents,
+  rotateLog,
+  tailLogEvents,
+  verifyLog,
+} from '../map/log-store.ts';
 import { computeLogMetrics } from '../map/log-metrics.ts';
 import { replayLog } from '../map/log-replay.ts';
 import { LOG_EVENT_TYPES, type LogEventType, type LogSource } from '../map/log.ts';
@@ -110,6 +119,9 @@ Usage:
   mapforge log tail <map_id> [--limit N] [--json] [--out DIR]
   mapforge log replay <map_id> [--at T] [--context JSON|--context-file PATH] [--from REF --to REF] [--json] [--out DIR]
   mapforge log metrics <map_id> [--json] [--out DIR]
+  mapforge log rotate <map_id> [--json] [--out DIR]
+  mapforge log compress <map_id> [--keep N] [--json] [--out DIR]
+  mapforge log segments <map_id> [--json] [--out DIR]
   mapforge log verify <map_id> [--json] [--out DIR]
   mapforge var list <map_id> [--json] [--out DIR]
   mapforge var show <map_id> <var_id> [--out DIR]
@@ -1168,6 +1180,69 @@ async function runLogCommand(
     return;
   }
 
+  if (sub === 'rotate') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const report = await rotateLog(store, mapId);
+    if (values.json === true) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `LOG ROTATE ${mapId} rotated=${report.rotated} part=${report.part ?? 'none'} events=${report.events} bytes=${report.bytes}`,
+      );
+    }
+    return;
+  }
+
+  if (sub === 'compress') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const keep = int(values.keep);
+    if (keep !== undefined && keep < 0) throw new Error('--keep must be non-negative');
+    const report = await compressLog(store, mapId, {
+      ...(keep === undefined ? {} : { keep }),
+    });
+    if (values.json === true) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `LOG COMPRESS ${mapId} codec=${report.codec} compressed=${report.compressed.length} skipped=${report.skipped.length}`,
+      );
+      for (const file of report.compressed) console.log(`C ${file}`);
+      for (const file of report.skipped) console.log(`S ${file}`);
+    }
+    return;
+  }
+
+  if (sub === 'segments') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const segments = await listLogSegments(store, mapId);
+    const rows: Array<Record<string, unknown>> = [];
+    for (const segment of segments) {
+      const info = await store.safeFs.stat({
+        path: segment.path,
+        mode: 'stat',
+        purpose: 'map',
+      });
+      rows.push({
+        rel: segment.rel,
+        kind: segment.kind,
+        codec: segment.codec,
+        index: segment.index,
+        bytes: info.size,
+      });
+    }
+    if (values.json === true) {
+      console.log(JSON.stringify({ map_id: mapId, segments: rows }, null, 2));
+    } else {
+      console.log(`LOG SEGMENTS ${mapId} count=${rows.length}`);
+      for (const row of rows) {
+        console.log(
+          `${String(row.rel)} kind=${String(row.kind)} codec=${String(row.codec)} bytes=${String(row.bytes)}`,
+        );
+      }
+    }
+    return;
+  }
+
   if (sub === 'verify') {
     const mapId = requirePositional(positionals, 2, 'map id');
     const report = await verifyLog(store, mapId);
@@ -1175,7 +1250,7 @@ async function runLogCommand(
       console.log(JSON.stringify(report, null, 2));
     } else {
       console.log(
-        `LOG ${mapId} ${report.ok ? 'OK' : 'FAIL'} present=${report.present} events=${report.events} seq=${report.first_seq ?? 'none'}..${report.last_seq ?? 'none'}`,
+        `LOG ${mapId} ${report.ok ? 'OK' : 'FAIL'} present=${report.present} events=${report.events} seq=${report.first_seq ?? 'none'}..${report.last_seq ?? 'none'} segments=${report.segments ?? 0} compressed=${report.compressed ?? 0}`,
       );
       for (const issue of report.issues) {
         console.error(`E ${issue.code} ${issue.path}: ${issue.message}`);
@@ -1432,6 +1507,7 @@ async function main(): Promise<void> {
       until: { type: 'string' },
       'after-seq': { type: 'string' },
       limit: { type: 'string' },
+      keep: { type: 'string' },
       from: { type: 'string' },
       to: { type: 'string' },
       when: { type: 'string' },

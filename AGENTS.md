@@ -102,7 +102,10 @@
 - LOG 写入走 SafeFs；`log/**` 不进入 `meta.files` / `files_hash` / MapSet manifest / package。`log append` 发现已有日志损坏时拒绝继续写。
 - DYN CLI 写 DYN 后追加 LOG；LOG 失败不回滚 DYN，但必须输出 `E LOG` 并返回非零退出码，不能静默。
 - `log verify` / B-26 校验 JSON、schema、payload 必填字段和 seq 连续性；`log replay` 必须在内存中重建快照，只读，不得写 BASE/VAR/DYN；`--context` 只能把 VAR 合并进只读快照，`--from/--to` 只能计算路线；`log metrics` 只读聚合。
-- DYN `ERR_DYN_CONFLICT` 必须追加 `conflict` 事件；第一版不做日志轮转/压缩。
+- DYN `ERR_DYN_CONFLICT` 必须追加 `conflict` 事件。
+- LOG 轮转只允许 `log rotate`：把活动文件整段移入 `log/parts/part-NNNNNN.jsonl` 后清空活动文件；`seq` 跨分段连续，读取端必须按 part 序号 + 活动文件顺序合并。
+- LOG 压缩只允许 `log compress`：保留最近 `--keep` 段原文，压缩前写盘并解压逐字节比对，校验通过才删除源文件；编码优先 zstd，运行时无 zstd 时回退 gzip。
+- `append` 遇到损坏日志必须拒绝；`rotate` 遇到损坏日志同样拒绝，不允许切分坏数据。
 - 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
 
 ### 视觉建图输出契约

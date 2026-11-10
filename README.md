@@ -241,12 +241,15 @@ maps/<map_id>/log/events.jsonl
   - `mapforge log tail <map_id> [--limit N]`
   - `mapforge log replay <map_id> [--at T] [--context JSON|--context-file PATH] [--from REF --to REF]`
   - `mapforge log metrics <map_id>`
+  - `mapforge log rotate <map_id>`：把 `events.jsonl` 移入 `log/parts/part-NNNNNN.jsonl` 并清空活动文件
+  - `mapforge log compress <map_id> [--keep N]`：把较旧分段压缩为 `.jsonl.zst`（无 zstd 时回退 `.gz`），保留最近 N 段原文
+  - `mapforge log segments <map_id>`：列出活动文件与分段的大小/编码
   - `mapforge log verify <map_id>`
 - `log replay` 是纯只读时光机：只在内存中按 seq 应用 `dyn_write` / `entity_move` / `entity_despawn` / `dyn_expire` / `var_activate` / `var_deactivate`，输出某时刻的 actors/facts，不写回 BASE、VAR 或 DYN。
 - `log replay --context` 会把当前激活的 VAR 集合并入只读快照；`--from/--to` 可直接在回放快照上计算路线（不写任何文件）。
 - `log metrics` 输出事件总数、类型分布、DYN 写入/过期、冲突和错误计数。
 - 校验项：`B-26 LOG integrity`。
-- 第一版单文件、未做按天轮转/zstd 压缩/回放；这些是 LOG 后续阶段。
+- 轮转后 `seq` 跨分段连续；`list/tail/replay/metrics/verify` 自动读取全部分段。压缩写盘后会解压逐字节比对，通过才删除原文件；`verify` 同时报告分段数与压缩段数。
 
 ### meta.json
 
@@ -315,6 +318,9 @@ mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N]
 mapforge log tail <map_id> [--limit N] [--json] [--out maps]
 mapforge log replay <map_id> [--at T] [--context JSON|--context-file PATH] [--from REF --to REF] [--json] [--out maps]
 mapforge log metrics <map_id> [--json] [--out maps]
+mapforge log rotate <map_id> [--json] [--out maps]
+mapforge log compress <map_id> [--keep N] [--json] [--out maps]
+mapforge log segments <map_id> [--json] [--out maps]
 mapforge log verify <map_id> [--json] [--out maps]
 mapforge var list <map_id> [--json] [--out maps]
 mapforge var show <map_id> <var_id> [--out maps]
@@ -595,7 +601,7 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5：DYN/VAR/LOG V2 已完成；LOG 的轮转/压缩尚未完成。M6 多视角/UI 尚未完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。
-- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。单文件、无轮转/压缩。
+- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 266 tests。
 - 既有地图的 `validation.json` 已统一重算到 B-26；无日志时 B-26 为 skip。`validation.json` / `README.md` / `preview.*` 不进入 `files_hash`，静态 hash 未变。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
 - 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试，当前 262 tests。

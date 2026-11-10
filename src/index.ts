@@ -180,15 +180,29 @@ export type {
 } from './map/log.ts';
 export {
   LOG_MAX_EVENT_BYTES,
+  LOG_PARTS_DIR,
+  LOG_DEFAULT_ROTATE_BYTES,
   appendLog,
+  compressLog,
   listLogEvents,
+  listLogSegments,
   loadLogEvents,
+  logCompressionCodec,
   logDir,
+  logPartsDir,
   logPath,
+  rotateLog,
   tailLogEvents,
   verifyLog,
 } from './map/log-store.ts';
-export type { LogAppendInput, LogQuery } from './map/log-store.ts';
+export type {
+  LogAppendInput,
+  LogCodec,
+  LogCompressReport,
+  LogQuery,
+  LogRotateReport,
+  LogSegment,
+} from './map/log-store.ts';
 export { replayLog } from './map/log-replay.ts';
 export type { LogReplayOptions, LogReplayResult } from './map/log-replay.ts';
 export { computeLogMetrics } from './map/log-metrics.ts';

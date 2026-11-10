@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import * as zlib from 'node:zlib';
 import {
   LOG_DIR,
   LOG_FILE,
@@ -16,6 +17,21 @@ import {
 import type { MapStore } from './store.ts';
 
 export const LOG_MAX_EVENT_BYTES = 64 * 1024;
+export const LOG_PARTS_DIR = 'parts';
+export const LOG_DEFAULT_ROTATE_BYTES = 64 * 1024 * 1024;
+
+export type LogCodec = 'none' | 'zstd' | 'gzip';
+
+export interface LogSegment {
+  /** Path relative to the map log directory, e.g. `parts/part-000001.jsonl.zst`. */
+  readonly rel: string;
+  readonly path: string;
+  readonly kind: 'part' | 'active';
+  readonly codec: LogCodec;
+  /** Part index; 0 for the active file. */
+  readonly index: number;
+  readonly name: string;
+}
 
 export interface LogAppendInput {
   readonly type: LogEventType;
@@ -34,7 +50,30 @@ export interface LogQuery {
   readonly limit?: number;
 }
 
+export interface LogRotateReport {
+  readonly map_id: string;
+  readonly rotated: boolean;
+  readonly part: string | null;
+  readonly events: number;
+  readonly bytes: number;
+}
+
+export interface LogCompressReport {
+  readonly map_id: string;
+  readonly codec: Exclude<LogCodec, 'none'>;
+  readonly compressed: readonly string[];
+  readonly skipped: readonly string[];
+}
+
 const appendQueues = new Map<string, Promise<void>>();
+const PART_PATTERN = /^part-(\d{6})\.jsonl(?:\.(zst|gz))?$/;
+
+interface ZstdApi {
+  zstdCompressSync?: (data: Uint8Array) => Buffer;
+  zstdDecompressSync?: (data: Uint8Array) => Buffer;
+}
+
+const zstd = zlib as unknown as ZstdApi;
 
 function enqueue<T>(key: string, run: () => Promise<T>): Promise<T> {
   const previous = appendQueues.get(key) ?? Promise.resolve();
@@ -57,16 +96,91 @@ export function logPath(store: MapStore, mapId: string): string {
   return join(logDir(store, mapId), LOG_FILE);
 }
 
+export function logPartsDir(store: MapStore, mapId: string): string {
+  return join(logDir(store, mapId), LOG_PARTS_DIR);
+}
+
+export function logCompressionCodec(): Exclude<LogCodec, 'none'> {
+  return typeof zstd.zstdCompressSync === 'function' ? 'zstd' : 'gzip';
+}
+
+function encodeSegment(raw: Buffer, codec: Exclude<LogCodec, 'none'>): Buffer {
+  if (codec === 'zstd' && typeof zstd.zstdCompressSync === 'function') {
+    return zstd.zstdCompressSync(raw);
+  }
+  return zlib.gzipSync(raw);
+}
+
+function decodeSegment(raw: Buffer, codec: LogCodec): Buffer {
+  if (codec === 'none') return raw;
+  if (codec === 'zstd') {
+    if (typeof zstd.zstdDecompressSync !== 'function') {
+      throw new LogError('LOG_INVALID', 'log/parts', 'zstd is not available in this runtime');
+    }
+    return zstd.zstdDecompressSync(raw);
+  }
+  return zlib.gunzipSync(raw);
+}
+
+function codecFor(name: string): LogCodec {
+  if (name.endsWith('.zst')) return 'zstd';
+  if (name.endsWith('.gz')) return 'gzip';
+  return 'none';
+}
+
+export async function listLogSegments(store: MapStore, mapId: string): Promise<LogSegment[]> {
+  const dir = logDir(store, mapId);
+  if (!(await store.safeFs.exists({ path: dir, mode: 'stat', purpose: 'map' }))) return [];
+
+  const segments: LogSegment[] = [];
+  const entries = await store.safeFs.readdir({ path: dir, mode: 'read', purpose: 'map' });
+  for (const entry of entries) {
+    if (entry.isDirectory() && entry.name === LOG_PARTS_DIR) {
+      const partsDir = logPartsDir(store, mapId);
+      const parts = await store.safeFs.readdir({ path: partsDir, mode: 'read', purpose: 'map' });
+      for (const part of parts) {
+        if (!part.isFile()) continue;
+        const match = PART_PATTERN.exec(part.name);
+        if (match === null) continue;
+        segments.push({
+          rel: `${LOG_PARTS_DIR}/${part.name}`,
+          path: join(partsDir, part.name),
+          kind: 'part',
+          codec: codecFor(part.name),
+          index: Number(match[1]),
+          name: part.name,
+        });
+      }
+    }
+  }
+
+  segments.sort((a, b) => a.index - b.index);
+
+  const active = logPath(store, mapId);
+  if (await store.safeFs.exists({ path: active, mode: 'stat', purpose: 'map' })) {
+    segments.push({
+      rel: LOG_FILE,
+      path: active,
+      kind: 'active',
+      codec: 'none',
+      index: 0,
+      name: LOG_FILE,
+    });
+  }
+  return segments;
+}
+
 function parseLines(
   text: string,
   mapId: string,
+  label: string,
 ): { events: LogEvent[]; issues: LogIssue[] } {
   const events: LogEvent[] = [];
   const issues: LogIssue[] = [];
   const lines = text.split(/\r?\n/);
   for (const [index, line] of lines.entries()) {
     if (line.length === 0) continue;
-    const path = `log/${LOG_FILE}:${index + 1}`;
+    const path = `${label}:${index + 1}`;
     if (Buffer.byteLength(line) + 1 > LOG_MAX_EVENT_BYTES) {
       issues.push({
         code: 'LOG_EVENT_TOO_LARGE',
@@ -96,20 +210,35 @@ function parseLines(
 }
 
 export async function loadLogEvents(store: MapStore, mapId: string): Promise<LogBundle> {
-  const path = logPath(store, mapId);
-  const present = await store.safeFs.exists({ path, mode: 'stat', purpose: 'map' });
-  if (!present) {
+  const segments = await listLogSegments(store, mapId);
+  if (segments.length === 0) {
     return { map_id: mapId, present: false, events: [], issues: [] };
   }
-  const raw = await store.safeFs.readFile({ path, mode: 'read', purpose: 'map' });
-  const parsed = parseLines(raw.toString('utf8'), mapId);
-  const issues = [...parsed.issues, ...logEventIssues(parsed.events, mapId)];
-  return {
-    map_id: mapId,
-    present: true,
-    events: parsed.events,
-    issues,
-  };
+  const events: LogEvent[] = [];
+  const issues: LogIssue[] = [];
+  for (const segment of segments) {
+    const raw = await store.safeFs.readFile({
+      path: segment.path,
+      mode: 'read',
+      purpose: 'map',
+    });
+    let text: string;
+    try {
+      text = decodeSegment(raw, segment.codec).toString('utf8');
+    } catch (error) {
+      issues.push({
+        code: error instanceof LogError ? error.code : 'LOG_PARSE',
+        path: `log/${segment.rel}`,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      continue;
+    }
+    const parsed = parseLines(text, mapId, `log/${segment.rel}`);
+    events.push(...parsed.events);
+    issues.push(...parsed.issues);
+  }
+  issues.push(...logEventIssues(events, mapId));
+  return { map_id: mapId, present: true, events, issues };
 }
 
 export async function appendLog(
@@ -156,6 +285,114 @@ export async function appendLog(
   });
 }
 
+/**
+ * Move the active events.jsonl into parts/part-NNNNNN.jsonl.
+ * The active file is truncated afterwards; seq numbers continue across segments.
+ */
+export async function rotateLog(store: MapStore, mapId: string): Promise<LogRotateReport> {
+  return enqueue(store.dirFor(mapId), async () => {
+    const bundle = await loadLogEvents(store, mapId);
+    if (bundle.issues.length > 0) {
+      const first = bundle.issues[0]!;
+      throw new LogError(
+        'LOG_INVALID',
+        `${first.path}: ${first.message}`,
+        'refusing to rotate an invalid log',
+      );
+    }
+    const activePath = logPath(store, mapId);
+    if (!(await store.safeFs.exists({ path: activePath, mode: 'stat', purpose: 'map' }))) {
+      return { map_id: mapId, rotated: false, part: null, events: 0, bytes: 0 };
+    }
+    const raw = await store.safeFs.readFile({
+      path: activePath,
+      mode: 'read',
+      purpose: 'map',
+    });
+    if (bundle.events.length === 0) {
+      return { map_id: mapId, rotated: false, part: null, events: 0, bytes: raw.length };
+    }
+
+    const parts = (await listLogSegments(store, mapId)).filter((segment) => segment.kind === 'part');
+    const nextIndex = (parts[parts.length - 1]?.index ?? 0) + 1;
+    const name = `part-${String(nextIndex).padStart(6, '0')}.jsonl`;
+    const partsDir = logPartsDir(store, mapId);
+    await store.safeFs.mkdir({ path: partsDir, mode: 'write', purpose: 'map' });
+    const partPath = join(partsDir, name);
+    await store.safeFs.writeFileAtomic({ path: partPath, mode: 'write', purpose: 'map' }, raw);
+
+    const written = await store.safeFs.readFile({
+      path: partPath,
+      mode: 'read',
+      purpose: 'map',
+    });
+    if (!written.equals(raw)) {
+      throw new LogError('LOG_INVALID', `log/${LOG_PARTS_DIR}/${name}`, 'rotated part does not match active file');
+    }
+    await store.safeFs.writeFileAtomic({ path: activePath, mode: 'write', purpose: 'map' }, '');
+
+    return {
+      map_id: mapId,
+      rotated: true,
+      part: `${LOG_PARTS_DIR}/${name}`,
+      events: bundle.events.length,
+      bytes: raw.length,
+    };
+  });
+}
+
+/**
+ * Compress older parts; keeps the newest `keep` parts uncompressed.
+ * Every compressed file is decompressed and byte-compared before the source is removed.
+ */
+export async function compressLog(
+  store: MapStore,
+  mapId: string,
+  options: { keep?: number } = {},
+): Promise<LogCompressReport> {
+  return enqueue(store.dirFor(mapId), async () => {
+    const codec = logCompressionCodec();
+    const keep = Math.max(0, Math.trunc(options.keep ?? 1));
+    const parts = (await listLogSegments(store, mapId)).filter(
+      (segment) => segment.kind === 'part' && segment.codec === 'none',
+    );
+    parts.sort((a, b) => a.index - b.index);
+    const targets = keep === 0 ? parts : parts.slice(0, Math.max(0, parts.length - keep));
+    const compressed: string[] = [];
+    const skipped: string[] = [];
+    const partsDir = logPartsDir(store, mapId);
+
+    for (const part of targets) {
+      const raw = await store.safeFs.readFile({
+        path: part.path,
+        mode: 'read',
+        purpose: 'map',
+      });
+      const encoded = encodeSegment(raw, codec);
+      const name = `${part.name}.${codec === 'zstd' ? 'zst' : 'gz'}`;
+      const targetPath = join(partsDir, name);
+      await store.safeFs.writeFileAtomic(
+        { path: targetPath, mode: 'write', purpose: 'map' },
+        encoded,
+      );
+      const roundTrip = decodeSegment(
+        await store.safeFs.readFile({ path: targetPath, mode: 'read', purpose: 'map' }),
+        codec,
+      );
+      if (!roundTrip.equals(raw)) {
+        throw new LogError('LOG_INVALID', `log/${LOG_PARTS_DIR}/${name}`, 'compressed part failed round-trip check');
+      }
+      await store.safeFs.remove({ path: part.path, mode: 'write', purpose: 'map' });
+      compressed.push(`${LOG_PARTS_DIR}/${name}`);
+    }
+
+    for (const part of parts) {
+      if (!targets.includes(part)) skipped.push(`${LOG_PARTS_DIR}/${part.name}`);
+    }
+    return { map_id: mapId, codec, compressed, skipped };
+  });
+}
+
 function matchesQuery(event: LogEvent, query: LogQuery): boolean {
   if (query.type !== undefined) {
     const types = Array.isArray(query.type) ? query.type : [query.type];
@@ -195,6 +432,7 @@ export async function tailLogEvents(
 }
 
 export async function verifyLog(store: MapStore, mapId: string): Promise<LogVerifyReport> {
+  const segments = await listLogSegments(store, mapId);
   const bundle = await loadLogEvents(store, mapId);
   const first = bundle.events[0];
   const last = bundle.events[bundle.events.length - 1];
@@ -206,6 +444,8 @@ export async function verifyLog(store: MapStore, mapId: string): Promise<LogVeri
     first_seq: first?.seq ?? null,
     last_seq: last?.seq ?? null,
     last_t: last?.t ?? null,
+    segments: segments.length,
+    compressed: segments.filter((segment) => segment.codec !== 'none').length,
     issues: bundle.issues,
   };
 }
