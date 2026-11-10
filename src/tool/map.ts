@@ -3,6 +3,7 @@ import { renderCard } from '../card/index.ts';
 import { parseVarContext, type VarContext } from '../map/var.ts';
 import { loadWorldSnapshot } from '../map/world.ts';
 import { MapIndex } from '../query/index.ts';
+import type { RenderViewId } from '../view/types.ts';
 import type { ToolConfig, ToolDefinition, ToolExec, ToolResult } from './definitions.ts';
 import { OUTPUT_SCHEMA, renderResult } from './definitions.ts';
 import {
@@ -19,6 +20,7 @@ import {
 } from './helpers.ts';
 
 const MAP_OPS = ['status', 'list', 'card', 'near', 'search', 'where'] as const;
+const CARD_VIEWS: readonly RenderViewId[] = ['top_down', 'isometric', 'hex', 'side_view'];
 
 function contextArg(input: Record<string, unknown>): VarContext | undefined {
   return input.context === undefined ? undefined : parseVarContext(input.context);
@@ -139,10 +141,19 @@ async function card(
   });
   const focus = pointArg(input.focus);
   const regionId = stringArg(input.region);
+  const view = stringArg(input.view);
+  if (view !== undefined && !CARD_VIEWS.includes(view as RenderViewId)) {
+    return errorResult(
+      'BAD_REQUEST',
+      `unknown card view: ${view}`,
+      'map({op:"card", view:"top_down|isometric|hex|side_view"})',
+    );
+  }
   const text = renderCard(snapshot.map, {
     scope,
     ...(focus === undefined ? {} : { focus }),
     ...(regionId === undefined ? {} : { regionId }),
+    ...(view === undefined ? {} : { view: view as RenderViewId }),
     ...(snapshot.dyn === undefined
       ? {}
       : {
@@ -348,6 +359,11 @@ export function createMapDefinition(store: MapStore, config: ToolConfig = {}): T
       scope: { type: 'string', enum: ['brief', 'full', 'region'], description: 'Card scope.' },
       focus: { type: 'string', description: 'Entity id or "x,y" used to order card entries.' },
       region: { type: 'string', description: 'Region id for scope=region.' },
+      view: {
+        type: 'string',
+        enum: [...CARD_VIEWS],
+        description: 'Card VIEW line override: top_down|isometric|hex|side_view.',
+      },
       at: { type: 'string', description: 'Entity id or "x,y".' },
       radius: { type: 'number', description: 'Near radius in tiles. Default 8.' },
       kinds: { type: 'array', items: { type: 'string' }, description: 'Filter by kind/group.' },

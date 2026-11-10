@@ -42,6 +42,18 @@ test('map tool status/list/card/near/search/where', async () => {
     assert.match(card.text, /^\[MAP tool_map v1/);
     assert.equal(card.meta.scope, 'brief');
 
+    const isoCard = await handleMap(
+      { op: 'card', map_id: 'tool_map', scope: 'brief', view: 'isometric' },
+      store,
+    );
+    assert.match(isoCard.text, /^VIEW isometric projection=isometric tile=2x1 y-sort=true$/m);
+
+    const badView = await handleMap(
+      { op: 'card', map_id: 'tool_map', scope: 'brief', view: 'nope' },
+      store,
+    );
+    assert.match(badView.text, /^E BAD_REQUEST: unknown card view: nope/);
+
     const near = await handleMap({ op: 'near', map_id: 'tool_map', at: 'S1', radius: 6 }, store);
     assert.match(near.text, /^NEAR tool_map S1 r=6/);
     assert.match(near.text, /P1 shop "Iron Shop" \(4,4\)/);

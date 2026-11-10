@@ -1248,7 +1248,7 @@ interface InteractionAdapter {
 4. 第一人称的“鼠标交互”= 从相机/光标发 2D 射线，命中 `hotspot`/`wall`/`door`；地图仍是 2D 网格。
 5. 横版的“跳跃”= 平台图上的 `jump_link`，不是自由飞行；参数来自 AI 试跳/视觉反馈。
 
-> 当前落地（2026-11-10）：`src/view/` 已实现 `top_down` / `isometric` / `hex` / `side_view` 的 `ViewProfile` + `RenderFrame` 投影，`mapforge view` 只读输出 frame/SVG，`preview --view` 用同一 frame 渲染 PNG/SVG。`grid_fp` / `point_click` 视图、Map Card V2 与 HTML viewer 留待后续；投影只影响显示，查询仍返回 canonical 坐标。
+> 当前落地（2026-11-10）：`src/view/` 已实现 `top_down` / `isometric` / `hex` / `side_view` 的 `ViewProfile` + `RenderFrame` 投影，`mapforge view` 只读输出 frame/SVG，`preview --view` 用同一 frame 渲染 PNG/SVG。Map Card V2 增加 `VIEW` 元数据与 `view` 覆盖；`mapforge viewer` 生成单文件 HTML viewer（四视图切换、平移缩放、图层开关）。`grid_fp` / `point_click` 视图留待后续；投影只影响显示，查询仍返回 canonical 坐标。
 
 ### 1.14.3 横版/平台跳跃的地图逻辑
 

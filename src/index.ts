@@ -34,7 +34,13 @@ export {
 export type { DeriveOptions, DeriveResult } from './map/derive.ts';
 export { finalizeMap, writeMapReadme } from './map/deliverables.ts';
 export { writePreviewArtifacts } from './map/preview-image.ts';
-export { buildRenderFrame, createViewProjection, frameToSvg, resolveViewId } from './view/index.ts';
+export {
+  buildRenderFrame,
+  createViewProjection,
+  frameToSvg,
+  renderViewerHtml,
+  resolveViewId,
+} from './view/index.ts';
 export type {
   CellShape,
   FramePrimitive,
@@ -43,6 +49,7 @@ export type {
   RenderViewId,
   ViewProfile,
   ViewProjection,
+  ViewerOptions,
 } from './view/index.ts';
 export { runValidationReport, writeValidationReport } from './map/validation-report.ts';
 export type { ValidationCheck, ValidationReport } from './map/validation-report.ts';

@@ -43,6 +43,7 @@ test('brief card keeps section order and truncates long sections', () => {
     cursor = index;
   }
   assert.match(text, /^\[MAP card_map v1 \| 10x10 grid2d \| draft \| conf 0\.90\]/);
+  assert.match(text, /^VIEW top_down projection=orthographic tile=1x1 y-sort=false$/m);
   assert.match(text, /NOTE\n\+3 more; use near\/search/);
   assert.match(text, /RULE grid8 gravity=false corner=false fog=false team=1 build=1/);
 });
@@ -71,4 +72,9 @@ test('focus reorders entities by distance', () => {
   const firstPoi = text.slice(poiIndex + 5).split('\n')[0];
   assert.ok(firstPoi !== undefined);
   assert.match(firstPoi, /^P6 /);
+});
+
+test('card view override reports projected tile metadata', () => {
+  const text = renderCard(cardMap(), { scope: 'brief', view: 'isometric' });
+  assert.match(text, /^VIEW isometric projection=isometric tile=2x1 y-sort=true$/m);
 });

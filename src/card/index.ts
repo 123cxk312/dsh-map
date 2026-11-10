@@ -1,6 +1,8 @@
 import type { DynFactView } from '../map/dyn-facts.ts';
 import type { LoadedMap, Pos, Region } from '../map/types.ts';
 import { MapIndex, MapQueryError, type PointRef } from '../query/index.ts';
+import { createViewProjection, resolveViewId } from '../view/project.ts';
+import type { RenderViewId } from '../view/types.ts';
 
 export interface CardDynView {
   rev: number;
@@ -14,6 +16,8 @@ export interface CardOptions {
   regionId?: string;
   maxPerSection?: number;
   dyn?: CardDynView;
+  /** Override the inferred render view for the VIEW metadata line. */
+  view?: RenderViewId;
 }
 
 function pointInPolygon(point: Pos, polygon: Pos[]): boolean {
@@ -31,6 +35,10 @@ function pointInPolygon(point: Pos, polygon: Pos[]): boolean {
 
 function distance(a: Pos, b: Pos): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
 }
 
 function sectionLines<T extends { pos: Pos }>(
@@ -51,6 +59,9 @@ function sectionLines<T extends { pos: Pos }>(
 
 export function renderCard(map: LoadedMap, options: CardOptions = {}): string {
   const base = map.base;
+  const viewProfile = createViewProjection(base, {
+    view: options.view ?? resolveViewId(base),
+  }).profile;
   const index = new MapIndex(map, options.dyn === undefined ? {} : { dyn: options.dyn.facts });
   const scope = options.scope ?? 'brief';
   const max = Math.max(1, options.maxPerSection ?? (scope === 'brief' ? 3 : 20));
@@ -167,6 +178,9 @@ export function renderCard(map: LoadedMap, options: CardOptions = {}): string {
   if (region) header.push(`region=${region.id} "${region.name}"`);
   if (options.dyn !== undefined) header.push(`dyn rev=${options.dyn.rev}`);
   const lines: string[] = [`${header.join(' | ')}]`];
+  lines.push(
+    `VIEW ${viewProfile.id} projection=${viewProfile.projection} tile=${round3(viewProfile.tile.width / viewProfile.scale)}x${round3(viewProfile.tile.height / viewProfile.scale)} y-sort=${viewProfile.ySort}`,
+  );
 
   const sections: Array<[string, string[]]> = [
     ['SPAWN', spawns.lines],

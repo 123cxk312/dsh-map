@@ -34,22 +34,23 @@ function style(value: FrameStyle, defaultFill?: string): string {
 }
 
 function primitive(value: FramePrimitive): string {
+  const layer = ` data-layer="${value.layer}"`;
   switch (value.kind) {
     case 'rect':
-      return `<rect x="${fmt(value.x)}" y="${fmt(value.y)}" width="${fmt(value.width)}" height="${fmt(value.height)}"${style(value)}/>`;
+      return `<rect x="${fmt(value.x)}" y="${fmt(value.y)}" width="${fmt(value.width)}" height="${fmt(value.height)}"${layer}${style(value)}/>`;
     case 'polygon':
-      return `<polygon points="${points(value)}"${style(value)}/>`;
+      return `<polygon points="${points(value)}"${layer}${style(value)}/>`;
     case 'circle':
-      return `<circle cx="${fmt(value.cx)}" cy="${fmt(value.cy)}" r="${fmt(value.r)}"${style(value)}/>`;
+      return `<circle cx="${fmt(value.cx)}" cy="${fmt(value.cy)}" r="${fmt(value.r)}"${layer}${style(value)}/>`;
     case 'polyline':
-      return `<polyline points="${points(value)}"${style(value, 'none')}/>`;
+      return `<polyline points="${points(value)}"${layer}${style(value, 'none')}/>`;
     case 'text': {
       const anchor = value.anchor === undefined ? '' : ` text-anchor="${value.anchor}"`;
       const stroke =
         value.stroke === undefined
           ? ''
           : ` stroke="${escapeXml(value.stroke)}" stroke-width="${fmt(value.strokeWidth ?? 1)}" paint-order="stroke"`;
-      return `<text x="${fmt(value.x)}" y="${fmt(value.y)}" font-size="${fmt(value.size)}" font-family="monospace" fill="${escapeXml(value.fill)}"${stroke}${anchor}>${escapeXml(value.text)}</text>`;
+      return `<text x="${fmt(value.x)}" y="${fmt(value.y)}" font-size="${fmt(value.size)}" font-family="monospace" fill="${escapeXml(value.fill)}"${stroke}${anchor}${layer}>${escapeXml(value.text)}</text>`;
     }
     default:
       return '';

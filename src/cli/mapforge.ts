@@ -44,6 +44,7 @@ import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
 import { buildRenderFrame } from '../view/frame.ts';
+import { renderViewerHtml } from '../view/html.ts';
 import { resolveViewId } from '../view/project.ts';
 import { frameToSvg } from '../view/svg.ts';
 import type { RenderViewId } from '../view/types.ts';
@@ -144,6 +145,7 @@ Usage:
   mapforge freeze <id> [--by S] [--out DIR]
   mapforge view <id> [--view top_down|isometric|hex|side_view] [--scale N] [--padding N]
                        [--from REF --to REF] [--at T] [--svg|--json] [--out DIR]
+  mapforge viewer <id> [--view ID] [--scale N] [--padding N] [--from REF --to REF] [--at T] [--out DIR]
   mapforge preview <id> [--view ID] [--scale N] [--at T] [--context JSON|--context-file PATH] [--file PATH] [--out DIR]
   mapforge status <id> [--out DIR]
   mapforge list [--out DIR]
@@ -2142,6 +2144,48 @@ async function main(): Promise<void> {
   if (command === 'freeze') {
     const id = requirePositional(positionals, 1, 'map id');
     printMap(await store.freeze(id, str(values.by) ?? 'mapforge'));
+    return;
+  }
+
+  if (command === 'viewer') {
+    const id = requirePositional(positionals, 1, 'map id');
+    const loaded = await store.load(id);
+    const dyn = await loadDynState(store, id);
+    const facts =
+      dyn === undefined ? [] : evaluateDynActors(dyn.state.actors, nowFrom(values));
+    const requested = renderView(values.view);
+    const views: RenderViewId[] =
+      requested === undefined
+        ? ['top_down', 'isometric', 'hex', 'side_view']
+        : [requested];
+    const scale = int(values.scale);
+    if (scale !== undefined && scale <= 0) throw new Error('--scale must be positive');
+    const padding = float(values.padding);
+    if (padding !== undefined && padding < 0) throw new Error('--padding must be non-negative');
+    const from = str(values.from);
+    const to = str(values.to);
+    if ((from === undefined) !== (to === undefined)) {
+      throw new Error('use --from and --to together');
+    }
+    const route =
+      from !== undefined && to !== undefined
+        ? viewRoute(loaded, from, to, facts)
+        : undefined;
+    const frames = views.map((view) =>
+      buildRenderFrame(loaded, {
+        view,
+        ...(scale === undefined ? {} : { scale }),
+        ...(padding === undefined ? {} : { padding }),
+        ...(route === undefined ? {} : { route }),
+        dyn: facts,
+      }),
+    );
+    const html = renderViewerHtml(frames, {
+      title: `${loaded.base.id} · ${loaded.base.name}`,
+    });
+    const path = join(store.dirFor(id), 'viewer.html');
+    await store.safeFs.writeFileAtomic({ path, mode: 'write', purpose: 'map' }, html);
+    console.log(`VIEWER ${path} views=${views.join(',')} bytes=${Buffer.byteLength(html)}`);
     return;
   }
 

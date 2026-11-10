@@ -110,6 +110,9 @@
 - 视图 id 固定为 `top_down|isometric|hex|side_view`；默认可由 `coord.type` / `profile.view` 推断，显式 `--view` 优先。
 - `RenderFrame` 必须确定性：仅由 BASE/VAR/DYN 快照与显式选项决定，禁止时间戳、随机数、locale 相关排序；图元顺序和坐标舍入必须稳定。
 - `mapforge view` 纯只读，只写 stdout；`preview --view` 只允许写 `preview.png` / `preview.svg`（不进 `files_hash`），不得写 BASE/VAR/DYN/LOG。
+- Map Card V2 的 `VIEW` 行只描述派生视图元数据；`map({op:"card"})` 的 `view` 只影响该行，不改变查询坐标或任何文件。
+- `mapforge viewer` 只写派生 `viewer.html`，必须单文件、无外部资源/网络请求；`viewer.html` 不进 `files_hash`、MapSet manifest 或 package。
+- SVG 图元必须带 `data-layer`，供 viewer 做图层开关；新增图层必须同步 viewer 的开关列表。
 - 等距为 2:1 菱形，六边形为 flat-top odd-q，侧视使用 `solid` 层；新增视图必须补投影/边界/确定性测试。
 - 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
 
