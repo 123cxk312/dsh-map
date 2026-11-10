@@ -383,6 +383,13 @@ export class SafeFs {
       ...(request.context?.agent === undefined ? {} : { agent: request.context.agent }),
       ...(request.context?.signal === undefined ? {} : { signal: request.context.signal }),
     });
+    if (outcome === 'unavailable') {
+      throw new FsDeniedError(
+        'FS_APPROVAL_UNAVAILABLE',
+        realPath,
+        'no approval service is available',
+      );
+    }
     if (outcome !== 'allowed-once') {
       throw new FsDeniedError('FS_DENIED_READ', realPath, `approval ${outcome}`);
     }

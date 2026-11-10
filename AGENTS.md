@@ -92,6 +92,7 @@
 - `dyn demote` 只把 actor 置为 `last_known`；真正过期删除由 `dyn sweep` 负责。
 - B-23 只检查 static/dyn 边界；B-25 检查 DYN facts；B-26 检查 LOG。`dyn verify` 报 B-23/B-25/B-26。DYN 写入路径仅 `maps/<id>/dyn/`，仍走 SafeFs。
 - `WorldSnapshot`（`src/map/world.ts`）= BASE + 可选 VAR + DYN 的只读视图；`map/nav/card/preview` 读快照，不写回 BASE/VAR/DYN。`nav` 省略 `from` 时默认主角，找不到再回退出生点。
+- 插件 `apply()` 不得固化外部服务：`approval` 必须懒解析（每次请求 `ctx.get('approval')`），否则 approval 晚挂载会导致所有审批永久 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。
 - `visual.json` 使用 `dsh-map/visual/3`，`visual_hash` 使用 `dsh-map/visual-hash/2`，`characters` 仅表示静态 NPC。
 - VAR（`src/map/var.ts` / `var-store.ts` / `merge.ts`）：`maps/<id>/var/*.json` 只写差异，不复制 BASE；第一版 scope 仅 `quest|save`。
 - VAR 文件通过 SafeFs 写入 `maps/<id>/var/`（与 maps 同 root，允许写）；`.audit/`、凭据和系统文件仍然拒绝。

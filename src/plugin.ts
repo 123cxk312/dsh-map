@@ -28,7 +28,7 @@ interface ApprovalServiceLike {
   }): Promise<ApprovalOutcome>;
 }
 
-interface PluginContext {
+export interface PluginContext {
   tools: {
     register(definition: ToolDefinition): () => void;
   };
@@ -83,6 +83,21 @@ function approvalCandidate(ctx: PluginContext): unknown {
   return ctx.approval;
 }
 
+/**
+ * Resolve the approval service lazily. The service may be mounted after this
+ * plugin's apply(), so capturing it once at apply time would permanently pin
+ * an undefined bridge and fail every approval with FS_APPROVAL_UNAVAILABLE.
+ */
+function lazyApproval(ctx: PluginContext): ApprovalBridge {
+  return {
+    async request(input) {
+      const bridge = resolveApproval(ctx);
+      if (bridge === undefined) return 'unavailable';
+      return bridge.request(input);
+    },
+  };
+}
+
 /** Bridge DSH's approval service into the security seam; absent service fails closed. */
 function resolveApproval(ctx: PluginContext): ApprovalBridge | undefined {
   const candidate = approvalCandidate(ctx);
@@ -108,11 +123,9 @@ function resolveApproval(ctx: PluginContext): ApprovalBridge | undefined {
 
 export function apply(ctx: PluginContext, config: MapPluginConfig = {}): () => void {
   const root = resolveRoot(config);
-  const approval = resolveApproval(ctx);
-  const safeFs = createSafeFs(
-    resolveSecurityConfig({ ...config.security, storeRoot: root }),
-    approval === undefined ? {} : { approval },
-  );
+  const safeFs = createSafeFs(resolveSecurityConfig({ ...config.security, storeRoot: root }), {
+    approval: lazyApproval(ctx),
+  });
   const store = new MapStore(root, { safeFs });
   const toolConfig: ToolConfig =
     config.defaultMap === undefined ? {} : { defaultMap: config.defaultMap };
