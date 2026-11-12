@@ -3787,6 +3787,8 @@ function RouteWithExperience(start, goal, snapshot, profile):
 
 ### 4.9.11 经验寻路测试计划（含允许误差）
 
+> 当前落地（2026-11-12）：已实现 `src/nav/experience.ts` 与 `src/map/experience-store.ts`（节点/边/RouteCase、转角采样、指数平滑、profile 容差、失效/剪枝、`maps/<id>/nav/experience.json`）。E-01（冷启动回退）、E-02（重复学习）、E-04（容差）、E-05（0 穿墙，靠 `segmentClear`）、E-06（BASE 变化清空）、E-07（DYN/VAR 阻挡剪枝）已有单测（`/MAP/tests/nav-experience.test.ts`、`/MAP/tests/cli-nav.test.ts`）；E-03/E-08/E-09/E-10 尚未做规模与性能验证。
+
 | 编号 | 测试 | 方法 | 通过标准（允许误差） |
 |---|---|---|---|
 | E-01 | 冷启动 | 空经验图 | 100% 回退基础路 |

@@ -95,6 +95,42 @@ export { astar, dijkstra } from './nav/astar.ts';
 export type { PathOptions, PathResult } from './nav/astar.ts';
 export { astarHpa } from './nav/hpa.ts';
 export type { HpaOptions, HpaResult, HpaStats } from './nav/hpa.ts';
+export {
+  EXPERIENCE_PROFILES,
+  EXPERIENCE_SCHEMA,
+  ExperienceError,
+  emptyExperienceGraph,
+  experienceIssues,
+  experienceSummary,
+  invalidateExperience,
+  learnFromTraversal,
+  pruneBlockedEdges,
+  pruneStaleEdges,
+  routeWithExperience,
+  turnsOf,
+} from './nav/experience.ts';
+export type {
+  ExperienceCase,
+  ExperienceEdge,
+  ExperienceGraph,
+  ExperienceNode,
+  ExperienceProfile,
+  ExperienceQuery,
+  ExperienceQueryResult,
+  LearnOptions,
+  TraversalObservation,
+} from './nav/experience.ts';
+export {
+  EXPERIENCE_FILE,
+  NAV_DIR,
+  experienceDir,
+  experiencePath,
+  loadExperience,
+  loadExperienceFor,
+  maintainExperience,
+  segmentClear,
+  writeExperience,
+} from './map/experience-store.ts';
 export { computeRoute } from './nav/route.ts';
 export type { RouteOptions, RouteResult } from './nav/route.ts';
 export { RouteCache, defaultRouteCache, routeCacheKey } from './nav/cache.ts';

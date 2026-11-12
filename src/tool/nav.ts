@@ -4,6 +4,8 @@ import { loadWorldSnapshot, worldPlayerRef, type WorldSnapshot } from '../map/wo
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { defaultRouteCache, type RouteCacheKey } from '../nav/cache.ts';
+import { routeWithExperience } from '../nav/experience.ts';
+import { loadExperienceFor, segmentClear } from '../map/experience-store.ts';
 import { MapIndex } from '../query/index.ts';
 import { resolveInteraction, type InteractionMode } from '../map/interact.ts';
 import type { ToolConfig, ToolDefinition, ToolExec, ToolResult } from './definitions.ts';
@@ -190,7 +192,68 @@ async function route(
     reason: cached === undefined ? (result.reason ?? null) : cached.found ? null : 'NO_PATH',
     algorithm: result.algorithm ?? 'astar',
     cache: cached === undefined ? 'miss' : 'hit',
+    experience: null as null | {
+      used: boolean;
+      reason: string | null;
+      nodes: number;
+      edges: number;
+      cost: number | null;
+    },
   };
+
+  // Experience graph is an optional fast path; base A*/HPA remains authority.
+  if (
+    result.found &&
+    landmarkLimit === undefined &&
+    input.experience !== false &&
+    base.profile.movement !== 'platformer'
+  ) {
+    try {
+      const graph = await loadExperienceFor(store, base.id, base.hash, base.version);
+      if (graph.nodes.length >= 2 && graph.edges.length > 0) {
+        const walkable = loaded.index.map.walkable;
+        const [width, height] = base.coord.size;
+        const experience = routeWithExperience(graph, {
+          start: result.from.pos,
+          goal: result.to.pos,
+          baseCost: result.cost,
+          mapVersion: base.version,
+          baseHash: base.hash,
+          ...(stringArg(input.profile) === undefined
+            ? {}
+            : { profile: stringArg(input.profile)! }),
+          isClear: (from, to) => segmentClear(walkable, width, height, from, to),
+        });
+        meta.experience = {
+          used: experience.used,
+          reason: experience.reason ?? null,
+          nodes: experience.nodes,
+          edges: experience.edges,
+          cost: Number.isFinite(experience.cost) ? experience.cost : null,
+        };
+        if (experience.used && experience.path.length >= 2) {
+          const routePoints = experience.path;
+          const steps = Math.max(0, routePoints.length - 1);
+          return {
+            text: explain
+              ? `WHY ${result.from.label} -> ${result.to.label} | cost=${experience.cost.toFixed(1)} | steps=${steps} | experience`
+              : `R ${result.from.label} -> ${result.to.label} | ${experience.cost.toFixed(1)}t | ${steps} steps | exp`,
+            meta: {
+              ...meta,
+              experience_used: true,
+              path: routePoints,
+              steps,
+              cost: experience.cost,
+              risk: experience.risk,
+              landmarks: [],
+            },
+          };
+        }
+      }
+    } catch {
+      // Learning data is optional; a broken graph must never break routing.
+    }
+  }
   if (!result.found) {
     const code = result.reason ?? 'NO_PATH';
     return {

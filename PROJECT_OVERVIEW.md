@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**308 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
+- 测试：**317 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -71,7 +71,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              308 条测试
+tests/              317 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -104,7 +104,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 核心视角层、Map Card V2 与单文件 HTML viewer 已完成，六种视图（含 `grid_fp` / `point_click`）齐备；默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
 - 车道（`lane2d`）目前只有数据字段和 profile，没有车道图寻路；沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
-- 导航只实现 A* / Dijkstra / HPA*（簇链 + 走廊精化）/ 平台图；JPS、D* Lite、Theta*、Flow Field、经验图、CBS/ORCA、跨图路线均未实现。
+- 导航只实现 A* / Dijkstra / HPA*（簇链 + 走廊精化）/ 平台图 / 经验图；JPS、D* Lite、Theta*、Flow Field、CBS/ORCA、跨图路线均未实现。
 - route cache 是进程内 LRU，不跨进程持久化；HPA 在窄走廊/复杂地形上会自动回退整图 A*。
 - 跨地图门/传送未实现。
 - SQLite 后端支持同机多进程 `BEGIN IMMEDIATE` 写事务；仍禁止把数据库文件放网络共享或做多机共享。JSON 后端保持单写者。
@@ -123,7 +123,9 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 新增 `src/map/interact.ts` 与 `nav({op:"interact"})`：mouse/graph/proximity/raycast 四种交互解析；B-14/B-15 由 skip 改为真实校验。
 - 新增 `src/nav/cache.ts`：进程内 LRU route cache，key 绑定 base/VAR/DYN hash、movement、corner cutting、端点；`nav` route 返回 `cache: hit|miss`。
 - 新增 `src/nav/hpa.ts`：大图（≥128×128）分层寻路，簇链 + 走廊内 A* 精化；`route` 返回 `algorithm: astar|hpa`，小图自动回退 A*。
-- 308 tests。
+- 新增经验图：`src/nav/experience.ts`（节点/边/RouteCase、指数平滑学习、profile 容差与风险阈值、失效/剪枝）+ `src/map/experience-store.ts`（`maps/<id>/nav/experience.json`）；`nav({op:"route"})` 在满足硬约束与容差时优先经验路，返回 `experience_used`。
+- 新增 CLI：`mapforge nav learn <id> --file PATH`、`mapforge nav experience <id> [--prune]`。
+- 317 tests。
 
 ### 2026-11-10
 

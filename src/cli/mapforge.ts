@@ -48,6 +48,12 @@ import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
+import { experienceSummary, learnFromTraversal } from '../nav/experience.ts';
+import {
+  loadExperienceFor,
+  maintainExperience,
+  writeExperience,
+} from '../map/experience-store.ts';
 import { MapIndex } from '../query/index.ts';
 import { buildRenderFrame } from '../view/frame.ts';
 import { renderViewerHtml } from '../view/html.ts';
@@ -132,6 +138,8 @@ Usage:
   mapforge dyn promote <id> <actor> --var ID --when JSON|--when-file PATH [--scope quest|save] [--group GROUP] [--priority N] [--name NAME] [--out DIR]
   mapforge dyn demote <id> <actor> [--expected-rev N] [--at T] [--json] [--out DIR]
   mapforge dyn upgrade <id> [--out DIR]
+  mapforge nav learn <id> --file PATH [--time N] [--risk N] [--ok|--fail] [--source S] [--out DIR]
+  mapforge nav experience <id> [--prune] [--json] [--out DIR]
   mapforge log append <map_id> --type TYPE [--source S] [--actor A] [--session S] [--t T] [--payload JSON|--payload-file PATH] [--out DIR]
   mapforge log list <map_id> [--type TYPE] [--since T] [--until T] [--after-seq N] [--limit N] [--json] [--out DIR]
   mapforge log tail <map_id> [--limit N] [--json] [--out DIR]
@@ -501,8 +509,26 @@ function asDynActor(value: unknown, id: string): DynActor {
   return { ...actor, id } as DynActor;
 }
 
-function asDynUpdates(value: unknown): DynUpdate[] {
+function parseTraversalPoints(value: unknown): Array<[number, number]> {
   const raw = Array.isArray(value)
+    ? value
+    : value !== null && typeof value === 'object' && Array.isArray((value as { path?: unknown }).path)
+      ? (value as { path: unknown[] }).path
+      : undefined;
+  if (raw === undefined) throw new Error('nav learn file must be [[x,y],...] or {path:[[x,y],...]}');
+  return raw.map((item, index) => {
+    if (!Array.isArray(item) || item.length !== 2) {
+      throw new Error(`path[${index}] must be [x,y]`);
+    }
+    const [x, y] = item;
+    if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+      throw new Error(`path[${index}] must contain finite numbers`);
+    }
+    return [x, y] as [number, number];
+  });
+}
+
+function asDynUpdates(value: unknown): DynUpdate[] {  const raw = Array.isArray(value)
     ? value
     : value !== null && typeof value === 'object' && Array.isArray((value as { updates?: unknown }).updates)
       ? (value as { updates: unknown[] }).updates
@@ -1570,6 +1596,12 @@ async function main(): Promise<void> {
       backend: { type: 'string' },
       clear: { type: 'boolean' },
       reason: { type: 'string' },
+      prune: { type: 'boolean' },
+      fail: { type: 'boolean' },
+      profile: { type: 'string' },
+      experience: { type: 'boolean' },
+      time: { type: 'string' },
+      risk: { type: 'string' },
       type: { type: 'string' },
       source: { type: 'string' },
       actor: { type: 'string' },
@@ -1755,6 +1787,66 @@ async function main(): Promise<void> {
   if (command === 'log') {
     await runLogCommand(store, positionals[1] ?? 'list', positionals, values);
     return;
+  }
+
+  if (command === 'nav') {
+    const sub = positionals[1] ?? 'experience';
+    const id = requirePositional(positionals, 2, 'map id');
+    const loaded = await store.load(id);
+    if (sub === 'learn') {
+      const file = str(values.file);
+      if (file === undefined) throw new Error('--file is required for nav learn');
+      const raw = await readJsonInput(store, file);
+      const points = parseTraversalPoints(raw);
+      const before = await loadExperienceFor(store, id, loaded.base.hash, loaded.base.version);
+      const time = float(values.time);
+      const risk = float(values.risk);
+      const learned = learnFromTraversal(
+        before,
+        points,
+        {
+          ...(time === undefined ? {} : { time }),
+          ...(risk === undefined ? {} : { risk }),
+          ...(values.fail === true ? { ok: false } : { ok: true }),
+        },
+        { source: str(values.source) ?? 'player' },
+      );
+      await writeExperience(store, learned.graph);
+      console.log(
+        `NAV LEARN ${id} nodes=+${learned.nodes} edges=+${learned.edges} total_nodes=${learned.graph.nodes.length} total_edges=${learned.graph.edges.length}`,
+      );
+      return;
+    }
+    if (sub === 'experience') {
+      const graph = await loadExperienceFor(store, id, loaded.base.hash, loaded.base.version);
+      const [width, height] = loaded.base.coord.size;
+      const maintained =
+        values.prune === true
+          ? await maintainExperience(
+              store,
+              graph,
+              loaded.walkable,
+              width,
+              height,
+            )
+          : { graph, removed: 0 };
+      const summary = experienceSummary(maintained.graph);
+      if (values.json === true) {
+        console.log(
+          JSON.stringify(
+            { ...summary, base_hash: loaded.base.hash, version: loaded.base.version, pruned: maintained.removed },
+            null,
+            2,
+          ),
+        );
+      } else {
+        console.log(
+          `NAV EXPERIENCE ${id} nodes=${summary.nodes} edges=${summary.edges} success=${summary.average_success.toFixed(2)} pruned=${maintained.removed}`,
+        );
+      }
+      return;
+    }
+    throw new Error('nav action must be learn|experience');
   }
 
   if (command === 'var') {
