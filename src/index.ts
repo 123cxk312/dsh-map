@@ -95,6 +95,13 @@ export { astar, dijkstra } from './nav/astar.ts';
 export type { PathOptions, PathResult } from './nav/astar.ts';
 export { computeRoute } from './nav/route.ts';
 export type { RouteOptions, RouteResult } from './nav/route.ts';
+export { RouteCache, defaultRouteCache, routeCacheKey } from './nav/cache.ts';
+export type {
+  RouteCacheEntry,
+  RouteCacheKey,
+  RouteCacheOptions,
+  RouteCacheStats,
+} from './nav/cache.ts';
 export { computePlatformRoute } from './nav/platform.ts';
 export type { PlatformRouteOptions, PlatformRouteResult } from './nav/platform.ts';
 export { MapIndex, MapQueryError } from './query/index.ts';

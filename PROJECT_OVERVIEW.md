@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**299 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
+- 测试：**303 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -71,7 +71,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              299 条测试
+tests/              303 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -119,7 +119,8 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 工具面收敛为 `map` / `nav`；`map_image` 合并为 `map({op:"build"})`。
 - 六视图完成：新增 `grid_fp`（网格第一人称：墙/地面/hotspot）与 `point_click`（region 房间 + 邻接线 + hotspot 框）；viewer 默认输出六视图。
 - 新增 `src/map/interact.ts` 与 `nav({op:"interact"})`：mouse/graph/proximity/raycast 四种交互解析；B-14/B-15 由 skip 改为真实校验。
-- 299 tests。
+- 新增 `src/nav/cache.ts`：进程内 LRU route cache，key 绑定 base/VAR/DYN hash、movement、corner cutting、端点；`nav` route 返回 `cache: hit|miss`。
+- 303 tests。
 
 ### 2026-11-10
 

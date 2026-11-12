@@ -3,6 +3,7 @@ import { parseVarContext, type VarContext } from '../map/var.ts';
 import { loadWorldSnapshot, worldPlayerRef, type WorldSnapshot } from '../map/world.ts';
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
+import { defaultRouteCache, type RouteCacheKey } from '../nav/cache.ts';
 import { MapIndex } from '../query/index.ts';
 import { resolveInteraction, type InteractionMode } from '../map/interact.ts';
 import type { ToolConfig, ToolDefinition, ToolExec, ToolResult } from './definitions.ts';
@@ -128,13 +129,49 @@ async function route(
   if (loaded.index.map.base.profile.movement === 'platformer') {
     return platformRoute(loaded, from, to, explain);
   }
-  const result = computeRoute(loaded.index, from, to, {
-    ...(booleanArg(input.corner_cutting) === undefined
-      ? {}
-      : { cornerCutting: booleanArg(input.corner_cutting) }),
-    ...(integerArg(input.landmarks) === undefined ? {} : { landmarks: integerArg(input.landmarks) }),
-  });
   const base = loaded.index.map.base;
+  const cornerCutting = booleanArg(input.corner_cutting) === true;
+  const landmarkLimit = integerArg(input.landmarks);
+  const fromPoint = loaded.index.resolve(from);
+  const toPoint = loaded.index.resolve(to);
+  const cacheKey: RouteCacheKey = {
+    mapId: base.id,
+    baseHash: base.hash,
+    varSetHash: loaded.snapshot.var_set_hash ?? null,
+    dynHash: loaded.snapshot.dyn_hash,
+    movement: base.profile.movement,
+    cornerCutting,
+    from: fromPoint.pos,
+    to: toPoint.pos,
+  };
+  const cached =
+    landmarkLimit === undefined ? defaultRouteCache.get(cacheKey) : undefined;
+  const result =
+    cached === undefined
+      ? computeRoute(loaded.index, from, to, {
+          ...(booleanArg(input.corner_cutting) === undefined
+            ? {}
+            : { cornerCutting: booleanArg(input.corner_cutting) }),
+          ...(landmarkLimit === undefined ? {} : { landmarks: landmarkLimit }),
+        })
+      : {
+          found: cached.found,
+          from: fromPoint,
+          to: toPoint,
+          path: cached.path,
+          cost: cached.cost,
+          steps: cached.path.length,
+          landmarks: [],
+          text: '',
+          ...(cached.found ? {} : { reason: 'NO_PATH' as const }),
+        };
+  if (cached === undefined && landmarkLimit === undefined) {
+    defaultRouteCache.set(cacheKey, {
+      found: result.found,
+      path: result.path,
+      cost: result.cost,
+    });
+  }
   const meta = {
     ...routeMeta(
       base.id,
@@ -149,7 +186,8 @@ async function route(
       loaded.snapshot,
     ),
     found: result.found,
-    reason: result.reason ?? null,
+    reason: cached === undefined ? (result.reason ?? null) : cached.found ? null : 'NO_PATH',
+    cache: cached === undefined ? 'miss' : 'hit',
   };
   if (!result.found) {
     const code = result.reason ?? 'NO_PATH';
@@ -165,7 +203,11 @@ async function route(
       meta,
     };
   }
-  return { text: result.text, meta };
+  const text =
+    cached === undefined
+      ? result.text
+      : `R ${result.from.label} -> ${result.to.label} | ${result.cost.toFixed(1)}t | ${result.steps} steps`;
+  return { text, meta };
 }
 
 async function reach(

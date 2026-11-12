@@ -6,6 +6,7 @@ import { attachBinaryLayers, createBase } from '../src/import/common.ts';
 import { MapStore } from '../src/map/store.ts';
 import { handleMap } from '../src/tool/map.ts';
 import { handleNav } from '../src/tool/nav.ts';
+import { defaultRouteCache } from '../src/nav/cache.ts';
 import { cleanup, tempDir } from './helpers.ts';
 
 async function toolStore(): Promise<{ store: MapStore; dir: string }> {
@@ -193,6 +194,36 @@ test('nav tool interact resolves hotspots in mouse and raycast modes', async () 
       store,
     );
     assert.match(outOfRange.text, /^E OUT_OF_RANGE/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('nav route reuses the cache and reports hit metadata', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    defaultRouteCache.clear();
+    const first = await handleNav(
+      { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1' },
+      store,
+    );
+    assert.equal(first.meta.cache, 'miss');
+    assert.match(first.text, /^R S1 -> P1/);
+
+    const second = await handleNav(
+      { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1' },
+      store,
+    );
+    assert.equal(second.meta.cache, 'hit');
+    assert.equal(second.meta.cost, first.meta.cost);
+    assert.deepEqual(second.meta.path, first.meta.path);
+    assert.match(second.text, /^R S1 -> P1/);
+
+    const withLandmarks = await handleNav(
+      { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1', landmarks: 2 },
+      store,
+    );
+    assert.equal(withLandmarks.meta.cache, 'miss');
   } finally {
     await cleanup(dir);
   }

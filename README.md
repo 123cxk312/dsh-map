@@ -633,10 +633,10 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5：DYN/VAR/LOG V2 已完成；LOG 轮转/压缩已完成。M6 已完成核心视角层（`ViewProfile` / `RenderFrame` / 六视图 / `mapforge view`）、Map Card V2 与单文件 HTML viewer；`grid_fp` / `point_click` 投影与 `nav({op:"interact"})` 交互查询已完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。
-- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 299 tests。
+- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 303 tests。
 - 既有地图的 `validation.json` 已统一重算到 B-26；无日志时 B-26 为 skip。`validation.json` / `README.md` / `preview.*` 不进入 `files_hash`，静态 hash 未变。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
-- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 299 tests。
+- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 303 tests。
 
 ## 安全 / 文件访问（Security / file access）
 
