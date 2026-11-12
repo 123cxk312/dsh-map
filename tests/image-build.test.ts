@@ -186,7 +186,11 @@ test('buildImageMap writes unified base, visual and one character image', async 
       assert.ok((await stat(join(mapDir, name))).size > 0, name);
     }
     const validation = JSON.parse(await readFile(join(mapDir, 'validation.json'), 'utf8'));
-    assert.equal(validation.summary.fail, 0);
+    assert.equal(
+      validation.summary.fail,
+      0,
+      JSON.stringify(validation.checks.filter((check: { status: string }) => check.status === 'fail')),
+    );
     await assert.rejects(() => stat(join(mapDir, 'map.png')));
     const visual = JSON.parse(await readFile(join(mapDir, 'visual.json'), 'utf8'));
     assert.equal(visual.characters.length, 1);

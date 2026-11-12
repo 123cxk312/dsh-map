@@ -91,6 +91,30 @@ export { importFile, importText, formatFromPath, importCsv, importJson, importTm
 export type { ImportFileOptions, ImportFormat } from './import/index.ts';
 export { generateFixture } from './fixtures/generate.ts';
 export type { FixtureKind, FixtureOptions } from './fixtures/generate.ts';
+export {
+  AdapterError,
+  MemoryCaptureAdapter,
+  MemoryReflexAdapter,
+  captureConfigIssues,
+  captureForVision,
+  captureFrame,
+  executeReflex,
+  importFrame,
+} from './vision/adapters.ts';
+export type {
+  CaptureAdapter,
+  CaptureFrame,
+  CaptureOutcome,
+  CaptureRequest,
+  CaptureSource,
+  CaptureStatus,
+  ReflexAction,
+  ReflexActionKind,
+  ReflexAdapter,
+  ReflexOutcome,
+  ReflexResult,
+  ReflexStatus,
+} from './vision/adapters.ts';
 export { astar, dijkstra } from './nav/astar.ts';
 export type { PathOptions, PathResult } from './nav/astar.ts';
 export { astarHpa } from './nav/hpa.ts';
