@@ -43,6 +43,11 @@ import {
 } from '../map/log-store.ts';
 import { computeLogMetrics } from '../map/log-metrics.ts';
 import { replayLog } from '../map/log-replay.ts';
+import {
+  applyLogRetention,
+  dailyLogBuckets,
+  scanLogPrivacy,
+} from '../map/log-retention.ts';
 import { LOG_EVENT_TYPES, type LogEventType, type LogSource } from '../map/log.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
@@ -149,6 +154,9 @@ Usage:
   mapforge log compress <map_id> [--keep N] [--json] [--out DIR]
   mapforge log segments <map_id> [--json] [--out DIR]
   mapforge log verify <map_id> [--json] [--out DIR]
+  mapforge log privacy <map_id> [--json] [--out DIR]
+  mapforge log retention <map_id> [--keep-days N] [--max-mb N] [--min-segments N] [--json] [--out DIR]
+  mapforge log days <map_id> [--json] [--out DIR]
   mapforge var list <map_id> [--json] [--out DIR]
   mapforge var show <map_id> <var_id> [--out DIR]
   mapforge var write <map_id> <var_id> --file PATH [--out DIR]
@@ -1354,6 +1362,62 @@ async function runLogCommand(
     return;
   }
 
+  if (sub === 'privacy') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const bundle = await loadLogEvents(store, mapId);
+    const issues = scanLogPrivacy(bundle.events);
+    if (values.json === true) {
+      console.log(JSON.stringify({ map_id: mapId, events: bundle.events.length, issues }, null, 2));
+    } else {
+      console.log(`LOG PRIVACY ${mapId} events=${bundle.events.length} issues=${issues.length}`);
+      for (const issue of issues) {
+        console.log(`E ${issue.kind} ${issue.path}: ${issue.detail}`);
+      }
+    }
+    if (issues.length > 0) process.exitCode = 1;
+    return;
+  }
+
+  if (sub === 'retention') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const keepDays = int(values['keep-days']);
+    const maxMb = int(values['max-mb']);
+    const minSegments = int(values['min-segments']);
+    if (keepDays !== undefined && keepDays < 1) throw new Error('--keep-days must be >= 1');
+    if (maxMb !== undefined && maxMb < 1) throw new Error('--max-mb must be >= 1');
+    if (minSegments !== undefined && minSegments < 0) throw new Error('--min-segments must be >= 0');
+    const report = await applyLogRetention(store, mapId, {
+      ...(keepDays === undefined ? {} : { keepDays }),
+      ...(maxMb === undefined ? {} : { maxBytes: maxMb * 1024 * 1024 }),
+      ...(minSegments === undefined ? {} : { minSegments }),
+    });
+    if (values.json === true) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `LOG RETENTION ${mapId} removed=${report.removed.length} kept=${report.kept} bytes=${report.before_bytes}->${report.after_bytes} days=${report.days} max=${report.max_bytes}`,
+      );
+      for (const rel of report.removed) console.log(`- log/${rel}`);
+    }
+    return;
+  }
+
+  if (sub === 'days') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const bundle = await loadLogEvents(store, mapId);
+    const buckets = dailyLogBuckets(bundle.events);
+    const rows = [...buckets.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([day, events]) => ({ day, events: events.length }));
+    if (values.json === true) {
+      console.log(JSON.stringify({ map_id: mapId, days: rows }, null, 2));
+    } else {
+      console.log(`LOG DAYS ${mapId} days=${rows.length}`);
+      for (const row of rows) console.log(`${row.day} events=${row.events}`);
+    }
+    return;
+  }
+
   throw new Error(`unknown log subcommand: ${sub}`);
 }
 
@@ -1614,6 +1678,9 @@ async function main(): Promise<void> {
       'after-seq': { type: 'string' },
       limit: { type: 'string' },
       keep: { type: 'string' },
+      'keep-days': { type: 'string' },
+      'max-mb': { type: 'string' },
+      'min-segments': { type: 'string' },
       from: { type: 'string' },
       to: { type: 'string' },
       when: { type: 'string' },

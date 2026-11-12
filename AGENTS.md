@@ -108,6 +108,9 @@
 - LOG 轮转只允许 `log rotate`：把活动文件整段移入 `log/parts/part-NNNNNN.jsonl` 后清空活动文件；`seq` 跨分段连续，读取端必须按 part 序号 + 活动文件顺序合并。
 - LOG 压缩只允许 `log compress`：保留最近 `--keep` 段原文，压缩前写盘并解压逐字节比对，校验通过才删除源文件；编码优先 zstd，运行时无 zstd 时回退 gzip。
 - `append` 遇到损坏日志必须拒绝；`rotate` 遇到损坏日志同样拒绝，不允许切分坏数据。
+- `log retention` 只允许删除 `log/parts/` 旧分段，活动 `events.jsonl` 永不删除；先按 `--keep-days` 删过期段，再按 `--max-mb` 从最旧段删起并保留 `--min-segments`。
+- `log privacy` 的 `hash` / `sha256` / `checksum` 字段不是 secret；不要把合法哈希当密钥，也不要把截图路径或长段自由文本写入 LOG payload。
+- `log days` 只按 UTC 日期聚合，不写文件；自动按天切分与摘要压缩尚未实现。
 - 视角层（`src/view/`）只做 canonical → 屏幕投影，不修改 BASE/VAR/DYN/LOG；查询和路线仍返回 canonical 坐标。
 - 视图 id 固定为 `top_down|isometric|hex|side_view|grid_fp|point_click`；默认可由 `coord.type` / `profile.view` 推断，显式 `--view` 优先。
 - `RenderFrame` 必须确定性：仅由 BASE/VAR/DYN 快照与显式选项决定，禁止时间戳、随机数、locale 相关排序；图元顺序和坐标舍入必须稳定。

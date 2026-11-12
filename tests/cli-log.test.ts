@@ -22,6 +22,48 @@ function run(args: string[]): CliResult {
   }) as unknown as CliResult;
 }
 
+test('CLI log privacy/retention/days report and prune safely', async () => {
+  const dir = await tempDir();
+  try {
+    const init = run(['init', 'cli_log_ret', '--preset', 'empty', '--width', '8', '--height', '8', '--out', dir]);
+    assert.equal(init.status, 0, init.stderr);
+    const append = run([
+      'log', 'append', 'cli_log_ret', '--type', 'map_load', '--source', 'cli',
+      '--payload', '{"version":1,"hash":"sha256:' + 'a'.repeat(64) + '"}', '--out', dir,
+    ]);
+    assert.equal(append.status, 0, append.stderr);
+
+    const privacy = run(['log', 'privacy', 'cli_log_ret', '--json', '--out', dir]);
+    assert.equal(privacy.status, 0, privacy.stderr);
+    const privacyReport = JSON.parse(privacy.stdout) as {
+      events: number;
+      issues: Array<{ kind: string; detail: string }>;
+    };
+    assert.equal(privacyReport.events, 1);
+    assert.equal(privacyReport.issues.length, 0);
+
+    const days = run(['log', 'days', 'cli_log_ret', '--json', '--out', dir]);
+    assert.equal(days.status, 0, days.stderr);
+    const dayReport = JSON.parse(days.stdout) as { days: Array<{ day: string; events: number }> };
+    assert.equal(dayReport.days.length, 1);
+    assert.match(dayReport.days[0]?.day ?? '', /^\d{4}-\d{2}-\d{2}$/);
+
+    const retention = run([
+      'log', 'retention', 'cli_log_ret', '--keep-days', '30', '--max-mb', '64',
+      '--json', '--out', dir,
+    ]);
+    assert.equal(retention.status, 0, retention.stderr);
+    const retentionReport = JSON.parse(retention.stdout) as {
+      removed: string[];
+      kept: number;
+    };
+    assert.equal(retentionReport.removed.length, 0);
+    assert.ok(retentionReport.kept >= 1);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('CLI log append/list/tail/verify and DYN write logging', async () => {
   const dir = await tempDir();
   try {

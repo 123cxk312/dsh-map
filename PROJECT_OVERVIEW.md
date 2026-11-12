@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**317 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
+- 测试：**322 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -71,7 +71,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              317 条测试
+tests/              322 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -100,7 +100,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 
 ## 7. 已知限制
 
-- LOG 按段保留，暂无按天归档/摘要压缩（`log compress --keep` 需手动执行）。
+- LOG 按段保留，已支持 `log retention`（按天 + 字节上限）、`log privacy`、`log days`；尚未实现自动按天切分归档与摘要压缩（需手动 `log rotate` + `log retention`）。
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 核心视角层、Map Card V2 与单文件 HTML viewer 已完成，六种视图（含 `grid_fp` / `point_click`）齐备；默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
 - 车道（`lane2d`）目前只有数据字段和 profile，没有车道图寻路；沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
@@ -125,7 +125,8 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 新增 `src/nav/hpa.ts`：大图（≥128×128）分层寻路，簇链 + 走廊内 A* 精化；`route` 返回 `algorithm: astar|hpa`，小图自动回退 A*。
 - 新增经验图：`src/nav/experience.ts`（节点/边/RouteCase、指数平滑学习、profile 容差与风险阈值、失效/剪枝）+ `src/map/experience-store.ts`（`maps/<id>/nav/experience.json`）；`nav({op:"route"})` 在满足硬约束与容差时优先经验路，返回 `experience_used`。
 - 新增 CLI：`mapforge nav learn <id> --file PATH`、`mapforge nav experience <id> [--prune]`。
-- 317 tests。
+- LOG 保留策略：`src/map/log-retention.ts` 提供按天/按字节保留、隐私扫描、UTC 日归档路径；新增 `mapforge log privacy|retention|days`；`loadLogEvents` 支持只读单个分段。
+- 322 tests。
 
 ### 2026-11-10
 

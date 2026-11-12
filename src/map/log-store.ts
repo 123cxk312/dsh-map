@@ -209,8 +209,16 @@ function parseLines(
   return { events, issues };
 }
 
-export async function loadLogEvents(store: MapStore, mapId: string): Promise<LogBundle> {
-  const segments = await listLogSegments(store, mapId);
+export async function loadLogEvents(
+  store: MapStore,
+  mapId: string,
+  options: { segment?: string } = {},
+): Promise<LogBundle> {
+  const all = await listLogSegments(store, mapId);
+  const segments =
+    options.segment === undefined
+      ? all
+      : all.filter((segment) => segment.rel === options.segment);
   if (segments.length === 0) {
     return { map_id: mapId, present: false, events: [], issues: [] };
   }

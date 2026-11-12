@@ -131,6 +131,17 @@ export {
   segmentClear,
   writeExperience,
 } from './map/experience-store.ts';
+export {
+  applyLogRetention,
+  dailyLogBuckets,
+  dailyLogPath,
+  scanLogPrivacy,
+} from './map/log-retention.ts';
+export type {
+  LogPrivacyIssue,
+  LogRetentionOptions,
+  LogRetentionReport,
+} from './map/log-retention.ts';
 export { computeRoute } from './nav/route.ts';
 export type { RouteOptions, RouteResult } from './nav/route.ts';
 export { RouteCache, defaultRouteCache, routeCacheKey } from './nav/cache.ts';
