@@ -1,7 +1,13 @@
 import type { Pos } from '../map/types.ts';
 
 /** Renderer-facing view ids. Canonical map coordinates stay unchanged. */
-export type RenderViewId = 'top_down' | 'isometric' | 'hex' | 'side_view';
+export type RenderViewId =
+  | 'top_down'
+  | 'isometric'
+  | 'hex'
+  | 'side_view'
+  | 'grid_fp'
+  | 'point_click';
 
 export type FrameLayer =
   | 'terrain'
@@ -14,7 +20,7 @@ export type FrameLayer =
 
 export interface ViewProfile {
   readonly id: RenderViewId;
-  readonly projection: 'orthographic' | 'isometric' | 'hexagonal' | 'side';
+  readonly projection: 'orthographic' | 'isometric' | 'hexagonal' | 'side' | 'grid' | 'graph';
   readonly scale: number;
   /** Screen-space tile size in pixels. */
   readonly tile: { readonly width: number; readonly height: number };

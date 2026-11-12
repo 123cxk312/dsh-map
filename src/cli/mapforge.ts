@@ -152,7 +152,7 @@ Usage:
   mapforge rehash <id> [--all] [--dry-run] [--out DIR]
   mapforge validate <id> [--out DIR]
   mapforge freeze <id> [--by S] [--out DIR]
-  mapforge view <id> [--view top_down|isometric|hex|side_view] [--scale N] [--padding N]
+  mapforge view <id> [--view top_down|isometric|hex|side_view|grid_fp|point_click] [--scale N] [--padding N]
                        [--from REF --to REF] [--at T] [--svg|--json] [--out DIR]
   mapforge viewer <id> [--view ID] [--scale N] [--padding N] [--from REF --to REF] [--at T] [--out DIR]
   mapforge preview <id> [--view ID] [--scale N] [--at T] [--context JSON|--context-file PATH] [--file PATH] [--out DIR]
@@ -1074,7 +1074,14 @@ function logType(value: string | undefined): LogEventType | undefined {
   return value as LogEventType;
 }
 
-const RENDER_VIEWS: readonly RenderViewId[] = ['top_down', 'isometric', 'hex', 'side_view'];
+const RENDER_VIEWS: readonly RenderViewId[] = [
+  'top_down',
+  'isometric',
+  'hex',
+  'side_view',
+  'grid_fp',
+  'point_click',
+];
 
 function renderView(value: unknown): RenderViewId | undefined {
   const id = str(value);
@@ -2234,7 +2241,7 @@ async function main(): Promise<void> {
     const requested = renderView(values.view);
     const views: RenderViewId[] =
       requested === undefined
-        ? ['top_down', 'isometric', 'hex', 'side_view']
+        ? ['top_down', 'isometric', 'hex', 'side_view', 'grid_fp', 'point_click']
         : [requested];
     const scale = int(values.scale);
     if (scale !== undefined && scale <= 0) throw new Error('--scale must be positive');

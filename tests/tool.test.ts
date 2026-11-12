@@ -138,6 +138,66 @@ test('nav tool route/reach/nearest/why', async () => {
   }
 });
 
+test('nav tool interact resolves hotspots in mouse and raycast modes', async () => {
+  const dir = await tempDir();
+  try {
+    const walkable = new Uint8Array(64).fill(1);
+    walkable[2 * 8 + 1] = 0;
+    const base = createBase(8, 8, { id: 'tool_interact', name: 'Interact', source: 'manual' });
+    attachBinaryLayers(base, { walkable });
+    base.profile = {
+      perspective: 'first_person',
+      movement: 'grid4',
+      gravity: false,
+      abilities: [],
+      interaction: 'raycast',
+      view: 'grid_fp',
+      canonical: 'grid2d',
+    };
+    base.rules = {
+      ...base.rules,
+      movement: 'grid4',
+      interaction: 'raycast',
+    } as typeof base.rules;
+    base.entities = {
+      spawns: [{ id: 'S1', pos: [0, 2] }],
+      hotspots: [
+        {
+          id: 'D1',
+          pos: [3, 2],
+          kind: 'door',
+          shape: { type: 'rect', x: 3, y: 2, w: 1, h: 1 },
+          verbs: ['open', 'look'],
+        },
+      ],
+    };
+    const store = new MapStore(dir);
+    await store.save(base, { walkable });
+
+    const mouse = await handleNav(
+      { op: 'interact', map_id: 'tool_interact', at: 'S1', target: 'D1', range: 3 },
+      store,
+    );
+    assert.match(mouse.text, /^INTERACT D1 door \(3,2\) verbs=open,look/);
+    assert.equal((mouse.meta.hit as { id?: string } | null)?.id, 'D1');
+
+    const blocked = await handleNav(
+      { op: 'interact', map_id: 'tool_interact', at: 'S1', mode: 'raycast', facing: '1,0' },
+      store,
+    );
+    assert.match(blocked.text, /^E BLOCKED/);
+    assert.equal(blocked.meta.code, 'BLOCKED');
+
+    const outOfRange = await handleNav(
+      { op: 'interact', map_id: 'tool_interact', at: 'S1', target: 'D1', range: 1 },
+      store,
+    );
+    assert.match(outOfRange.text, /^E OUT_OF_RANGE/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('tool config can supply a default map', async () => {
   const { store, dir } = await toolStore();
   try {

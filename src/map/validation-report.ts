@@ -81,6 +81,58 @@ function hasPerspective(base: BaseMap, perspective: string): boolean {
   return base.profile.perspective === perspective;
 }
 
+export function pointClickIssues(base: BaseMap): string[] {
+  const issues: string[] = [];
+  const seen = new Set<string>();
+  const hotspots = base.entities.hotspots ?? [];
+  if (hotspots.length === 0) issues.push('point_click map has no hotspots');
+  const [width, height] = base.coord.size;
+  for (const hotspot of hotspots) {
+    if (seen.has(hotspot.id)) issues.push(`duplicate hotspot id ${hotspot.id}`);
+    seen.add(hotspot.id);
+    const [x, y] = hotspot.pos;
+    if (x < 0 || y < 0 || x >= width || y >= height) {
+      issues.push(`hotspot ${hotspot.id} is outside the map`);
+    }
+    if ((hotspot.verbs ?? []).length === 0) {
+      issues.push(`hotspot ${hotspot.id} has no verbs`);
+    }
+  }
+  return issues;
+}
+
+/** A 2D ray from at least one walkable cell must reach every hotspot. */
+export function firstPersonIssues(base: BaseMap, walkable: Uint8Array | undefined): string[] {
+  const issues: string[] = [];
+  const hotspots = base.entities.hotspots ?? [];
+  if (hotspots.length === 0) issues.push('first_person map has no hotspots');
+  if (walkable === undefined) return [...issues, 'first_person map has no walkable layer'];
+  const [width, height] = base.coord.size;
+  const directions: Array<[number, number]> = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  for (const hotspot of hotspots) {
+    const [hx, hy] = hotspot.pos;
+    const reachable = directions.some(([dx, dy]) => {
+      let x = hx - dx;
+      let y = hy - dy;
+      while (x >= 0 && y >= 0 && x < width && y < height) {
+        const index = y * width + x;
+        if (walkable[index] === 1) return true;
+        if (walkable[index] !== 1 && index !== hy * width + hx) return false;
+        x -= dx;
+        y -= dy;
+      }
+      return false;
+    });
+    if (!reachable) issues.push(`hotspot ${hotspot.id} has no walkable line of sight`);
+  }
+  return issues;
+}
+
 function entityPairs(base: BaseMap, limit = 20): Array<{ from: string; to: string }> {
   const ids = [
     ...(base.entities.spawns ?? []).map((entity) => entity.id),
@@ -406,12 +458,42 @@ export async function runValidationReport(
         expected: 'references valid, dx/dy within limits',
       },
     ),
-    check('B-14', 'first-person rays', hasPerspective(base, 'first_person') ? 'skip' : 'skip', {
-      details: 'not a first-person map',
-    }),
-    check('B-15', 'point-click hotspots', hasPerspective(base, 'point_click') ? 'skip' : 'skip', {
-      details: 'not a point-click map',
-    }),
+    check(
+      'B-14',
+      'first-person rays',
+      hasPerspective(base, 'first_person')
+        ? firstPersonIssues(base, loaded.walkable).length === 0
+          ? 'pass'
+          : 'fail'
+        : 'skip',
+      {
+        metric: hasPerspective(base, 'first_person')
+          ? `${base.entities.hotspots?.length ?? 0} hotspots`
+          : 'not a first-person map',
+        expected: 'every hotspot reachable by a 2D ray from a walkable cell',
+        ...(hasPerspective(base, 'first_person')
+          ? { details: firstPersonIssues(base, loaded.walkable).join('; ') }
+          : {}),
+      },
+    ),
+    check(
+      'B-15',
+      'point-click hotspots',
+      hasPerspective(base, 'point_click')
+        ? pointClickIssues(base).length === 0
+          ? 'pass'
+          : 'fail'
+        : 'skip',
+      {
+        metric: hasPerspective(base, 'point_click')
+          ? `${base.entities.hotspots?.length ?? 0} hotspots`
+          : 'not a point-click map',
+        expected: 'unique ids, valid shapes, at least one verb',
+        ...(hasPerspective(base, 'point_click')
+          ? { details: pointClickIssues(base).join('; ') }
+          : {}),
+      },
+    ),
     check(
       'B-16',
       'chunk locality',

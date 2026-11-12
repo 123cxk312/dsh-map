@@ -36,6 +36,20 @@ function mapFor(view: RenderViewId, width = 4, height = 3): LoadedMap {
   } else if (view === 'side_view') {
     base.coord.type = 'world2d';
     base.profile = defaultProfile('world2d');
+  } else if (view === 'grid_fp') {
+    base.coord.type = 'grid2d';
+    base.profile = {
+      perspective: 'first_person',
+      movement: 'grid4',
+      gravity: false,
+      abilities: [],
+      interaction: 'raycast',
+      view: 'grid_fp',
+      canonical: 'grid2d',
+    };
+  } else if (view === 'point_click') {
+    base.coord.type = 'graph2d';
+    base.profile = defaultProfile('graph2d');
   }
   return { base, walkable: result.walkable };
 }
@@ -228,4 +242,78 @@ test('resolveViewId follows canonical coordinates and profile', () => {
   assert.equal(resolveViewId(mapFor('isometric').base), 'isometric');
   assert.equal(resolveViewId(mapFor('hex').base), 'hex');
   assert.equal(resolveViewId(mapFor('side_view').base), 'side_view');
+});
+
+test('grid_fp projection keeps canonical cells and renders walls plus doors', () => {
+  const loaded = mapFor('grid_fp');
+  loaded.base.profile = {
+    perspective: 'first_person',
+    movement: 'grid4',
+    gravity: false,
+    abilities: [],
+    interaction: 'raycast',
+    view: 'grid_fp',
+    canonical: 'grid2d',
+  };
+  loaded.base.entities.hotspots = [
+    {
+      id: 'D1',
+      pos: [1, 2],
+      kind: 'door',
+      shape: { type: 'rect', x: 1, y: 2, w: 1, h: 1 },
+      verbs: ['open'],
+    },
+  ];
+  // One blocked cell gives the first-person view a visible wall.
+  loaded.walkable![0] = 0;
+  const projection = createViewProjection(loaded.base, {
+    view: 'grid_fp',
+    scale: 10,
+    padding: 4,
+  });
+  assert.deepEqual(projection.point([1, 2]), [14, 24]);
+  assert.deepEqual(projection.unproject([14, 24]), [1, 2]);
+  assert.equal(projection.profile.projection, 'grid');
+
+  const frame = buildRenderFrame(loaded, { view: 'grid_fp', scale: 10, padding: 4, hud: false });
+  assert.ok(frame.primitives.some((item) => item.kind === 'rect' && item.fill === '#1f1f1f'));
+  assert.ok(frame.primitives.some((item) => item.kind === 'circle'));
+  const doorMarker = frame.primitives.find(
+    (item) => item.kind === 'text' && item.text === 'D1',
+  );
+  assert.ok(doorMarker);
+  assert.equal(resolveViewId(loaded.base), 'grid_fp');
+});
+
+test('point_click projection uses graph bounds and draws adjacency edges', () => {
+  const loaded = mapFor('point_click');
+  loaded.base.coord.type = 'graph2d';
+  loaded.base.profile = defaultProfile('graph2d');
+  // Isolate graph bounds to the two rooms; the empty fixture spawn would widen them.
+  loaded.base.entities = {};
+  loaded.base.layers.regions = [
+    { id: 'R1', name: 'Hall', polygon: [[10, 10], [12, 10], [12, 12], [10, 12]] },
+    { id: 'R2', name: 'Cellar', polygon: [[14, 14], [16, 14], [16, 16], [14, 16]] },
+  ];
+  loaded.base.derived = { region_adjacency: [{ a: 'R1', b: 'R2' }] };
+  const projection = createViewProjection(loaded.base, {
+    view: 'point_click',
+    scale: 10,
+    padding: 4,
+  });
+  assert.equal(projection.profile.projection, 'graph');
+  assert.deepEqual(projection.point([10.5, 10.5]), [14, 14]);
+  assert.deepEqual(projection.unproject([14, 14]), [10.5, 10.5]);
+  assert.equal(projection.width, 78);
+  assert.equal(projection.height, 78);
+
+  const frame = buildRenderFrame(loaded, { view: 'point_click', scale: 10, padding: 4, hud: false });
+  assert.ok(
+    frame.primitives.some(
+      (item) => item.kind === 'polygon' && item.layer === 'regions' && item.fill !== '#e9e9e9',
+    ),
+  );
+  assert.ok(frame.primitives.some((item) => item.kind === 'polyline' && item.dash === '6,4'));
+  assert.equal(frame.stats.terrain, 0);
+  assert.equal(resolveViewId(loaded.base), 'point_click');
 });

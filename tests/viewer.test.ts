@@ -45,10 +45,13 @@ test('CLI viewer writes a single-file HTML viewer and supports one view', async 
 
     const viewer = run(['viewer', 'viewer_cli', '--scale', '6', '--out', dir]);
     assert.equal(viewer.status, 0, viewer.stderr);
-    assert.match(viewer.stdout, /VIEWER .*viewer\.html views=top_down,isometric,hex,side_view/);
+    assert.match(
+      viewer.stdout,
+      /VIEWER .*viewer\.html views=top_down,isometric,hex,side_view,grid_fp,point_click/,
+    );
     const path = join(dir, 'viewer_cli', 'viewer.html');
     const html = await readFile(path, 'utf8');
-    assert.equal((html.match(/data-view-tab=/g) ?? []).length, 4);
+    assert.equal((html.match(/data-view-tab=/g) ?? []).length, 6);
     assert.match(html, /<svg /);
     assert.match(html, /data-layer="entities"/);
 

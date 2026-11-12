@@ -22,7 +22,14 @@ import {
 } from './helpers.ts';
 
 const MAP_OPS = ['status', 'list', 'card', 'near', 'search', 'where', 'build'] as const;
-const CARD_VIEWS: readonly RenderViewId[] = ['top_down', 'isometric', 'hex', 'side_view'];
+const CARD_VIEWS: readonly RenderViewId[] = [
+  'top_down',
+  'isometric',
+  'hex',
+  'side_view',
+  'grid_fp',
+  'point_click',
+];
 
 function contextArg(input: Record<string, unknown>): VarContext | undefined {
   return input.context === undefined ? undefined : parseVarContext(input.context);
@@ -365,7 +372,7 @@ export function createMapDefinition(store: MapStore, config: ToolConfig = {}): T
       view: {
         type: 'string',
         enum: [...CARD_VIEWS],
-        description: 'Card VIEW line override: top_down|isometric|hex|side_view.',
+        description: 'Card VIEW line override: top_down|isometric|hex|side_view|grid_fp|point_click.',
       },
       at: { type: 'string', description: 'Entity id or "x,y".' },
       radius: { type: 'number', description: 'Near radius in tiles. Default 8.' },

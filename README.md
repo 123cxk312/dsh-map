@@ -264,13 +264,15 @@ maps/<map_id>/log/events.jsonl
 ### 多视角渲染 / VIEW
 
 - 地图真值只有一份 canonical 坐标；`src/view/` 只做屏幕投影，不修改 BASE/VAR/DYN，也不写 LOG。
-- 支持 `top_down` / `isometric` / `hex` / `side_view` 四种视图；默认由 `coord.type` 与 `profile.view` 推断。
+- 支持 `top_down` / `isometric` / `hex` / `side_view` / `grid_fp` / `point_click` 六种视图；默认由 `coord.type` 与 `profile.view` 推断。
 - `ViewProfile` 固定 `scale`、`tile`、`origin`、`padding`、`background`、`ySort`；`RenderFrame` 是确定性的 JSON 图元列表，可被 SVG/PNG 或 HTML viewer 直接消费。
 - 等距使用 2:1 菱形，六边形使用 flat-top odd-q 网格，侧视绘制 `solid` 实心块；路线、区域、DYN 标记叠加在同一 frame 中。
+- `grid_fp` 是网格第一人称俯视示意：实心格显示为墙，开放格显示为地面，hotspot 仍按 canonical 坐标标记；`point_click` 把 region 画成房间、`region_adjacency` 画成虚线边、hotspot `shape` 画成可点击框。
+- 交互查询走 `nav({op:"interact"})`：`mode=mouse|graph` 按点击/目标解析 hotspot，`mode=raycast` 从 `at` 沿 `facing` 逐格命中 hotspot 或墙。
 - Map Card V2 在 header 后增加一行 `VIEW <id> projection=... tile=... y-sort=...`；`map({op:"card"})` 支持 `view` 覆盖。
 - 命令：
   - `mapforge view <id> [--view ID] [--scale N] [--padding N] [--from REF --to REF] [--at T] [--svg|--json]`
-  - `mapforge viewer <id> [--view ID]`：写单文件 `viewer.html`，内嵌四个视图、平移/缩放、图层开关
+  - `mapforge viewer <id> [--view ID]`：写单文件 `viewer.html`，内嵌六个视图、平移/缩放、图层开关
   - `mapforge preview <id> --view ID`：用同一 frame 渲染 `preview.png` / `preview.svg`（不合成原 visual 图）
 - `view` 纯只读：`--svg` / `--json` 只写 stdout；`viewer` 只写派生 `viewer.html`；`preview --view` 只写 `preview.*`。这些文件都不进 `files_hash`。
 
@@ -357,9 +359,9 @@ mapforge var preview <map_id> <var_id> [--context JSON|--context-file PATH] [--s
 mapforge rehash <id>|--all [--dry-run] [--out maps]
 mapforge validate <id> [--out maps]
 mapforge freeze <id> --by S [--out maps]
-mapforge view <id> [--view top_down|isometric|hex|side_view] [--scale 8] [--padding 8] [--from REF --to REF] [--at T] [--svg|--json] [--out maps]
-mapforge viewer <id> [--view top_down|isometric|hex|side_view] [--scale 8] [--padding 8] [--from REF --to REF] [--at T] [--out maps]
-mapforge preview <id> [--view top_down|isometric|hex|side_view] [--scale 8] [--at T] [--context JSON|--context-file PATH] [--file PATH] [--out maps]
+mapforge view <id> [--view top_down|isometric|hex|side_view|grid_fp|point_click] [--scale 8] [--padding 8] [--from REF --to REF] [--at T] [--svg|--json] [--out maps]
+mapforge viewer <id> [--view top_down|isometric|hex|side_view|grid_fp|point_click] [--scale 8] [--padding 8] [--from REF --to REF] [--at T] [--out maps]
+mapforge preview <id> [--view top_down|isometric|hex|side_view|grid_fp|point_click] [--scale 8] [--at T] [--context JSON|--context-file PATH] [--file PATH] [--out maps]
 mapforge status <id> [--out maps]
 mapforge list [--out maps]
 ```
@@ -629,12 +631,12 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `smb1_1_1` v5：191×15，solid 550，platforms 65，pipes 6，jump links 274；S1→G1 35.4t / 21 jumps；content `sha256:6cabf67f…`。
 - `rpg_dungeon_2` v12：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201；content `sha256:5f4463a1…`、visual `sha256:ab5ed1a9…`、files `sha256:2a020d23…`。
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
-- M5：DYN/VAR/LOG V2 已完成；LOG 轮转/压缩已完成。M6 已完成核心视角层（`ViewProfile` / `RenderFrame` / 四视图 / `mapforge view`）、Map Card V2 与单文件 HTML viewer；`grid_fp` / `point_click` 视图尚未完成。
+- M5：DYN/VAR/LOG V2 已完成；LOG 轮转/压缩已完成。M6 已完成核心视角层（`ViewProfile` / `RenderFrame` / 六视图 / `mapforge view`）、Map Card V2 与单文件 HTML viewer；`grid_fp` / `point_click` 投影与 `nav({op:"interact"})` 交互查询已完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。
-- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 278 tests。
+- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 299 tests。
 - 既有地图的 `validation.json` 已统一重算到 B-26；无日志时 B-26 为 skip。`validation.json` / `README.md` / `preview.*` 不进入 `files_hash`，静态 hash 未变。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
-- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 278 tests。
+- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 299 tests。
 
 ## 安全 / 文件访问（Security / file access）
 

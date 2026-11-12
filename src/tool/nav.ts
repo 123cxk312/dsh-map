@@ -4,6 +4,7 @@ import { loadWorldSnapshot, worldPlayerRef, type WorldSnapshot } from '../map/wo
 import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { MapIndex } from '../query/index.ts';
+import { resolveInteraction, type InteractionMode } from '../map/interact.ts';
 import type { ToolConfig, ToolDefinition, ToolExec, ToolResult } from './definitions.ts';
 import { OUTPUT_SCHEMA, renderResult } from './definitions.ts';
 import {
@@ -12,6 +13,7 @@ import {
   errorResult,
   integerArg,
   isToolResult,
+  numberArg,
   pointArg,
   resolveMapId,
   stringArg,
@@ -19,7 +21,9 @@ import {
   toErrorResult,
 } from './helpers.ts';
 
-const NAV_OPS = ['route', 'reach', 'nearest', 'why'] as const;
+const NAV_OPS = ['route', 'reach', 'nearest', 'why', 'interact'] as const;
+
+const INTERACT_MODES: readonly InteractionMode[] = ['proximity', 'raycast', 'mouse', 'graph'];
 
 async function loadIndex(
   store: MapStore,
@@ -257,6 +261,72 @@ async function nearest(
   };
 }
 
+async function interact(
+  store: MapStore,
+  config: ToolConfig,
+  input: Record<string, unknown>,
+  context?: VarContext,
+): Promise<ToolResult> {
+  const loaded = await loadIndex(store, config, input, context);
+  if (isToolResult(loaded)) return loaded;
+  const at = pointArg(input.at) ?? worldPlayerRef(loaded.snapshot);
+  if (at === undefined) {
+    return errorResult(
+      'BAD_REQUEST',
+      'at is required (no player/spawn to default from)',
+      'nav({op:"interact", at:"C1", facing:"1,0"})',
+    );
+  }
+  const requested = stringArg(input.mode) ?? 'mouse';
+  if (!INTERACT_MODES.includes(requested as InteractionMode)) {
+    return errorResult('BAD_REQUEST', `mode must be ${INTERACT_MODES.join('|')}`);
+  }
+  const facingRef = pointArg(input.facing);
+  const facing =
+    Array.isArray(facingRef)
+      ? (facingRef as [number, number])
+      : typeof facingRef === 'string' && /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/.test(facingRef)
+        ? (facingRef.split(',').map(Number) as [number, number])
+        : undefined;
+  if (input.facing !== undefined && facing === undefined) {
+    return errorResult('BAD_REQUEST', 'facing must be "dx,dy"', 'nav({op:"interact", facing:"1,0"})');
+  }
+  const target = pointArg(input.target);
+  const verb = stringArg(input.verb);
+  const range = numberArg(input.range);
+  const result = resolveInteraction(loaded.index.map, requested as InteractionMode, {
+    at,
+    ...(facing === undefined ? {} : { facing }),
+    ...(target === undefined ? {} : { target }),
+    ...(verb === undefined ? {} : { verb }),
+    ...(range === undefined ? {} : { range }),
+  });
+  const base = loaded.index.map.base;
+  const meta = {
+    map_id: base.id,
+    mode: result.mode,
+    from: result.from,
+    facing: result.facing,
+    hit: result.hit,
+    targets: result.targets,
+    reason: result.reason ?? null,
+    ...(result.reason === undefined ? {} : { code: result.reason }),
+    dyn_hash: loaded.snapshot.dyn_hash,
+    snapshot_hash: loaded.snapshot.snapshot_hash,
+  };
+  if (result.hit === null) {
+    return {
+      text: `E ${result.reason ?? 'NO_TARGET'}: ${result.mode} from (${result.from[0]},${result.from[1]})`,
+      meta,
+    };
+  }
+  const hit = result.hit;
+  return {
+    text: `INTERACT ${hit.id} ${hit.kind} (${hit.pos[0]},${hit.pos[1]}) verbs=${hit.verbs.join(',')} range=${hit.range}${hit.requires.length > 0 ? ` req=${hit.requires.length}` : ''}`,
+    meta,
+  };
+}
+
 export async function handleNav(
   args: unknown,
   store: MapStore,
@@ -275,6 +345,7 @@ export async function handleNav(
     if (op === 'why') return await route(store, config, input, true, context);
     if (op === 'reach') return await reach(store, config, input, context);
     if (op === 'nearest') return await nearest(store, config, input, context);
+    if (op === 'interact') return await interact(store, config, input, context);
     return errorResult('BAD_REQUEST', `unknown nav op: ${op}`, `nav({op:"${NAV_OPS[0]}"})`);
   } catch (error) {
     return toErrorResult(error);
@@ -285,18 +356,27 @@ export function createNavDefinition(store: MapStore, config: ToolConfig = {}): T
   return {
     name: 'nav',
     description:
-      'Compute a 2D route or spatial answer on a BASE+VAR+DYN WorldSnapshot. Ops: route|reach|nearest|why. Omit from to start at the DYN player. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
+      'Compute a 2D route or spatial answer on a BASE+VAR+DYN WorldSnapshot. Ops: route|reach|nearest|why|interact. Omit from to start at the DYN player. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
     parameters: {
       op: {
         type: 'string',
         required: true,
         enum: [...NAV_OPS],
-        description: 'route, reach, nearest, why.',
+        description: 'route, reach, nearest, why, interact.',
       },
       map_id: { type: 'string', description: 'Map id. Omitted when the store has exactly one map.' },
       from: { type: 'string', description: 'Start entity id or "x,y".' },
       to: { type: 'string', description: 'Goal entity id or "x,y".' },
-      at: { type: 'string', description: 'Origin entity id or "x,y" for nearest.' },
+      at: { type: 'string', description: 'Origin entity id or "x,y" for nearest/interact.' },
+      facing: { type: 'string', description: 'interact raycast: facing vector "dx,dy".' },
+      target: { type: 'string', description: 'interact mouse/graph: clicked hotspot id or "x,y".' },
+      verb: { type: 'string', description: 'interact: required verb, e.g. look/talk/use/take/open.' },
+      range: { type: 'number', description: 'interact proximity: maximum distance in tiles. Default 1.' },
+      mode: {
+        type: 'string',
+        enum: [...INTERACT_MODES],
+        description: 'interact mode: proximity|raycast|mouse|graph. Default mouse.',
+      },
       kinds: { type: 'array', items: { type: 'string' }, description: 'Filter by kind/group.' },
       k: { type: 'integer', description: 'Maximum nearest results. Default 1.' },
       landmarks: { type: 'integer', description: 'Maximum landmarks in route text. Default 4.' },

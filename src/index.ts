@@ -54,6 +54,20 @@ export type {
 export { runValidationReport, writeValidationReport } from './map/validation-report.ts';
 export type { ValidationCheck, ValidationReport } from './map/validation-report.ts';
 export {
+  assertInteractionTarget,
+  interactionIssues,
+  pickHotspot,
+  raycastHotspot,
+  resolveInteraction,
+} from './map/interact.ts';
+export type {
+  InteractionMode,
+  InteractionTarget,
+  InteractQuery,
+  InteractResult,
+  RaycastResult,
+} from './map/interact.ts';
+export {
   canonicalJson,
   contentHash,
   filesHash,

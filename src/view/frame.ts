@@ -40,6 +40,8 @@ const COLORS = {
   neutral: '#f08c00',
   text: '#ffffff',
   ink: '#000000',
+  wall: '#1f1f1f',
+  edge: '#6c8ebf',
   region: ['#4dabf7', '#f783ac', '#69db7c', '#ffd43b', '#b197fc', '#ffa94d'],
 };
 
@@ -59,7 +61,7 @@ function sortMarkers(markers: Marker[], view: RenderViewId): Marker[] {
       (a, b) => a.pos[0] + a.pos[1] - (b.pos[0] + b.pos[1]) || compareId(a.id, b.id),
     );
   }
-  if (view === 'side_view' || view === 'hex') {
+  if (view === 'side_view' || view === 'hex' || view === 'grid_fp') {
     return [...markers].sort(
       (a, b) => a.pos[1] - b.pos[1] || a.pos[0] - b.pos[0] || compareId(a.id, b.id),
     );
@@ -123,6 +125,17 @@ export function buildRenderFrame(
         if (loaded.solid[y * w + x] === 1) pushCell([x, y], COLORS.solid);
       }
     }
+  } else if (view === 'grid_fp' && loaded.walkable !== undefined) {
+    // First-person grid: walls are solid cells; walkable cells stay dark so
+    // doors/events/hotspots read as the only bright surfaces.
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (loaded.walkable[y * w + x] === 1) pushCell([x, y], COLORS.floor);
+        else pushCell([x, y], COLORS.wall);
+      }
+    }
+  } else if (view === 'point_click') {
+    // Graph view: no terrain; rooms are region polygons and edges connect them.
   } else if (loaded.walkable !== undefined) {
     if (view === 'top_down') {
       for (let y = 0; y < h; y++) {
@@ -186,6 +199,33 @@ export function buildRenderFrame(
     });
     stats.regions += 1;
   });
+
+  if (view === 'point_click') {
+    // Draw region adjacency as graph edges; rooms remain identifiable by ID.
+    const regions = base.layers.regions ?? [];
+    const centroids = new Map<string, Pos>();
+    for (const region of regions) {
+      const points = region.polygon.map((point) => projection.vertex(point));
+      if (points.length === 0) continue;
+      centroids.set(region.id, [
+        points.reduce((sum, point) => sum + point[0], 0) / points.length,
+        points.reduce((sum, point) => sum + point[1], 0) / points.length,
+      ]);
+    }
+    for (const edge of base.derived?.region_adjacency ?? []) {
+      const from = centroids.get(edge.a);
+      const to = centroids.get(edge.b);
+      if (from === undefined || to === undefined) continue;
+      primitives.push({
+        kind: 'polyline',
+        layer: 'regions',
+        points: [from, to],
+        stroke: COLORS.edge,
+        strokeWidth: 2,
+        dash: '6,4',
+      });
+    }
+  }
 
   const markers: Marker[] = [];
   for (const spawn of base.entities.spawns ?? []) markers.push({ id: spawn.id, pos: spawn.pos, color: COLORS.spawn });
@@ -265,13 +305,32 @@ export function buildRenderFrame(
     }
   }
 
+  if (view === 'point_click') {
+    for (const hotspot of base.entities.hotspots ?? []) {
+      if (hotspot.shape === undefined) continue;
+      const [x, y] = projection.vertex([hotspot.shape.x, hotspot.shape.y]);
+      primitives.push({
+        kind: 'rect',
+        layer: 'entities',
+        x,
+        y,
+        width: hotspot.shape.w * projection.profile.scale,
+        height: hotspot.shape.h * projection.profile.scale,
+        fill: 'none',
+        stroke: COLORS.hotspot,
+        strokeWidth: 1.5,
+        dash: '4,3',
+      });
+    }
+  }
+
   const facts = options.dyn ?? [];
   const factRadius = Math.max(4, projection.profile.scale * 0.5);
   const factOrder = [...facts].sort((a, b) => {
     if (view === 'isometric') {
       return a.actor.pos[0] + a.actor.pos[1] - (b.actor.pos[0] + b.actor.pos[1]) || compareId(a.actor.id, b.actor.id);
     }
-    if (view === 'side_view' || view === 'hex') {
+    if (view === 'side_view' || view === 'hex' || view === 'grid_fp') {
       return a.actor.pos[1] - b.actor.pos[1] || a.actor.pos[0] - b.actor.pos[0] || compareId(a.actor.id, b.actor.id);
     }
     return compareId(a.actor.id, b.actor.id);
