@@ -21,6 +21,12 @@ import {
   type DynUpdate,
 } from '../map/dyn-facts.ts';
 import { loadDynState, updateDynState, verifyDyn, writeDynState } from '../map/dyn-store.ts';
+import {
+  archiveSqliteDynState,
+  exportDynToJson,
+  listSqliteDynConflicts,
+  migrateDynToSqlite,
+} from '../map/dyn-sqlite.ts';
 import { sweepDynState } from '../map/dyn-sweep.ts';
 import { demoteDynActor, promoteDynActor } from '../map/dyn-promote.ts';
 import { candidateFromActor, evaluateDynCandidate } from '../map/dyn-gates.ts';
@@ -109,11 +115,14 @@ Usage:
   mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze] [--files] [--json] [--out DIR]
   mapforge verify <id> --dyn [--json] [--out DIR]
   mapforge verify --set ID [--manifest PATH] [--json] [--out DIR]
-  mapforge dyn migrate <id> [--json] [--out DIR]
+  mapforge dyn migrate <id> [--to sqlite] [--json] [--out DIR]   (omit --to: player → DYN)
+  mapforge dyn export <id> --to json [--json] [--out DIR]
+  mapforge dyn archive <id> [--clear] [--reason S] [--json] [--out DIR]
+  mapforge dyn conflicts <id> [--limit N] [--json] [--out DIR]
   mapforge dyn verify <id> [--json] [--out DIR]
   mapforge dyn show <id> [--at T] [--json] [--out DIR]
   mapforge dyn list <id> [--at T] [--json] [--out DIR]
-  mapforge dyn set <id> <actor> --file PATH [--add] [--expected-rev N] [--expected-version N] [--out DIR]
+  mapforge dyn set <id> <actor> --file PATH [--add] [--backend json|sqlite] [--expected-rev N] [--expected-version N] [--out DIR]
   mapforge dyn move <id> <actor> <x,y> [--expected-rev N] [--expected-version N] [--out DIR]
   mapforge dyn remove <id> <actor> [--expected-rev N] [--expected-version N] [--out DIR]
   mapforge dyn apply <id> --file PATH [--expected-rev N] [--out DIR]
@@ -586,11 +595,15 @@ async function runDynSet(
 ): Promise<void> {
   const file = str(values.file);
   if (file === undefined) throw new Error('--file is required for dyn set');
+  const backend = str(values.backend);
+  if (backend !== undefined && backend !== 'json' && backend !== 'sqlite') {
+    throw new Error('--backend must be json|sqlite');
+  }
   const actor = asDynActor(await readJsonInput(store, file), actorId);
   const bundle = await loadDynState(store, id);
   if (bundle === undefined) {
     if (values.add !== true) {
-      throw new Error(`no dyn/state.json for ${id}; pass --add to create it`);
+      throw new Error(`no dyn state for ${id}; pass --add to create it`);
     }
     const loaded = await store.load(id);
     const initial: DynState = {
@@ -606,7 +619,9 @@ async function runDynSet(
       [{ op: 'add', id: actorId, actor }],
       { now: nowFrom(values), source: 'manual' },
     );
-    const written = await writeDynState(store, id, next, {});
+    const written = await writeDynState(store, id, next, {}, {
+      ...(backend === undefined ? {} : { backend }),
+    });
     console.log(
       `DYN SET ${id}/${actorId} rev=${written.rev} state=${written.actors.find((item) => item.id === actorId)?.state ?? 'none'} hash=${written.dyn_hash ?? 'none'}`,
     );
@@ -1545,6 +1560,9 @@ async function main(): Promise<void> {
       'expected-rev': { type: 'string' },
       'expected-version': { type: 'string' },
       add: { type: 'boolean' },
+      backend: { type: 'string' },
+      clear: { type: 'boolean' },
+      reason: { type: 'string' },
       type: { type: 'string' },
       source: { type: 'string' },
       actor: { type: 'string' },
@@ -1594,6 +1612,21 @@ async function main(): Promise<void> {
     const sub = positionals[1] ?? 'verify';
     const id = requirePositional(positionals, 2, 'map id');
     if (sub === 'migrate') {
+      const target = str(values.to);
+      if (target !== undefined) {
+        if (target !== 'sqlite') {
+          throw new Error('--to must be sqlite for dyn migrate');
+        }
+        const report = await migrateDynToSqlite(store, id);
+        if (values.json === true) {
+          console.log(JSON.stringify(report, null, 2));
+        } else {
+          console.log(
+            `DYN MIGRATE ${id} ${report.from}->${report.to} rev=${report.rev} actors=${report.actors} hash=${report.dyn_hash ?? 'none'} marker=${report.backend_file}`,
+          );
+        }
+        return;
+      }
       const result = await migratePlayerToDyn(store, id);
       if (values.json === true) {
         console.log(JSON.stringify(result, null, 2));
@@ -1603,6 +1636,51 @@ async function main(): Promise<void> {
         );
       } else {
         console.log(`DYN MIGRATE ${id} NONE no player in static package`);
+      }
+      return;
+    }
+    if (sub === 'export') {
+      const target = str(values.to);
+      if (target !== 'json') {
+        throw new Error('--to json is required for dyn export');
+      }
+      const report = await exportDynToJson(store, id);
+      if (values.json === true) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(
+          `DYN EXPORT ${id} ${report.from}->${report.to} rev=${report.rev} actors=${report.actors} hash=${report.dyn_hash ?? 'none'} marker=${report.backend_file}`,
+        );
+      }
+      return;
+    }
+    if (sub === 'archive') {
+      const reason = str(values.reason);
+      const report = await archiveSqliteDynState(store, id, {
+        ...(values.clear === true ? { clear: true } : {}),
+        ...(reason === undefined ? {} : { reason }),
+      });
+      if (values.json === true) {
+        console.log(JSON.stringify(report, null, 2));
+      } else {
+        console.log(
+          `DYN ARCHIVE ${id} archive=${report.archive_id} rev=${report.rev} actors=${report.actors} hash=${report.dyn_hash ?? 'none'} cleared=${report.cleared}`,
+        );
+      }
+      return;
+    }
+    if (sub === 'conflicts') {
+      const limit = int(values.limit) ?? 50;
+      const rows = await listSqliteDynConflicts(store, id, limit);
+      if (values.json === true) {
+        console.log(JSON.stringify({ map_id: id, conflicts: rows }, null, 2));
+      } else {
+        console.log(`DYN CONFLICTS ${id} count=${rows.length}`);
+        for (const row of rows) {
+          console.log(
+            `${row.id} actor=${row.actor_id ?? '*'} op=${row.operation ?? '-'} rev=${row.expected_rev ?? '-'} version=${row.expected_version ?? '-'} at=${row.created_at.toFixed(3)} ${row.message}`,
+          );
+        }
       }
       return;
     }

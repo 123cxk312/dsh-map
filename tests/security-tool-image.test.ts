@@ -8,7 +8,7 @@ import type { ApprovalBridge } from '../src/security/index.ts';
 import { MapStore } from '../src/map/store.ts';
 import { handleImage } from '../src/tool/image.ts';
 
-test('map_image fails closed when the outside input approval is rejected', async () => {
+test('map build fails closed when the outside input approval is rejected', async () => {
   const dir = await tempDir();
   try {
     const storeRoot = join(dir, 'maps');
@@ -41,7 +41,7 @@ test('map_image fails closed when the outside input approval is rejected', async
   }
 });
 
-test('map_image requests approval for an outside input and builds through SafeFs', async () => {
+test('map build requests approval for an outside input and builds through SafeFs', async () => {
   const dir = await tempDir();
   try {
     const storeRoot = join(dir, 'maps');

@@ -32,13 +32,13 @@ function fakeContext(): {
   return { tools, sections, disposed, ctx };
 }
 
-test('plugin registers map/nav/map_image tools and disposes them', () => {
+test('plugin registers map/nav tools and disposes them', () => {
   const { tools, sections, disposed, ctx } = fakeContext();
   const dispose = apply(ctx);
-  assert.deepEqual(tools.map((tool) => tool.name), ['map', 'nav', 'map_image']);
+  assert.deepEqual(tools.map((tool) => tool.name), ['map', 'nav']);
   assert.deepEqual(sections, ['tool:dsh-map']);
   dispose();
-  assert.deepEqual(disposed.sort(), ['map', 'map_image', 'nav', 'tool:dsh-map']);
+  assert.deepEqual(disposed.sort(), ['map', 'nav', 'tool:dsh-map']);
 });
 
 test('DSH_MAP_ROOT takes precedence over config.root', async () => {

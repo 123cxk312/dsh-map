@@ -9,7 +9,7 @@
 - AI 查询：`MapIndex`、Map Card、near/nearest/search/where。
 - 导航：grid4/grid8 A*、Dijkstra、平台图 A*、jump/drop 路线。
 - 视觉建图：截图/视频/中间图 → 结构化 BASE + visual 数据 + 唯一地图图片。
-- DSH Web 插件：`map` / `nav` / `map_image` 工具。
+- DSH Web 插件：`map` / `nav` 两个模型工具（截图建图走 `map({op:"build"})`）。
 - 交付物：`validation.json`、`preview.png`、`preview.svg`、地图级 `README.md`。
 
 项目总览与变更记录：`PROJECT_OVERVIEW.md`。
@@ -84,7 +84,7 @@ src/
   nav/                A*、路线、平台图
   query/              MapIndex、near/nearest/search/resolve
   card/               Map Card
-  tool/               map/nav/map_image 工具
+  tool/               map/nav 工具
   vision/             SMB1 视频视觉建图
   image/              截图建图、tile 模型、角色、visual 格式、渲染、感知去重
   cli/                mapforge 命令行
@@ -178,11 +178,15 @@ maps/<map_id>/
 ### 动态层 / dyn
 
 ```text
-maps/<map_id>/dyn/state.json   # schema dsh-map/dyn/2；兼容读 dsh-map/dyn/1
-maps/<map_id>/dyn/player.png   # 主角精灵（可选）
+maps/<map_id>/dyn/dyn.sqlite    # 默认后端：SQLite WAL，schema dsh-map/dyn/2
+maps/<map_id>/dyn/backend.json  # {"backend":"sqlite"}；迁移后由它决定读写后端
+maps/<map_id>/dyn/state.json    # JSON 兼容/导出格式；兼容读 dsh-map/dyn/1
+maps/<map_id>/dyn/player.png    # 主角精灵（可选）
 ```
 
-- `state.json` 包含 `map_id`、`base_hash`、`rev`、`actors[]`、`changes[]`、`dyn_hash`；主角是 `actors[]` 中唯一的 `kind:"player"`。
+- 默认后端是**本地 SQLite**：`dyn_meta` / `dyn_actor` / `dyn_idempotency` / `dyn_conflicts` / `dyn_archive`，WAL + `BEGIN IMMEDIATE` + `busy_timeout=5000`。
+- `state.json` 保留为导入/导出和旧数据兼容格式；`mapforge dyn migrate <id> --to sqlite` 从 JSON 迁移，`mapforge dyn export <id> --to json` 切回 JSON，`dyn_hash` 必须保持不变。
+- SQLite 只用于本机存储，不是网络服务；不引入 `dyn serve`、token、TLS 或多机共享。
 - `dyn/2` actor 是运行时事实：`kind` 支持 `player|npc|enemy|ally|obstacle|resource|item|event|hazard`；`state` 支持 `current|last_known|inferred|conflict|dead`；可带 `conf/ttl/observed_at/last_seen/updated_at/zone/source/version/blocking/payload`。
 - `dyn/1` 仍可读取和校验；新写入使用 `dyn/2`。需要升级旧文件时运行 `mapforge dyn upgrade <id>`。
 - TTL 是只读投影：`ttl` 内为 `current`，`ttl..2×ttl` 转 `last_known` 且置信度衰减，超过 `2×ttl` 视为过期；读取不修改文件，`mapforge dyn expire <id> --at T` 或 `dyn sweep` 才落盘。
@@ -192,7 +196,8 @@ maps/<map_id>/dyn/player.png   # 主角精灵（可选）
 - `dyn candidates` 用当前 actor 的 `version` 作为观测次数代理，输出四道闸的 keep/drop 判断。
 - `dyn promote` 把稳定的 DYN 实体提升为新的 VAR 文件：必须显式给 `--var` 和 `--when`，先检查 BASE/region/derived 保留 ID，不自动改 BASE；支持 `resource/hazard/npc/item/event` 等实体 kind。
 - `dyn demote` 把 actor 状态改为 `last_known`，用于人工降级；真正的过期删除仍由 `dyn sweep` 完成。
-- 写入使用乐观并在冲突时快速失败：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，绝不静默覆盖；冲突会写 `conflict` LOG 事件。
+- 写入使用乐观并在冲突时快速失败：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，绝不静默覆盖；SQLite 后端同时写 `dyn_conflicts` 表和 `conflict` LOG 事件，可用 `mapforge dyn conflicts <id>` 查看。
+- 对局结束可 `mapforge dyn archive <id>` 把当前 DYN 快照写入 `dyn_archive`；加 `--clear` 会在快照后清空活动 actor/meta。
 - `WorldSnapshot` = BASE（可叠加 VAR）+ DYN 的只读视图。`map` / `card` / `near` / `search` 会看到 DYN actor；`nav` 省略 `from` 时默认从主角当前坐标出发，没有主角时回退到出生点。
 - `map` / `nav` 可传 `context: {quests, save, flags}` 激活 VAR；不传时只读 BASE+DYN。`mapforge preview` 支持 `--context` / `--context-file`。
 - `dyn_hash` 绑定当前 `base_hash`、actor 状态和 sprite 字节；主角移动只改变 `dyn_hash`，不改变 `base_hash` / `visual_hash` / `files_hash` / `set_hash`。
@@ -317,7 +322,10 @@ mapforge derive <id> [--all] [--out maps]
 mapforge finalize <id> [--all] [--out maps]
 mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze] [--json] [--out maps]
 mapforge verify <id> --dyn [--json] [--out maps]
-mapforge dyn migrate <id> [--json] [--out maps]
+mapforge dyn migrate <id> [--to sqlite] [--json] [--out maps]
+mapforge dyn export <id> --to json [--json] [--out maps]
+mapforge dyn archive <id> [--clear] [--reason S] [--json] [--out maps]
+mapforge dyn conflicts <id> [--limit N] [--json] [--out maps]
 mapforge dyn verify <id> [--json] [--out maps]
 mapforge dyn show <id> [--at T] [--json] [--out maps]
 mapforge dyn list <id> [--at T] [--json] [--out maps]
@@ -467,7 +475,7 @@ node lib/mapforge.js finalize --all --out maps
 
 ## DSH Web 插件
 
-本包同时是一个 Cordis bundle，提供 `map` / `nav` / `map_image` 三个工具。插件代码在 `src/plugin.ts`，构建后入口是 `lib/plugin.js`；`plugin/` 目录只放插件图标和语言文件。
+本包同时是一个 Cordis bundle，只提供 `map` / `nav` 两个模型工具（截图建图是 `map({op:"build"})`）。插件代码在 `src/plugin.ts`，构建后入口是 `lib/plugin.js`；`plugin/` 目录只放插件图标和语言文件。
 
 ### 安装与启用
 
@@ -559,9 +567,11 @@ nav({op:"nearest", map_id:"rpg_dungeon_2", at:"C1", kinds:["npc"]})
 nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 ```
 
-### `map_image` 工具
+### `map({op:"build"})`：截图建图
 
-`map_image({op:"build", ...})` 从截图或已拼接图片生成结构化 BASE、visual 数据和唯一地图图片。视觉建图是离线操作，不要在运行时每帧调用。
+`map({op:"build", ...})` 从截图或已拼接图片生成结构化 BASE、visual 数据和唯一地图图片。视觉建图是离线操作，不要在运行时每帧调用；旧的 `map_image` 独立工具已合并进 `map`，插件只注册 `map` / `nav` 两个模型工具。
+
+参数：`map_id`、`input_dir` 或 `stitched`，以及 `pattern`、`name`、`game`、`game_name`、`tile`、`characters`、`no_characters`、`max_shift`、`no_crop`、`dedup`、`source_scale`。
 
 错误码：
 
@@ -599,7 +609,7 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 
 - `map` / `nav` 只读，不修改 BASE、VAR、DYN 或 LOG；可以并发读取同一 `DSH_MAP_ROOT`。
 - LOG 事件由 CLI（以及 DYN CLI 写入）产生；`map` / `nav` 查询不会写 LOG。
-- `map_image` 会写地图目录，属于离线建图操作；同一 `map_id` 只能有一个 writer。
+- `map({op:"build"})` 会写地图目录，属于离线建图操作；同一 `map_id` 只能有一个 writer。
 - 所有文件访问经 SafeFs；路径越界、凭据文件、`.audit/` 目录和系统文件会被拒绝。
 - 常见错误：`MAP_NOT_FOUND`、`UNKNOWN_ID`、`OUT_OF_BOUNDS`、`BAD_REQUEST`、`FS_APPROVAL_UNAVAILABLE`。
 

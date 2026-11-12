@@ -21,6 +21,10 @@ export const DYN_SCHEMA = 'dsh-map/dyn/2' as const;
 export const DYN_SCHEMA_V1 = 'dsh-map/dyn/1' as const;
 export const DYN_DIR = 'dyn';
 export const DYN_STATE_FILE = 'state.json';
+export const DYN_SQLITE_FILE = 'dyn.sqlite';
+export const DYN_BACKEND_FILE = 'backend.json';
+
+export type DynBackend = 'json' | 'sqlite';
 
 export class DynError extends Error {
   readonly code: string;
@@ -59,6 +63,80 @@ export function dynDir(store: MapStore, id: string): string {
 
 export function dynStatePath(store: MapStore, id: string): string {
   return join(dynDir(store, id), DYN_STATE_FILE);
+}
+
+export function dynSqlitePath(store: MapStore, id: string): string {
+  return join(dynDir(store, id), DYN_SQLITE_FILE);
+}
+
+export function dynBackendPath(store: MapStore, id: string): string {
+  return join(dynDir(store, id), DYN_BACKEND_FILE);
+}
+
+/**
+ * Resolve the active DYN backend.
+ *
+ * `dyn/backend.json` is authoritative after a migration. Without it,
+ * `state.json` wins when both files exist; a lone `dyn.sqlite` is used for
+ * backwards compatibility.
+ */
+export async function resolveDynBackend(store: MapStore, id: string): Promise<DynBackend> {
+  const marker = await store.safeFs.tryReadFile({
+    path: dynBackendPath(store, id),
+    mode: 'read',
+    purpose: 'map',
+  });
+  if (marker !== undefined) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(marker.toString('utf8'));
+    } catch {
+      throw new DynError('DYN_BACKEND_INVALID', `dyn/${DYN_BACKEND_FILE} is not valid JSON`);
+    }
+    const backend =
+      parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as { backend?: unknown }).backend
+        : undefined;
+    if (backend !== 'json' && backend !== 'sqlite') {
+      throw new DynError(
+        'DYN_BACKEND_INVALID',
+        `dyn/${DYN_BACKEND_FILE} backend must be json|sqlite`,
+      );
+    }
+    if (
+      backend === 'sqlite' &&
+      !(await store.safeFs.exists({
+        path: dynSqlitePath(store, id),
+        mode: 'stat',
+        purpose: 'map',
+      }))
+    ) {
+      throw new DynError('DYN_BACKEND_MISSING', `dyn/${DYN_SQLITE_FILE} is missing`);
+    }
+    return backend as DynBackend;
+  }
+
+  if (
+    await store.safeFs.exists({
+      path: dynStatePath(store, id),
+      mode: 'stat',
+      purpose: 'map',
+    })
+  ) {
+    return 'json';
+  }
+  if (
+    await store.safeFs.exists({
+      path: dynSqlitePath(store, id),
+      mode: 'stat',
+      purpose: 'map',
+    })
+  ) {
+    return 'sqlite';
+  }
+  // Database-first: a brand-new DYN state uses SQLite unless the caller
+  // explicitly writes JSON or a legacy state.json already exists.
+  return 'sqlite';
 }
 
 function assetRelativePath(file: string): string {
@@ -146,19 +224,11 @@ function parseDynState(raw: Buffer): DynState {
   return state as DynState;
 }
 
-export async function loadDynState(store: MapStore, id: string): Promise<DynBundle | undefined> {
-  const path = dynStatePath(store, id);
-  const raw = await store.safeFs.tryReadFile({
-    path,
-    mode: 'read',
-    purpose: 'map',
-  });
-  if (raw === undefined) return undefined;
-  const state = parseDynState(raw);
-  if (state.map_id !== id) {
-    throw new DynError('DYN_INVALID', `dyn map_id ${state.map_id} does not match ${id}`);
-  }
-
+export async function loadDynAssets(
+  store: MapStore,
+  id: string,
+  state: DynState,
+): Promise<Readonly<Record<string, Uint8Array>>> {
   const assets: Record<string, Uint8Array> = {};
   for (const actor of state.actors) {
     if (actor.sprite === undefined) continue;
@@ -184,6 +254,25 @@ export async function loadDynState(store: MapStore, id: string): Promise<DynBund
     }
     assets[file] = bytes;
   }
+  return assets;
+}
+
+export async function loadJsonDynState(
+  store: MapStore,
+  id: string,
+): Promise<DynBundle | undefined> {
+  const path = dynStatePath(store, id);
+  const raw = await store.safeFs.tryReadFile({
+    path,
+    mode: 'read',
+    purpose: 'map',
+  });
+  if (raw === undefined) return undefined;
+  const state = parseDynState(raw);
+  if (state.map_id !== id) {
+    throw new DynError('DYN_INVALID', `dyn map_id ${state.map_id} does not match ${id}`);
+  }
+  const assets = await loadDynAssets(store, id, state);
 
   const bundle: DynBundle = { state, assets };
   if (state.dyn_hash !== undefined) {
@@ -198,7 +287,27 @@ export async function loadDynState(store: MapStore, id: string): Promise<DynBund
   return bundle;
 }
 
-export async function writeDynState(
+export async function writeDynAssets(
+  store: MapStore,
+  id: string,
+  assets: Readonly<Record<string, Uint8Array>>,
+): Promise<Record<string, Uint8Array>> {
+  const dir = dynDir(store, id);
+  await store.safeFs.mkdir({ path: dir, mode: 'write', purpose: 'map' });
+  const normalizedAssets: Record<string, Uint8Array> = {};
+  for (const file of Object.keys(assets).sort()) {
+    const relative = assetRelativePath(file);
+    const bytes = assets[file]!;
+    await store.safeFs.writeFileAtomic(
+      { path: join(dir, ...relative.split('/')), mode: 'write', purpose: 'map' },
+      bytes,
+    );
+    normalizedAssets[relative] = bytes;
+  }
+  return normalizedAssets;
+}
+
+export async function writeJsonDynState(
   store: MapStore,
   id: string,
   state: DynState,
@@ -206,7 +315,7 @@ export async function writeDynState(
   options: { expectedRev?: number } = {},
 ): Promise<DynState> {
   if (options.expectedRev !== undefined) {
-    const current = await loadDynState(store, id);
+    const current = await loadJsonDynState(store, id);
     if (current === undefined || current.state.rev !== options.expectedRev) {
       const conflict = new DynError(
         'ERR_DYN_CONFLICT',
@@ -226,19 +335,7 @@ export async function writeDynState(
       `${factIssues[0]!.path}: ${factIssues[0]!.message}`,
     );
   }
-  const dir = dynDir(store, id);
-  await store.safeFs.mkdir({ path: dir, mode: 'write', purpose: 'map' });
-
-  const normalizedAssets: Record<string, Uint8Array> = {};
-  for (const file of Object.keys(assets).sort()) {
-    const relative = assetRelativePath(file);
-    const bytes = assets[file]!;
-    await store.safeFs.writeFileAtomic(
-      { path: join(dir, ...relative.split('/')), mode: 'write', purpose: 'map' },
-      bytes,
-    );
-    normalizedAssets[relative] = bytes;
-  }
+  const normalizedAssets = await writeDynAssets(store, id, assets);
 
   const withoutHash: DynState = {
     schema: state.schema,
@@ -266,7 +363,7 @@ interface DynConflictContext {
   readonly operation?: string;
 }
 
-async function logDynConflict(
+export async function logDynConflict(
   store: MapStore,
   id: string,
   error: unknown,
@@ -307,13 +404,13 @@ async function logDynConflict(
   }
 }
 
-export async function updateDynState(
+export async function updateJsonDynState(
   store: MapStore,
   id: string,
   updates: readonly DynUpdate[],
   options: ApplyDynOptions = {},
 ): Promise<DynState> {
-  const bundle = await loadDynState(store, id);
+  const bundle = await loadJsonDynState(store, id);
   if (bundle === undefined) {
     throw new DynError('DYN_NOT_FOUND', `no dyn/state.json for ${id}`);
   }
@@ -331,9 +428,56 @@ export async function updateDynState(
     });
     throw error;
   }
-  return writeDynState(store, id, next, bundle.assets, {
+  return writeJsonDynState(store, id, next, bundle.assets, {
     expectedRev: bundle.state.rev,
   });
+}
+
+export async function loadDynState(
+  store: MapStore,
+  id: string,
+): Promise<DynBundle | undefined> {
+  if ((await resolveDynBackend(store, id)) === 'sqlite') {
+    const { loadSqliteDynState } = await import('./dyn-sqlite.ts');
+    return loadSqliteDynState(store, id);
+  }
+  return loadJsonDynState(store, id);
+}
+
+export async function writeDynState(
+  store: MapStore,
+  id: string,
+  state: DynState,
+  assets: Readonly<Record<string, Uint8Array>>,
+  options: { expectedRev?: number; backend?: DynBackend } = {},
+): Promise<DynState> {
+  const { backend: requested, ...writeOptions } = options;
+  const backend = requested ?? (await resolveDynBackend(store, id));
+  if (backend === 'sqlite') {
+    const { writeDynBackendMarker, writeSqliteDynState } = await import('./dyn-sqlite.ts');
+    const written = await writeSqliteDynState(store, id, state, assets, writeOptions);
+    if (requested !== undefined) await writeDynBackendMarker(store, id, 'sqlite');
+    return written;
+  }
+  const written = await writeJsonDynState(store, id, state, assets, writeOptions);
+  if (requested !== undefined) {
+    const { writeDynBackendMarker } = await import('./dyn-sqlite.ts');
+    await writeDynBackendMarker(store, id, 'json');
+  }
+  return written;
+}
+
+export async function updateDynState(
+  store: MapStore,
+  id: string,
+  updates: readonly DynUpdate[],
+  options: ApplyDynOptions = {},
+): Promise<DynState> {
+  if ((await resolveDynBackend(store, id)) === 'sqlite') {
+    const { applySqliteDynUpdates } = await import('./dyn-sqlite.ts');
+    return applySqliteDynUpdates(store, id, updates, options);
+  }
+  return updateJsonDynState(store, id, updates, options);
 }
 
 /** B-23 scope: static/dyn boundary and asset binding, not fact semantics. */

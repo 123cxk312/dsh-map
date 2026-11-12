@@ -17,7 +17,7 @@ async function imageStore(): Promise<{ dir: string; store: MapStore; empty: stri
   return { dir, store, empty };
 }
 
-test('map_image uses stable IMAGE_* error codes', async () => {
+test('map build uses stable IMAGE_* error codes', async () => {
   const { dir, store, empty } = await imageStore();
   try {
     const missing = await handleImage({ op: 'build' }, store);

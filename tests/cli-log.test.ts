@@ -45,7 +45,10 @@ test('CLI log append/list/tail/verify and DYN write logging', async () => {
         2,
       )}\n`,
     );
-    const set = run(['dyn', 'set', 'cli_log_map', 'C1', '--file', actorFile, '--add', '--out', dir]);
+    const set = run([
+      'dyn', 'set', 'cli_log_map', 'C1', '--file', actorFile,
+      '--add', '--backend', 'json', '--out', dir,
+    ]);
     assert.equal(set.status, 0, set.stderr);
 
     const listDyn = run(['log', 'list', 'cli_log_map', '--type', 'dyn_write', '--json', '--out', dir]);
@@ -79,6 +82,7 @@ test('CLI log append/list/tail/verify and DYN write logging', async () => {
     const mapDir = join(dir, 'cli_log_map');
     const baseBefore = await readFile(join(mapDir, 'base.json'));
     const dynBefore = await readFile(join(mapDir, 'dyn', 'state.json'));
+    const backendBefore = await readFile(join(mapDir, 'dyn', 'backend.json'));
     const replay = run([
       'log', 'replay', 'cli_log_map', '--at', '9999999999',
       '--from', 'C1', '--to', 'C1', '--context', '{}', '--json', '--out', dir,
@@ -96,6 +100,7 @@ test('CLI log append/list/tail/verify and DYN write logging', async () => {
     assert.equal(replayed.route?.found, true);
     assert.deepEqual(await readFile(join(mapDir, 'base.json')), baseBefore);
     assert.deepEqual(await readFile(join(mapDir, 'dyn', 'state.json')), dynBefore);
+    assert.deepEqual(await readFile(join(mapDir, 'dyn', 'backend.json')), backendBefore);
 
     const metrics = run(['log', 'metrics', 'cli_log_map', '--json', '--out', dir]);
     assert.equal(metrics.status, 0, metrics.stderr);

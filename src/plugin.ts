@@ -7,7 +7,6 @@ import type { ApprovalBridge, ApprovalOutcome } from './security/index.ts';
 import { createSafeFs, resolveSecurityConfig } from './security/index.ts';
 import type { SecurityConfigInput } from './security/index.ts';
 import { MapStore } from './map/store.ts';
-import { createImageDefinition } from './tool/image.ts';
 import { createMapDefinition } from './tool/map.ts';
 import { createNavDefinition } from './tool/nav.ts';
 import type { ToolConfig, ToolDefinition } from './tool/definitions.ts';
@@ -133,13 +132,12 @@ export function apply(ctx: PluginContext, config: MapPluginConfig = {}): () => v
   try {
     disposers.push(ctx.tools.register(defineTool(createMapDefinition(store, toolConfig))));
     disposers.push(ctx.tools.register(defineTool(createNavDefinition(store, toolConfig))));
-    disposers.push(ctx.tools.register(defineTool(createImageDefinition(store, toolConfig))));
     if (ctx.systemPrompt) {
       disposers.push(
         ctx.systemPrompt.section({
           name: 'tool:dsh-map',
           order: 6100,
-          text: '【地图契约】地图是外部数据库，不在上下文中；需要空间答案时调用 map/nav；只引用返回的稳定 ID；路线只报地标/代价/风险；默认静默，不把整图或截图塞进上下文。视觉建图使用 map_image 一次调用：地图与角色同一存储，角色不烘焙进地形，输出 map.png 与 map.characters.png。',
+          text: '【地图契约】地图是外部数据库，不在上下文中；需要空间答案时调用 map/nav；只引用返回的稳定 ID；路线只报地标/代价/风险；默认静默，不把整图或截图塞进上下文。截图建图统一走 map({op:"build"})：地图与角色同一存储，角色不烘焙进地形。',
         }),
       );
     }

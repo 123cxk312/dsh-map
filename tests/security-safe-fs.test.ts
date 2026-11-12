@@ -272,7 +272,7 @@ test('approval grants a directory for one tool call only', async () => {
       mode: 'ask',
       approval,
     });
-    const context = { callId: 'call-1', toolName: 'map_image' };
+    const context = { callId: 'call-1', toolName: 'map' };
 
     const entries = await safe.readdir({
       path: outside,

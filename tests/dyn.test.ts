@@ -46,6 +46,7 @@ async function mapWithDyn(dir: string): Promise<MapStore> {
       changes: [],
     },
     { 'player.png': sprite },
+    { backend: 'json' },
   );
   return store;
 }
@@ -153,7 +154,7 @@ test('dyn/2 facts load, verify and pass B-25', async () => {
         },
       ],
       changes: [],
-    }, {});
+    }, {}, { backend: 'json' });
     const bundle = await loadDynState(store, 'dyn_v2');
     assert.ok(bundle);
     assert.equal(bundle.state.schema, 'dsh-map/dyn/2');

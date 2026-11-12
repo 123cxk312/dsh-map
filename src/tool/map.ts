@@ -1,11 +1,13 @@
 import type { MapStore } from '../map/store.ts';
 import { renderCard } from '../card/index.ts';
-import { parseVarContext, type VarContext } from '../map/var.ts';
+import type { VarContext } from '../map/var.ts';
+import { parseVarContext } from '../map/var.ts';
 import { loadWorldSnapshot } from '../map/world.ts';
 import { MapIndex } from '../query/index.ts';
 import type { RenderViewId } from '../view/types.ts';
 import type { ToolConfig, ToolDefinition, ToolExec, ToolResult } from './definitions.ts';
 import { OUTPUT_SCHEMA, renderResult } from './definitions.ts';
+import { handleImage } from './image.ts';
 import {
   checkAborted,
   errorResult,
@@ -19,7 +21,7 @@ import {
   toErrorResult,
 } from './helpers.ts';
 
-const MAP_OPS = ['status', 'list', 'card', 'near', 'search', 'where'] as const;
+const MAP_OPS = ['status', 'list', 'card', 'near', 'search', 'where', 'build'] as const;
 const CARD_VIEWS: readonly RenderViewId[] = ['top_down', 'isometric', 'hex', 'side_view'];
 
 function contextArg(input: Record<string, unknown>): VarContext | undefined {
@@ -337,6 +339,7 @@ export async function handleMap(
     if (op === 'near') return await near(store, config, input, context);
     if (op === 'search') return await search(store, config, input, context);
     if (op === 'where') return await where(store, config, input, context);
+    if (op === 'build') return await handleImage({ ...input, op: 'build' }, store, config, exec);
     return errorResult('BAD_REQUEST', `unknown map op: ${op}`, `map({op:"${MAP_OPS[0]}"})`);
   } catch (error) {
     return toErrorResult(error);
@@ -347,13 +350,13 @@ export function createMapDefinition(store: MapStore, config: ToolConfig = {}): T
   return {
     name: 'map',
     description:
-      'Query the external 2D map database as a BASE+VAR+DYN WorldSnapshot. Ops: status|list|card|near|search|where. Prefer card(brief) and near; never request the whole map. Returns short text plus structured meta.',
+      'Query the external 2D map database as a BASE+VAR+DYN WorldSnapshot. Ops: status|list|card|near|search|where|build. Prefer card(brief) and near; never request the whole map. Returns short text plus structured meta.',
     parameters: {
       op: {
         type: 'string',
         required: true,
         enum: [...MAP_OPS],
-        description: 'status (current map or list), list, card (Map Card), near, search, where.',
+        description: 'status (current map or list), list, card (Map Card), near, search, where, build (screenshots).',
       },
       map_id: { type: 'string', description: 'Map id. Omitted when the store has exactly one map.' },
       scope: { type: 'string', enum: ['brief', 'full', 'region'], description: 'Card scope.' },
@@ -369,6 +372,23 @@ export function createMapDefinition(store: MapStore, config: ToolConfig = {}): T
       kinds: { type: 'array', items: { type: 'string' }, description: 'Filter by kind/group.' },
       k: { type: 'integer', description: 'Maximum results. Default 5.' },
       q: { type: 'string', description: 'Search id, name or kind.' },
+      input_dir: { type: 'string', description: 'op=build: screenshot directory.' },
+      pattern: { type: 'string', description: 'op=build: glob for screenshot filenames. Default *.png.' },
+      stitched: { type: 'string', description: 'op=build: pre-stitched image path.' },
+      name: { type: 'string', description: 'op=build: map display name.' },
+      game: { type: 'string', description: 'op=build: stable game id.' },
+      game_name: { type: 'string', description: 'op=build: human-readable game name.' },
+      tile: { type: 'string', description: 'op=build: tile size in pixels or auto.' },
+      characters: {
+        type: 'string',
+        description:
+          'op=build: character seeds "C1:player:7,6" (tile) or "C2:npc:screen:510,447".',
+      },
+      no_characters: { type: 'boolean', description: 'op=build: disable character detection.' },
+      max_shift: { type: 'number', description: 'op=build: maximum screenshot shift in pixels.' },
+      no_crop: { type: 'boolean', description: 'op=build: keep the full stitched canvas.' },
+      dedup: { type: 'number', description: 'op=build: perceptual dedup percent (0 or 50-100).' },
+      source_scale: { type: 'number', description: 'op=build: source pixel scale.' },
       context: {
         type: 'object',
         additionalProperties: true,

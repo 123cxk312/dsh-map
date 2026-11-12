@@ -45,8 +45,8 @@ async function harness(root: string): Promise<Harness> {
 }
 
 function imageTool(harness: Harness): ToolDefinition {
-  const tool = harness.tools.get('map_image');
-  assert.ok(tool, 'map_image should be registered');
+  const tool = harness.tools.get('map');
+  assert.ok(tool, 'map should be registered');
   return tool;
 }
 
@@ -61,7 +61,7 @@ async function fixture(): Promise<{ dir: string; storeRoot: string; stitched: st
   return { dir, storeRoot, stitched };
 }
 
-test('approval mounted after apply() is used for map_image', async () => {
+test('approval mounted after apply() is used for map build', async () => {
   const { dir, storeRoot, stitched } = await fixture();
   const h = await harness(storeRoot);
   try {
@@ -75,7 +75,7 @@ test('approval mounted after apply() is used for map_image', async () => {
 
     const result = (await imageTool(h).execute(
       { op: 'build', map_id: 'late_approval', stitched, no_characters: true },
-      { callId: 'call-late', toolName: 'map_image', agent: { id: 'agent-1' } },
+      { callId: 'call-late', toolName: 'map', agent: { id: 'agent-1' } },
     )) as { text: string; meta: Record<string, unknown> };
 
     assert.match(result.text, /^BUILT late_approval /);
@@ -105,7 +105,7 @@ test('late-mounted approval reaches IMAGE_MULTIPLE_PLAYERS instead of FS_APPROVA
         stitched,
         characters: 'C1:player:tile:1,1;C2:player:tile:2,2',
       },
-      { callId: 'call-multi', toolName: 'map_image', agent: { id: 'agent-1' } },
+      { callId: 'call-multi', toolName: 'map', agent: { id: 'agent-1' } },
     )) as { text: string; meta: Record<string, unknown> };
 
     assert.match(result.text, /IMAGE_MULTIPLE_PLAYERS/);
@@ -117,13 +117,13 @@ test('late-mounted approval reaches IMAGE_MULTIPLE_PLAYERS instead of FS_APPROVA
   }
 });
 
-test('map_image still fails closed when no approval service ever appears', async () => {
+test('map build still fails closed when no approval service ever appears', async () => {
   const { dir, storeRoot, stitched } = await fixture();
   const h = await harness(storeRoot);
   try {
     const result = (await imageTool(h).execute(
       { op: 'build', map_id: 'no_approval', stitched, no_characters: true },
-      { callId: 'call-none', toolName: 'map_image', agent: { id: 'agent-1' } },
+      { callId: 'call-none', toolName: 'map', agent: { id: 'agent-1' } },
     )) as { text: string; meta: Record<string, unknown> };
 
     assert.match(result.text, /FS_APPROVAL_UNAVAILABLE/);

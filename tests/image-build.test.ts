@@ -7,6 +7,7 @@ import { renderCard } from '../src/card/index.ts';
 import { buildImageMap, parseCharacterSeeds } from '../src/image/build.ts';
 import { decodeVisualBinary } from '../src/image/visual-format.ts';
 import { MapStore } from '../src/map/store.ts';
+import { loadDynState } from '../src/map/dyn-store.ts';
 import { cleanup, tempDir } from './helpers.ts';
 
 async function syntheticStitched(path: string): Promise<void> {
@@ -250,12 +251,14 @@ test('player seeds are stored in dyn and excluded from static visual', async () 
       (base.entities.pois ?? []).some((poi: { kind: string }) => poi.kind === 'player'),
       false,
     );
-    const dyn = JSON.parse(await readFile(join(mapDir, 'dyn', 'state.json'), 'utf8'));
+    const dynBundle = await loadDynState(new MapStore(dir), 'image_dyn_player');
+    assert.ok(dynBundle);
+    const dyn = dynBundle.state;
     assert.equal(dyn.schema, 'dsh-map/dyn/2');
     assert.equal(dyn.actors.length, 1);
-    assert.equal(dyn.actors[0].kind, 'player');
-    assert.deepEqual(dyn.actors[0].pos, [1, 1]);
-    assert.equal(dyn.actors[0].sprite.file, 'player.png');
+    assert.equal(dyn.actors[0]?.kind, 'player');
+    assert.deepEqual(dyn.actors[0]?.pos, [1, 1]);
+    assert.equal(dyn.actors[0]?.sprite?.file, 'player.png');
     assert.ok((await stat(join(mapDir, 'dyn', 'player.png'))).size > 0);
     assert.equal(result.dyn?.dyn_hash, dyn.dyn_hash);
     const meta = JSON.parse(await readFile(join(mapDir, 'meta.json'), 'utf8'));

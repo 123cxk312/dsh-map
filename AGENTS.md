@@ -82,15 +82,17 @@
 - MapSet：`src/core/hash/` 提供 base/geometry/deps/effective/edge/seam/asset/dyn；`src/map/manifest.ts` 生成/校验 `mapset.json`。`dependencies/assets` 不进入 base hash，由 deps hash 承担。
 - 只对 `kind='map' && mode='effective'` 做环检测，发现环抛 `ERR_CYCLIC_DEPENDENCY`；base/visual 弱依赖允许成环。
 - `set_hash` 不含 `files_hash`/version/name/时间戳；`manifest_hash` 覆盖完整 manifest。单 set 写 `maps/mapset.json`，多 set 写 `maps/<set_id>/mapset.json`，不打包。
-- 静态/动态边界：`base` / `visual` 禁止出现 player；`base.entities.pois[].kind="player"` 抛 `ERR_PLAYER_IN_BASE`，`visual` 中 player 抛 `ERR_PLAYER_IN_VISUAL`。主角只在 `maps/<id>/dyn/state.json` + `dyn/player.png`，`base.entities.spawns` 只保留出生点。
-- `dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest / package；主角移动只改变 `dyn_hash`，不改变 set/manifest。迁移唯一入口：`mapforge dyn migrate <id>`。
-- DYN schema：新写入 `dsh-map/dyn/2`；`dyn/1` 只读兼容，`mapforge dyn upgrade <id>` 才升级。`dyn/2` actor 是事实，必须带合法 `kind/state/conf/ttl/时间戳/version`（缺省按 current/1 处理）。
-- DYN 写入必须乐观并发：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，禁止静默覆盖。TTL 读取只投影不改文件，`mapforge dyn expire` / `dyn sweep` 才落盘。
-- `DynWriter` 只做进程内按地图串行；跨进程仍遵守同一 `map_id` 单写者。`dyn sweep` 只持久化状态转换，不重复写入衰减后的 conf；过期/状态变化写 `dyn_expire` / `dyn_write`。
+- 静态/动态边界：`base` / `visual` 禁止出现 player；`base.entities.pois[].kind="player"` 抛 `ERR_PLAYER_IN_BASE`，`visual` 中 player 抛 `ERR_PLAYER_IN_VISUAL`。主角只在 `maps/<id>/dyn/dyn.sqlite`（或兼容 `dyn/state.json`）+ `dyn/player.png`，`base.entities.spawns` 只保留出生点。
+- `dyn/**` 不进入 `meta.files` / `files_hash` / MapSet manifest / package；主角移动只改变 `dyn_hash`，不改变 set/manifest。迁移入口：`mapforge dyn migrate <id> --to sqlite` / `dyn export <id> --to json`。
+- DYN 默认后端是本地 SQLite（`dyn.sqlite`，WAL、`BEGIN IMMEDIATE`、`busy_timeout=5000`）；`state.json` 只作导入/导出兼容。新写入 `dsh-map/dyn/2`；`dyn/1` 只读兼容，`mapforge dyn upgrade <id>` 才升级。`dyn/2` actor 是事实，必须带合法 `kind/state/conf/ttl/时间戳/version`（缺省按 current/1 处理）。
+- DYN 写入必须乐观并发：`expected_rev` + actor `version`；冲突抛 `ERR_DYN_CONFLICT`，禁止静默覆盖。SQLite 冲突同时写 `dyn_conflicts` 表和 `conflict` LOG；TTL 读取只投影不改文件，`mapforge dyn expire` / `dyn sweep` 才落盘。
+- `DynWriter` 只做进程内按地图串行；SQLite 后端允许同机多进程用 `BEGIN IMMEDIATE` 竞争写，但禁止网络共享或多机共享 DB。JSON 后端仍是同一 `map_id` 单写者。`dyn sweep` 只持久化状态转换，不重复写入衰减后的 conf；过期/状态变化写 `dyn_expire` / `dyn_write`。
 - `dyn-gates` 四道闸必须是纯函数，供未来 Vision Adapter 使用；不得在闸内写文件。
 - DYN → VAR 提升只允许显式 `dyn promote`：必须给 `--var` 和 `--when`，检查 BASE/region/derived 保留 ID，写新的 VAR 文件，不自动改 BASE；提升记录 `action_result` LOG。DYN 自动提升/降级规则仍待后续。
 - `dyn demote` 只把 actor 置为 `last_known`；真正过期删除由 `dyn sweep` 负责。
 - B-23 只检查 static/dyn 边界；B-25 检查 DYN facts；B-26 检查 LOG。`dyn verify` 报 B-23/B-25/B-26。DYN 写入路径仅 `maps/<id>/dyn/`，仍走 SafeFs。
+- `dyn archive` 默认只写 `dyn_archive` 快照；只有 `--clear` 才清空活动 `dyn_actor/dyn_meta`。归档不复制 sprite 资产，跨会话归档留待后续。
+- `dsh.plugin.json` 必须与 `package.json` 的 name/version 同步，并与 `cordis.patch.yml` 并存；工具面只暴露 `map` / `nav`。
 - `WorldSnapshot`（`src/map/world.ts`）= BASE + 可选 VAR + DYN 的只读视图；`map/nav/card/preview` 读快照，不写回 BASE/VAR/DYN。`nav` 省略 `from` 时默认主角，找不到再回退出生点。
 - 插件 `apply()` 不得固化外部服务：`approval` 必须懒解析（每次请求 `ctx.get('approval')`），否则 approval 晚挂载会导致所有审批永久 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。
 - `visual.json` 使用 `dsh-map/visual/3`，`visual_hash` 使用 `dsh-map/visual-hash/2`，`characters` 仅表示静态 NPC。
@@ -131,13 +133,13 @@
 - 只保留 `map.characters.png`；不再生成地形版 `map.png`。
 - `map.characters.png` 必须由 `base.json + visual.json + visual.bin + visual.png` 渲染。
 - 外圈黑边裁掉，地图内部黑底（void）保留；角色不烘焙进地形 tile。
-- `map_image` 错误码统一为 `IMAGE_*`：参数形状错误用 `BAD_REQUEST`，SafeFs 错误保留 `FS_*`，取消用 `ABORTED`，未知异常才用 `INTERNAL`；新增用户可见错误必须同时更新 README 错误码表和测试。
+- `map({op:"build"})` 错误码统一为 `IMAGE_*`：参数形状错误用 `BAD_REQUEST`，SafeFs 错误保留 `FS_*`，取消用 `ABORTED`，未知异常才用 `INTERNAL`；新增用户可见错误必须同时更新 README 错误码表和测试。
 
 ### 事实与文档
 
 - 禁止幻觉：结论必须来自实际命令输出、文件内容或可复现验证；不确定时先验证，无法验证时明确标注。
 - 每次新增、删除或修改功能/文件/接口/目录结构后，必须同步更新 `PROJECT_OVERVIEW.md`。
-- `PROJECT_OVERVIEW.md` 是项目总览与变更记录；`README.md` 是用户使用说明，插件安装、配置、`map` / `nav` / `map_image` 用法统一写在根目录 README 的“DSH Web 插件”章节，不要新增分散的插件说明文件。
+- `PROJECT_OVERVIEW.md` 是项目总览与变更记录；`README.md` 是用户使用说明，插件安装、配置、`map` / `nav` 用法统一写在根目录 README 的“DSH Web 插件”章节，不要新增分散的插件说明文件。
 - 设计依据写在 `dsh-map-2d-design-v1.md`；插件使用说明不要写进设计文档。
 
 ## 任务收尾协议

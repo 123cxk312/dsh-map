@@ -115,18 +115,49 @@ export { renderMapImage } from './image/render.ts';
 export { buildVisualAtlas, decodeVisualBinary, encodeVisualBinary } from './image/visual-format.ts';
 export {
   DYN_SCHEMA,
+  DYN_BACKEND_FILE,
   DYN_SCHEMA_V1,
+  DYN_SQLITE_FILE,
   DynError,
   computeDynHash,
+  dynBackendPath,
   dynBoundaryIssues,
+  dynSqlitePath,
   dynStateFactIssues,
   dynStateIssues,
+  loadDynAssets,
   loadDynState,
+  loadJsonDynState,
+  resolveDynBackend,
   updateDynState,
+  updateJsonDynState,
   verifyDyn,
+  writeDynAssets,
   writeDynState,
+  writeJsonDynState,
 } from './map/dyn-store.ts';
-export type { DynBundle, DynIssue, DynVerifyReport } from './map/dyn-store.ts';
+export type { DynBackend, DynBundle, DynIssue, DynVerifyReport } from './map/dyn-store.ts';
+export {
+  applySqliteDynUpdates,
+  archiveSqliteDynState,
+  exportDynToJson,
+  listSqliteDynConflicts,
+  loadSqliteDynState,
+  migrateDynToSqlite,
+  writeSqliteDynState,
+} from './map/dyn-sqlite.ts';
+export type {
+  DynArchiveOptions,
+  DynArchiveReport,
+  DynConflictRecord,
+  DynStoreMigrationReport,
+} from './map/dyn-sqlite.ts';
+export {
+  JsonDynRepository,
+  SqliteDynRepository,
+  createDynRepository,
+} from './map/dyn-repository.ts';
+export type { DynRepository, DynRepositoryKind } from './map/dyn-repository.ts';
 export {
   DYN_ACTOR_KINDS,
   DYN_ACTOR_STATES,

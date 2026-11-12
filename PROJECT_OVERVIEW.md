@@ -11,7 +11,7 @@
 - 把游戏地图转成结构化 BASE（JSON + 分块二进制）
 - 提供查询、空间查询、路线导航、Map Card
 - 从截图/视频生成 BASE、visual、交付物与 Dyn 人物帧
-- 通过 DSH 的 `map` / `nav` / `map_image` 工具对外服务
+- 通过 DSH 的 `map` / `nav` 两个工具对外服务（截图建图是 `map({op:"build"})`）
 
 建图来源：视觉截图/视频（主路线），以及 CSV / JSON / TMX / LDtk / RPG Maker `.rvdata2` 导入。
 
@@ -36,7 +36,8 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 ## 3. 当前状态
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
-- 测试：**278 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
+- DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
+- 测试：**287 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -63,14 +64,14 @@ src/
   query/            MapIndex、实体解析
   card/             Map Card V2（VIEW 元数据 + 投影覆盖）
   image/            stitch、grid、calibrate、characters、build、render、errors
-  tool/             map / nav / map_image 定义与 helpers
+  tool/             map / nav 定义与 helpers
   security/         SafeFs、PathPolicy、approval、audit、limits
   cli/mapforge.ts   全部 CLI 子命令
   plugin.ts         DSH 插件入口（apply / approval / systemPrompt）
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              278 条测试
+tests/              287 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -80,9 +81,8 @@ DSH 工具：
 
 | 工具 | 能力 |
 |---|---|
-| `map` | status / query / card / near / search / entities / regions / dyn |
+| `map` | status / query / card / near / search / where / build（截图建图） |
 | `nav` | route / reach / nearest / why（默认使用 DYN 主角） |
-| `map_image` | 截图 → BASE + visual + map.characters.png + dyn/player.png |
 
 CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`、`var *`、`log *`、`manifest *`、`view/viewer/preview`、`rehash/validate/freeze`。
 
@@ -104,10 +104,17 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 核心视角层、Map Card V2 与单文件 HTML viewer 已完成；仅 `grid_fp` / `point_click` 视图待做。默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
 - 跨地图门/传送未实现。
-- 同一 `map_id` 仍要求单写者（进程内由 `DynWriter` 串行）。
+- SQLite 后端支持同机多进程 `BEGIN IMMEDIATE` 写事务；仍禁止把数据库文件放网络共享或做多机共享。JSON 后端保持单写者。
+- DYN 归档目前是快照表 `dyn_archive`，不包含 sprite 资产副本；跨机/跨会话归档留待后续。
 - 历史回放不能还原当时的 VAR 激活快照。
 
 ## 8. 变更记录
+
+### 2026-11-12
+
+- DYN 恢复 SQLite 默认后端：`dyn.sqlite`（WAL、`BEGIN IMMEDIATE`、乐观版本、持久幂等），JSON 保留为导入/导出；新增 `dyn_conflicts` 冲突表和 `dyn_archive` 归档表。
+- 新增 `mapforge dyn archive <id> [--clear]`、`mapforge dyn conflicts <id>`；`rpg_dungeon_2` 已迁移到 SQLite，`dyn_hash` 保持 `sha256:0aae90f6…`。
+- 新增 `dsh.plugin.json`（附录 A.1），与 `cordis.patch.yml` 并存；287 tests。
 
 ### 2026-11-10
 
@@ -123,7 +130,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - DYN → VAR 提升/降级：`dyn-promote.ts`、`dyn candidates/promote/demote`。
 - LOG replay 支持 VAR 上下文与只读路线查询；`log replay --context/--from/--to`。
 - DYN 运行时硬化：`DynWriter`、`dyn sweep`、四道候选闸。
-- `map_image` 错误码统一为 `IMAGE_*`。
+- 截图建图错误码统一为 `IMAGE_*`。
 - 既有地图 `validation.json` 统一重算到 B-26。
 
 ### 2026-11-08 及之前

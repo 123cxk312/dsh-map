@@ -96,6 +96,19 @@ test('map tool reports actionable errors', async () => {
   }
 });
 
+test('map build op routes to image building and keeps IMAGE_* errors', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    const missing = await handleMap({ op: 'build', map_id: 'x' }, store);
+    assert.equal(missing.meta.code, 'BAD_REQUEST');
+    const unknown = await handleMap({ op: 'nope' }, store);
+    assert.equal(unknown.meta.code, 'BAD_REQUEST');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('nav tool route/reach/nearest/why', async () => {
   const { store, dir } = await toolStore();
   try {

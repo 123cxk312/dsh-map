@@ -29,12 +29,12 @@ async function build(
   checkAborted(exec);
   const mapId = stringArg(args.map_id);
   if (mapId === undefined) {
-    return errorResult('BAD_REQUEST', 'map_id is required', 'map_image({op:"build", map_id:"...", input_dir:"..."})');
+    return errorResult('BAD_REQUEST', 'map_id is required', 'map({op:"build", map_id:"...", input_dir:"..."})');
   }
   const inputDir = stringArg(args.input_dir);
   const stitched = stringArg(args.stitched);
   if (inputDir === undefined && stitched === undefined) {
-    return errorResult('BAD_REQUEST', 'input_dir or stitched is required', 'map_image({op:"build", map_id:"...", input_dir:"..."})');
+    return errorResult('BAD_REQUEST', 'input_dir or stitched is required', 'map({op:"build", map_id:"...", input_dir:"..."})');
   }
   const charactersSpec = stringArg(args.characters);
   const tileSize = parseTileSize(args.tile);
@@ -135,17 +135,19 @@ export async function handleImage(
   try {
     checkAborted(exec);
     if (op === 'build') return await build(input, store, exec);
-    return errorResult('BAD_REQUEST', `unknown image op: ${op}`, `map_image({op:"${IMAGE_OPS[0]}"})`);
+    return errorResult('BAD_REQUEST', `unknown image op: ${op}`, `map({op:"${IMAGE_OPS[0]}"})`);
   } catch (error) {
     return toErrorResult(error);
   }
 }
 
 export function createImageDefinition(store: MapStore, config: ToolConfig = {}): ToolDefinition {
+  // Retained only for callers that still construct the standalone definition;
+  // the plugin registers `map` / `nav` and routes op:"build" to handleImage.
   return {
-    name: 'map_image',
-      description:
-        'Build a structured 2D map and images from screenshots. Ops: build. Generates base.json + walkable.bin + visual.json + visual.bin + visual.png + map.characters.png (terrain and characters). One call handles a whole screenshot directory; do not stitch images manually.',
+    name: 'map',
+    description:
+      'Build a structured 2D map and images from screenshots. Ops: build. Generates base.json + walkable.bin + visual.json + visual.bin + visual.png + map.characters.png (terrain and characters).',
     parameters: {
       op: {
         type: 'string',

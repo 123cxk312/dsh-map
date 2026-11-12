@@ -82,6 +82,8 @@ export interface ApplyDynOptions {
   readonly expected_rev?: number;
   readonly now?: number;
   readonly source?: DynFactSource;
+  /** Optional retry key for idempotent transactions (SQLite/HTTP backends). */
+  readonly idempotency_key?: string;
 }
 
 /** dyn/1 stored geometry provenance on `source`; dyn/2 writes it to `origin`. */

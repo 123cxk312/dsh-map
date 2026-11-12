@@ -24,6 +24,7 @@
     "tools/verify-mapset.mjs",
     "tools/hash-acceptance.mjs",
     "cordis.patch.yml",
+    "dsh.plugin.json",
     "README.md",
     "PROJECT_OVERVIEW.md"
   ],
