@@ -93,6 +93,8 @@ export { generateFixture } from './fixtures/generate.ts';
 export type { FixtureKind, FixtureOptions } from './fixtures/generate.ts';
 export { astar, dijkstra } from './nav/astar.ts';
 export type { PathOptions, PathResult } from './nav/astar.ts';
+export { astarHpa } from './nav/hpa.ts';
+export type { HpaOptions, HpaResult, HpaStats } from './nav/hpa.ts';
 export { computeRoute } from './nav/route.ts';
 export type { RouteOptions, RouteResult } from './nav/route.ts';
 export { RouteCache, defaultRouteCache, routeCacheKey } from './nav/cache.ts';

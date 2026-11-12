@@ -163,6 +163,7 @@ async function route(
           steps: cached.path.length,
           landmarks: [],
           text: '',
+          algorithm: 'astar' as const,
           ...(cached.found ? {} : { reason: 'NO_PATH' as const }),
         };
   if (cached === undefined && landmarkLimit === undefined) {
@@ -187,6 +188,7 @@ async function route(
     ),
     found: result.found,
     reason: cached === undefined ? (result.reason ?? null) : cached.found ? null : 'NO_PATH',
+    algorithm: result.algorithm ?? 'astar',
     cache: cached === undefined ? 'miss' : 'hit',
   };
   if (!result.found) {

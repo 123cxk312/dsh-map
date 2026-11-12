@@ -118,6 +118,9 @@
 - 等距为 2:1 菱形，六边形为 flat-top odd-q，侧视使用 `solid` 层，`grid_fp` 用 walkable 反色显示墙，`point_click` 用 region 质心和 `region_adjacency` 画图；新增视图必须补投影/边界/确定性测试。
 - 交互判定只在 `src/map/interact.ts`：`mouse|graph` 用点击/目标解析，`raycast` 用 `facing` 逐格命中，`proximity` 用 `range`；不得在 view 层写交互状态。
 - B-14 校验第一人称 hotspot 有可走视线，B-15 校验点击式 hotspot 的 id/边界/verb；两者不得退回无条件 skip。
+- 寻路只在 `src/nav/`：`astar.ts` 是基准，`hpa.ts` 只做「簇链 + 走廊内 A* 精化」，禁止返回跨墙路径；小图或走廊失败必须回退整图 A*。
+- route cache 的 key 必须覆盖 base/VAR/DYN hash、movement、corner cutting、端点和 blocked 层；任何一项变化都要 miss，禁止用版本无关的 key。
+- `nav` route 必须报告 `algorithm: astar|hpa` 与 `cache: hit|miss`；新增规划器不得改变 canonical 坐标或写地图文件。
 - 同一 `map_id` 单写者规则继续适用；安全策略不放宽并发写约束。
 
 ### 视觉建图输出契约

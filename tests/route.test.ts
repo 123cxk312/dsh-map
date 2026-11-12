@@ -69,6 +69,32 @@ test('route reports NO_PATH and unknown ids', () => {
   );
 });
 
+test('route selects HPA on large maps and exposes the algorithm', () => {
+  const width = 200;
+  const height = 200;
+  const walkable = new Uint8Array(width * height).fill(1);
+  const base = createBase(width, height, { id: 'route_hpa', name: 'HPA', source: 'manual' });
+  attachBinaryLayers(base, { walkable });
+  base.entities = {
+    spawns: [{ id: 'S1', pos: [0, 0] }],
+    pois: [{ id: 'P1', pos: [199, 199], kind: 'shop' }],
+  };
+  const index = new MapIndex({ base, walkable });
+  const hpa = computeRoute(index, 'S1', 'P1', { landmarks: 0 });
+  assert.equal(hpa.found, true);
+  assert.equal(hpa.algorithm, 'hpa');
+  assert.equal(hpa.path[0]?.[0], 0);
+  assert.equal(hpa.path[hpa.path.length - 1]?.[0], 199);
+
+  const plain = computeRoute(index, 'S1', 'P1', { landmarks: 0, hpa: false });
+  assert.equal(plain.found, true);
+  assert.equal(plain.algorithm, 'astar');
+  assert.ok(hpa.cost <= plain.cost * 1.05);
+
+  const small = computeRoute(new MapIndex(routeMap()), 'S1', 'P1');
+  assert.equal(small.algorithm, 'astar');
+});
+
 test('route reports missing walkable and unsupported movement', () => {
   const map = routeMap();
   const noWalkable: LoadedMap = { base: map.base };

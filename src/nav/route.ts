@@ -1,6 +1,7 @@
 import type { Pos } from '../map/types.ts';
 import { MapIndex, type IndexedEntity, type PointRef, type ResolvedPoint } from '../query/index.ts';
 import { astar } from './astar.ts';
+import { astarHpa } from './hpa.ts';
 
 export interface RouteOptions {
   cornerCutting?: boolean;
@@ -8,6 +9,10 @@ export interface RouteOptions {
   blocked?: Uint8Array;
   landmarkRadius?: number;
   landmarks?: number;
+  /** Use hierarchical A* for maps above the HPA area threshold. Default true. */
+  hpa?: boolean;
+  /** Explicit HPA cluster size in tiles. */
+  clusterSize?: number;
 }
 
 export interface RouteResult {
@@ -20,6 +25,8 @@ export interface RouteResult {
   landmarks: IndexedEntity[];
   text: string;
   reason?: string;
+  /** Which planner produced the path; `astar` also covers the HPA fallback. */
+  algorithm: 'astar' | 'hpa';
 }
 
 function entityBuckets(index: MapIndex): Map<number, IndexedEntity[]> {
@@ -96,6 +103,7 @@ export function computeRoute(
       landmarks: [],
       text: `NO_WALKABLE ${from.label} -> ${to.label}`,
       reason: 'NO_WALKABLE',
+      algorithm: 'astar',
     };
   }
   if (movement !== 'grid4' && movement !== 'grid8') {
@@ -109,21 +117,35 @@ export function computeRoute(
       landmarks: [],
       text: `UNSUPPORTED_MOVEMENT ${movement}`,
       reason: 'UNSUPPORTED_MOVEMENT',
+      algorithm: 'astar',
     };
   }
 
   const [width, height] = index.map.base.coord.size;
-  const result = astar({
-    walkable,
-    width,
-    height,
-    start: from.pos,
-    goal: to.pos,
-    movement,
-    cornerCutting: options.cornerCutting ?? index.map.base.rules.corner_cutting,
-    ...(options.cost === undefined ? {} : { cost: options.cost }),
-    ...(options.blocked === undefined ? {} : { blocked: options.blocked }),
-  });
+  const cornerCutting = options.cornerCutting ?? index.map.base.rules.corner_cutting;
+  const blocked = options.blocked === undefined ? {} : { blocked: options.blocked };
+  const result =
+    options.hpa !== false && options.cost === undefined
+      ? astarHpa(walkable, width, height, from.pos, to.pos, {
+          movement,
+          cornerCutting,
+          ...blocked,
+          ...(options.clusterSize === undefined ? {} : { clusterSize: options.clusterSize }),
+        })
+      : {
+          ...astar({
+            walkable,
+            width,
+            height,
+            start: from.pos,
+            goal: to.pos,
+            movement,
+            cornerCutting,
+            ...(options.cost === undefined ? {} : { cost: options.cost }),
+            ...blocked,
+          }),
+          algorithm: 'astar' as const,
+        };
 
   if (!result.found) {
     return {
@@ -136,6 +158,7 @@ export function computeRoute(
       landmarks: [],
       text: `NO_PATH ${from.label} -> ${to.label}`,
       reason: 'NO_PATH',
+      algorithm: result.algorithm,
     };
   }
 
@@ -160,5 +183,6 @@ export function computeRoute(
     steps,
     landmarks,
     text,
+    algorithm: result.algorithm,
   };
 }
