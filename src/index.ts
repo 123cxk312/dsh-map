@@ -117,7 +117,7 @@ export type {
 } from './vision/adapters.ts';
 export { astar, dijkstra } from './nav/astar.ts';
 export type { PathOptions, PathResult } from './nav/astar.ts';
-export { astarHpa } from './nav/hpa.ts';
+export { astarHpa, clearHpaCache } from './nav/hpa.ts';
 export type { HpaOptions, HpaResult, HpaStats } from './nav/hpa.ts';
 export { astarJps } from './nav/jps.ts';
 export type { JpsOptions, JpsResult } from './nav/jps.ts';
@@ -137,6 +137,54 @@ export type {
   FlowQuery,
   FlowWalkResult,
 } from './nav/flow.ts';
+export {
+  multiAgentConflicts,
+  planMultiAgent,
+} from './nav/multi.ts';
+export type {
+  AgentPath,
+  CbsOptions,
+  MultiAgent,
+  MultiAgentResult,
+} from './nav/multi.ts';
+export {
+  orcaSimulate,
+  orcaStep,
+  solveLinearProgram,
+} from './nav/orca.ts';
+export type {
+  OrcaAgent,
+  OrcaOptions,
+  OrcaResult,
+  OrcaSimulationAgent,
+  OrcaStepReport,
+  OrcaVector,
+} from './nav/orca.ts';
+export {
+  collectPortalEdges,
+  crossMapRoute,
+  findMapChain,
+  portalRequirementMet,
+} from './nav/cross-map.ts';
+export type {
+  CrossMapLeg,
+  CrossMapRoute,
+  CrossMapRouteOptions,
+  PortalEdge,
+  PortalGraphOptions,
+  PortalRequirement,
+} from './nav/cross-map.ts';
+export {
+  buildLaneGraph,
+  computeLaneRoute,
+  laneIssues,
+} from './nav/lane.ts';
+export type {
+  LaneGraph,
+  LaneRoute,
+  LaneRouteOptions,
+  LaneSegment,
+} from './nav/lane.ts';
 export {
   EXPERIENCE_PROFILES,
   EXPERIENCE_SCHEMA,

@@ -92,6 +92,10 @@
 - `dyn demote` 只把 actor 置为 `last_known`；真正过期删除由 `dyn sweep` 负责。
 - B-23 只检查 static/dyn 边界；B-25 检查 DYN facts；B-26 检查 LOG。`dyn verify` 报 B-23/B-25/B-26。DYN 写入路径仅 `maps/<id>/dyn/`，仍走 SafeFs。
 - `dyn archive` 默认只写 `dyn_archive` 快照；只有 `--clear` 才清空活动 `dyn_actor/dyn_meta`。归档不复制 sprite 资产，跨会话归档留待后续。
+- 寻路器分工：小图/均一代价用 A* 或 JPS（需允许切角），大图用 HPA*（抽象图必须缓存，不能每次查询重建），动态障碍用 D* Lite，多单位用 CBS（≤8，超限降级优先级规划）或 ORCA 局部避让；Flow Field 只用于共享目标的大群。
+- `nav({op:"cross"})` 必须显式给 `from_map` / `to_map`；跨图缓存键要包含所有经过地图的版本；条件不满足返回 `REQUIREMENT` 并列出缺失条件，不得静默改走其他 portal。
+- `nav({op:"lane"})` 只在 `lane2d` 车道上求最短路，不退回栅格 A*；车道 waypoint 必须在图内且至少两点。
+- 1024×1024 性能以 `npm run bench:nav` 的 HPA p95 为准（默认 20ms）；不得为了让门禁通过而降低测量口径或跳过抽象图缓存。
 - `dsh.plugin.json` 必须与 `package.json` 的 name/version 同步，并与 `cordis.patch.yml` 并存；工具面只暴露 `map` / `nav`。
 - `WorldSnapshot`（`src/map/world.ts`）= BASE + 可选 VAR + DYN 的只读视图；`map/nav/card/preview` 读快照，不写回 BASE/VAR/DYN。`nav` 省略 `from` 时默认主角，找不到再回退出生点。
 - 插件 `apply()` 不得固化外部服务：`approval` 必须懒解析（每次请求 `ctx.get('approval')`），否则 approval 晚挂载会导致所有审批永久 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。

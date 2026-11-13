@@ -160,12 +160,31 @@ export interface Pipe extends AuditedEntity {
   target?: string;
 }
 
+export interface PortalTarget {
+  readonly map_id: string;
+  readonly portal_id: string;
+}
+
 export interface Portal extends AuditedEntity {
-  id: string;
-  pos: Pos;
-  size?: [number, number];
-  kind?: string;
-  target?: string;
+  readonly id: string;
+  readonly pos: Pos;
+  readonly size?: [number, number];
+  readonly kind?: string;
+  /** Same-map shortcut target (portal id). */
+  readonly target?: string;
+  /** Cross-map target; floors are just linked maps, so no floor_id exists. */
+  readonly to?: PortalTarget;
+  /** Traversal cost in tiles; defaults to 1. */
+  readonly cost?: number;
+  /** Condition that must hold before the portal can be used. */
+  readonly req?: {
+    readonly quest?: string;
+    readonly state?: 'not_started' | 'in_progress' | 'done' | 'failed';
+    readonly save?: string;
+    readonly flag?: string;
+    readonly eq?: boolean;
+  };
+  readonly one_way?: boolean;
 }
 
 export interface JumpLink extends AuditedEntity {

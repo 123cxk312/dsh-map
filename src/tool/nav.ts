@@ -6,6 +6,8 @@ import { computeRoute } from '../nav/route.ts';
 import { defaultRouteCache, type RouteCacheKey } from '../nav/cache.ts';
 import { routeWithExperience } from '../nav/experience.ts';
 import { buildFlowField, walkFlow, type FlowField } from '../nav/flow.ts';
+import { computeLaneRoute } from '../nav/lane.ts';
+import { crossMapRoute } from '../nav/cross-map.ts';
 import { loadExperienceFor, segmentClear } from '../map/experience-store.ts';
 import { MapIndex } from '../query/index.ts';
 import { resolveInteraction, type InteractionMode } from '../map/interact.ts';
@@ -25,7 +27,7 @@ import {
   toErrorResult,
 } from './helpers.ts';
 
-const NAV_OPS = ['route', 'reach', 'nearest', 'why', 'interact', 'field'] as const;
+const NAV_OPS = ['route', 'reach', 'nearest', 'why', 'interact', 'field', 'lane', 'cross'] as const;
 
 const INTERACT_MODES: readonly InteractionMode[] = ['proximity', 'raycast', 'mouse', 'graph'];
 
@@ -446,6 +448,111 @@ function summarizeField(field: FlowField): {
   };
 }
 
+async function laneRoute(
+  store: MapStore,
+  config: ToolConfig,
+  input: Record<string, unknown>,
+  context?: VarContext,
+): Promise<ToolResult> {
+  const loaded = await loadIndex(store, config, input, context);
+  if (isToolResult(loaded)) return loaded;
+  const base = loaded.index.map.base;
+  const from = pointArg(input.from);
+  const to = pointArg(input.to);
+  const fromLane = stringArg(input.from_lane);
+  const toLane = stringArg(input.to_lane);
+  if (fromLane === undefined && toLane === undefined && from === undefined && to === undefined) {
+    return errorResult(
+      'BAD_REQUEST',
+      'lane requires from/to or from_lane/to_lane',
+      'nav({op:"lane", from:"S1", to:"L1"})',
+    );
+  }
+  const result = computeLaneRoute(loaded.index.map, {
+    ...(fromLane === undefined ? {} : { fromLane }),
+    ...(toLane === undefined ? {} : { toLane }),
+    ...(from === undefined ? {} : { from: loaded.index.resolve(from).pos }),
+    ...(to === undefined ? {} : { to: loaded.index.resolve(to).pos }),
+  });
+  const meta = {
+    map_id: base.id,
+    found: result.found,
+    lanes: result.lanes,
+    cost: Number.isFinite(result.cost) ? result.cost : null,
+    path: result.path,
+    reason: result.reason ?? null,
+    ...(result.found ? {} : { code: result.reason ?? 'NO_PATH' }),
+    dyn_hash: loaded.snapshot.dyn_hash,
+    snapshot_hash: loaded.snapshot.snapshot_hash,
+  };
+  if (!result.found) {
+    return {
+      text: `E ${result.reason ?? 'NO_PATH'}: lane route on ${base.id}`,
+      meta,
+    };
+  }
+  const last = result.path[result.path.length - 1]!;
+  return {
+    text: `LANE ${base.id} ${result.lanes.join('>')} | ${result.cost.toFixed(1)}t | (${last[0]},${last[1]})`,
+    meta,
+  };
+}
+
+async function crossMap(
+  store: MapStore,
+  config: ToolConfig,
+  input: Record<string, unknown>,
+  context?: VarContext,
+): Promise<ToolResult> {
+  const fromMap = stringArg(input.from_map);
+  const toMap = stringArg(input.to_map) ?? stringArg(input.map_id);
+  if (fromMap === undefined || toMap === undefined) {
+    return errorResult(
+      'BAD_REQUEST',
+      'cross requires from_map and to_map',
+      'nav({op:"cross", from_map:"a", from:"S1", to_map:"b", to:"P1"})',
+    );
+  }
+  const fromRef = pointArg(input.from) ?? 'S1';
+  const toRef = pointArg(input.to);
+  if (toRef === undefined) {
+    return errorResult('BAD_REQUEST', 'cross requires to (target on to_map)');
+  }
+  const route = await crossMapRoute({
+    store,
+    fromMap,
+    toMap,
+    from: fromRef,
+    to: toRef,
+    ...(context === undefined ? {} : { context }),
+  });
+  const meta = {
+    map_id: fromMap,
+    to_map: toMap,
+    found: route.found,
+    maps: route.maps,
+    legs: route.legs,
+    cost: Number.isFinite(route.cost) ? route.cost : null,
+    reason: route.reason ?? null,
+    missing: route.missing ?? null,
+    ...(route.found ? {} : { code: route.reason ?? 'NO_PATH' }),
+  };
+  if (!route.found) {
+    const missing =
+      route.missing === undefined || route.missing.length === 0
+        ? ''
+        : ` missing=${route.missing.map((item) => item.quest ?? item.flag ?? item.save ?? '?').join(',')}`;
+    return {
+      text: `E ${route.reason ?? 'NO_PATH'}: ${fromMap} -> ${toMap}${missing}`,
+      meta,
+    };
+  }
+  return {
+    text: `CROSS ${fromMap} -> ${toMap} via ${route.maps.join('>')} | ${route.cost.toFixed(1)}t | legs=${route.legs.length}`,
+    meta,
+  };
+}
+
 async function interact(
   store: MapStore,
   config: ToolConfig,
@@ -532,6 +639,8 @@ export async function handleNav(
     if (op === 'nearest') return await nearest(store, config, input, context);
     if (op === 'interact') return await interact(store, config, input, context);
     if (op === 'field') return await fieldQuery(store, config, input, context);
+    if (op === 'lane') return await laneRoute(store, config, input, context);
+    if (op === 'cross') return await crossMap(store, config, input, context);
     return errorResult('BAD_REQUEST', `unknown nav op: ${op}`, `nav({op:"${NAV_OPS[0]}"})`);
   } catch (error) {
     return toErrorResult(error);
@@ -542,13 +651,13 @@ export function createNavDefinition(store: MapStore, config: ToolConfig = {}): T
   return {
     name: 'nav',
     description:
-      'Compute a 2D route or spatial answer on a BASE+VAR+DYN WorldSnapshot. Ops: route|reach|nearest|why|interact|field. Omit from to start at the DYN player. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
+      'Compute a 2D route or spatial answer on a BASE+VAR+DYN WorldSnapshot. Ops: route|reach|nearest|why|interact|field|lane|cross. Omit from to start at the DYN player. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
     parameters: {
       op: {
         type: 'string',
         required: true,
         enum: [...NAV_OPS],
-        description: 'route, reach, nearest, why, interact, field.',
+        description: 'route, reach, nearest, why, interact, field, lane, cross.',
       },
       map_id: { type: 'string', description: 'Map id. Omitted when the store has exactly one map.' },
       from: { type: 'string', description: 'Start entity id or "x,y".' },
@@ -568,6 +677,10 @@ export function createNavDefinition(store: MapStore, config: ToolConfig = {}): T
       landmarks: { type: 'integer', description: 'Maximum landmarks in route text. Default 4.' },
       corner_cutting: { type: 'boolean', description: 'Allow diagonal corner cutting.' },
       theta: { type: 'boolean', description: 'Route: use Theta* any-angle smoothing when possible.' },
+      from_lane: { type: 'string', description: 'Lane op: start lane id.' },
+      to_lane: { type: 'string', description: 'Lane op: destination lane id.' },
+      from_map: { type: 'string', description: 'Cross op: source map id.' },
+      to_map: { type: 'string', description: 'Cross op: destination map id.' },
       context: {
         type: 'object',
         additionalProperties: true,

@@ -44,6 +44,7 @@
     "verify:set": "node lib/mapforge.js verify --set default",
     "manifest": "node lib/mapforge.js manifest",
     "accept": "node tools/hash-acceptance.mjs",
+    "bench:nav": "node --experimental-strip-types tools/nav-bench.ts",
     "mapforge": "node --experimental-strip-types src/cli/mapforge.ts"
   },
   "dependencies": {

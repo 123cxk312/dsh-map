@@ -183,8 +183,36 @@ function validateEntityList(
   });
 }
 
-function validateLanes(issues: Issue[], list: unknown, coord: CoordSpec | undefined, seen: Set<string>): void {
-  if (list === undefined) return;
+function validatePortalLinks(issues: Issue[], list: unknown): void {
+  if (!Array.isArray(list)) return;
+  list.forEach((portal, index) => {
+    const at = `entities.portals[${index}]`;
+    if (!isRecord(portal)) return;
+    if (portal.to === undefined) return;
+    if (!isRecord(portal.to)) {
+      typeIssue(issues, `${at}.to`, 'object');
+      return;
+    }
+    const to = portal.to as Rec;
+    if (!isString(to.map_id)) {
+      typeIssue(issues, `${at}.to.map_id`, 'non-empty string');
+    }
+    if (!isString(to.portal_id)) {
+      typeIssue(issues, `${at}.to.portal_id`, 'non-empty string');
+    }
+    if (portal.cost !== undefined && (!isFiniteNumber(portal.cost) || portal.cost < 0)) {
+      issues.push({ path: `${at}.cost`, message: 'cost must be a non-negative number', level: 'error' });
+    }
+    if (portal.one_way !== undefined && typeof portal.one_way !== 'boolean') {
+      typeIssue(issues, `${at}.one_way`, 'boolean');
+    }
+    if (portal.req !== undefined && !isRecord(portal.req)) {
+      typeIssue(issues, `${at}.req`, 'object');
+    }
+  });
+}
+
+function validateLanes(issues: Issue[], list: unknown, coord: CoordSpec | undefined, seen: Set<string>): void {  if (list === undefined) return;
   if (!Array.isArray(list)) return typeIssue(issues, 'entities.lanes', 'array');
   list.forEach((lane, index) => {
     const at = `entities.lanes[${index}]`;
@@ -259,6 +287,7 @@ function validateEntities(
     validateEntityList(issues, `entities.${key}`, value.entities[key], coord, seen);
   }
   validateLanes(issues, value.entities.lanes, coord, seen);
+  validatePortalLinks(issues, value.entities.portals);
   if (value.entities.jump_links !== undefined) {
     if (!Array.isArray(value.entities.jump_links)) {
       typeIssue(issues, 'entities.jump_links', 'array');

@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**351 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过。
+- 测试：**374 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -71,7 +71,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              351 条测试
+tests/              374 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -104,7 +104,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 核心视角层、Map Card V2 与单文件 HTML viewer 已完成，六种视图（含 `grid_fp` / `point_click`）齐备；默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
 - 车道（`lane2d`）目前只有数据字段和 profile，没有车道图寻路；沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
-- 导航只实现 A* / Dijkstra / JPS / Theta* / D* Lite / Flow Field / HPA*（簇链 + 走廊精化）/ 平台图 / 经验图；CBS/ORCA、跨图路线、车道图均未实现。
+- 导航已实现 A* / Dijkstra / JPS / Theta* / D* Lite / Flow Field / HPA*（缓存抽象图 + 门户链）/ 平台图 / 经验图 / CBS 多单位 / ORCA 局部避让 / 跨图传送路线 / 车道图；1024×1024 HPA p95 门禁由 `npm run bench:nav` 覆盖。CBS 超过 8 单位或扩展上限会自动降级为优先级规划。
 - route cache 是进程内 LRU，不跨进程持久化；HPA 在窄走廊/复杂地形上会自动回退整图 A*。
 - 跨地图门/传送未实现。
 - SQLite 后端支持同机多进程 `BEGIN IMMEDIATE` 写事务；仍禁止把数据库文件放网络共享或做多机共享。JSON 后端保持单写者。
@@ -127,8 +127,10 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 新增 CLI：`mapforge nav learn <id> --file PATH`、`mapforge nav experience <id> [--prune]`。
 - LOG 保留策略：`src/map/log-retention.ts` 提供按天/按字节保留、隐私扫描、UTC 日归档路径；新增 `mapforge log privacy|retention|days`；`loadLogEvents` 支持只读单个分段。
 - G2 导航补全：`src/nav/jps.ts`（JPS，允许切角时自动启用，与 A* 代价一致）、`src/nav/theta.ts`（Theta* any-angle，视线可达时直连父节点）、`src/nav/dstar.ts`（D* Lite 动态重规划，`updateCell`/`moveStart`/`replan`）、`src/nav/flow.ts`（Dijkstra 距离场 + 逐格方向，`nav({op:"field"})`）；`route` 现在按规模与配置选择 JPS/HPA/A*，`theta:true` 可启用 any-angle。
+- G2 剩余补齐：`src/nav/multi.ts`（CBS 冲突树 + 时空约束低层 A*，超限降级优先级规划）、`src/nav/orca.ts`（2D ORCA 半平面 + 线性规划，`orcaSimulate` 含墙面滑动）、`src/nav/cross-map.ts`（跨图传送图 + 分图 A* 合并，条件不满足返回 `REQUIREMENT`）、`src/nav/lane.ts`（车道图最短路径，支持按 lane id 或坐标）、`tools/nav-bench.ts`（`npm run bench:nav`，1024² HPA p95 门禁）。
+- HPA 重写为缓存抽象图（门户按开放段两端、簇内 LOS 边缓存具体路径），1024² p50 约 9ms、p95 约 12ms；JPS 跳跃改迭代后 1024² 从 8s 降到 50ms（开阔图）。
 - 视觉适配层：`src/vision/adapters.ts` 定义 `CaptureAdapter` / `ReflexAdapter` 与 `CAPTURE_UNAVAILABLE` / `INPUT_UNAVAILABLE` 降级。
-- 351 tests。
+- 374 tests。
 
 ### 2026-11-10
 

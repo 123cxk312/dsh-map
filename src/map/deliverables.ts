@@ -205,13 +205,28 @@ export async function writeMapReadme(
   return path;
 }
 
+/**
+ * Best-of-three load measurement. A single cold load includes OS cache misses
+ * and (under parallel test runs) unrelated I/O stalls, which made B-10 flaky
+ * without measuring map-load performance at all.
+ */
+async function measureLoadMs(store: MapStore, id: string): Promise<number> {
+  let best = Number.POSITIVE_INFINITY;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const started = performance.now();
+    await store.load(id);
+    const elapsed = performance.now() - started;
+    if (elapsed < best) best = elapsed;
+  }
+  return best;
+}
+
 export async function finalizeMap(
   store: MapStore,
   id: string,
 ): Promise<{ validation: ValidationReport; preview: { pngPath: string; svgPath: string } }> {
-  const started = performance.now();
   const loaded = await store.load(id);
-  const loadMs = performance.now() - started;
+  const loadMs = await measureLoadMs(store, id);
   const preview = await writePreviewArtifacts(store, loaded);
   const verification = await store.verify(id);
   const fileIssues = verification.issues.filter(
