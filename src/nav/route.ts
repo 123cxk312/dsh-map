@@ -2,6 +2,7 @@ import type { Pos } from '../map/types.ts';
 import { MapIndex, type IndexedEntity, type PointRef, type ResolvedPoint } from '../query/index.ts';
 import { astar } from './astar.ts';
 import { astarHpa } from './hpa.ts';
+import { astarJps } from './jps.ts';
 
 export interface RouteOptions {
   cornerCutting?: boolean;
@@ -11,6 +12,8 @@ export interface RouteOptions {
   landmarks?: number;
   /** Use hierarchical A* for maps above the HPA area threshold. Default true. */
   hpa?: boolean;
+  /** Prefer JPS when corner cutting is allowed and cost is uniform. Default true. */
+  jps?: boolean;
   /** Explicit HPA cluster size in tiles. */
   clusterSize?: number;
 }
@@ -25,8 +28,8 @@ export interface RouteResult {
   landmarks: IndexedEntity[];
   text: string;
   reason?: string;
-  /** Which planner produced the path; `astar` also covers the HPA fallback. */
-  algorithm: 'astar' | 'hpa';
+  /** Which planner produced the path; `astar` also covers the HPA/JPS fallback. */
+  algorithm: 'astar' | 'hpa' | 'jps';
 }
 
 function entityBuckets(index: MapIndex): Map<number, IndexedEntity[]> {
@@ -124,28 +127,93 @@ export function computeRoute(
   const [width, height] = index.map.base.coord.size;
   const cornerCutting = options.cornerCutting ?? index.map.base.rules.corner_cutting;
   const blocked = options.blocked === undefined ? {} : { blocked: options.blocked };
-  const result =
-    options.hpa !== false && options.cost === undefined
-      ? astarHpa(walkable, width, height, from.pos, to.pos, {
-          movement,
-          cornerCutting,
-          ...blocked,
-          ...(options.clusterSize === undefined ? {} : { clusterSize: options.clusterSize }),
-        })
-      : {
-          ...astar({
-            walkable,
-            width,
-            height,
-            start: from.pos,
-            goal: to.pos,
-            movement,
-            cornerCutting,
-            ...(options.cost === undefined ? {} : { cost: options.cost }),
-            ...blocked,
-          }),
-          algorithm: 'astar' as const,
-        };
+  const area = width * height;
+  const hpaEligible = options.hpa !== false && options.cost === undefined && area >= 128 * 128;
+  const jpsEligible =
+    options.jps !== false &&
+    options.cost === undefined &&
+    cornerCutting === true &&
+    !hpaEligible &&
+    movement === 'grid8';
+  let result: RouteResult & { algorithm: 'astar' | 'hpa' | 'jps' };
+  if (jpsEligible) {
+    const jps = astarJps({
+      walkable,
+      width,
+      height,
+      start: from.pos,
+      goal: to.pos,
+      movement,
+      cornerCutting,
+      ...blocked,
+    });
+    result =
+      jps.algorithm === 'jps'
+        ? {
+            found: jps.found,
+            from,
+            to,
+            path: jps.path,
+            cost: jps.cost,
+            steps: Math.max(0, jps.path.length - 1),
+            landmarks: [],
+            text: '',
+            algorithm: 'jps',
+            ...(jps.found ? {} : { reason: 'NO_PATH' as const }),
+          }
+        : {
+            ...astar({
+              walkable,
+              width,
+              height,
+              start: from.pos,
+              goal: to.pos,
+              movement,
+              cornerCutting,
+              ...blocked,
+            }),
+            from,
+            to,
+            steps: 0,
+            landmarks: [],
+            text: '',
+            algorithm: 'astar' as const,
+          };
+  } else if (hpaEligible) {
+    result = {
+      ...astarHpa(walkable, width, height, from.pos, to.pos, {
+        movement,
+        cornerCutting,
+        ...blocked,
+        ...(options.clusterSize === undefined ? {} : { clusterSize: options.clusterSize }),
+      }),
+      from,
+      to,
+      steps: 0,
+      landmarks: [],
+      text: '',
+    };
+  } else {
+    result = {
+      ...astar({
+        walkable,
+        width,
+        height,
+        start: from.pos,
+        goal: to.pos,
+        movement,
+        cornerCutting,
+        ...(options.cost === undefined ? {} : { cost: options.cost }),
+        ...blocked,
+      }),
+      from,
+      to,
+      steps: 0,
+      landmarks: [],
+      text: '',
+      algorithm: 'astar' as const,
+    };
+  }
 
   if (!result.found) {
     return {

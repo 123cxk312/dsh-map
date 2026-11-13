@@ -5,6 +5,7 @@ import { computePlatformRoute } from '../nav/platform.ts';
 import { computeRoute } from '../nav/route.ts';
 import { defaultRouteCache, type RouteCacheKey } from '../nav/cache.ts';
 import { routeWithExperience } from '../nav/experience.ts';
+import { buildFlowField, walkFlow, type FlowField } from '../nav/flow.ts';
 import { loadExperienceFor, segmentClear } from '../map/experience-store.ts';
 import { MapIndex } from '../query/index.ts';
 import { resolveInteraction, type InteractionMode } from '../map/interact.ts';
@@ -24,7 +25,7 @@ import {
   toErrorResult,
 } from './helpers.ts';
 
-const NAV_OPS = ['route', 'reach', 'nearest', 'why', 'interact'] as const;
+const NAV_OPS = ['route', 'reach', 'nearest', 'why', 'interact', 'field'] as const;
 
 const INTERACT_MODES: readonly InteractionMode[] = ['proximity', 'raycast', 'mouse', 'graph'];
 
@@ -368,6 +369,81 @@ async function nearest(
   };
 }
 
+async function fieldQuery(
+  store: MapStore,
+  config: ToolConfig,
+  input: Record<string, unknown>,
+  context?: VarContext,
+): Promise<ToolResult> {
+  const loaded = await loadIndex(store, config, input, context);
+  if (isToolResult(loaded)) return loaded;
+  const base = loaded.index.map.base;
+  const [width, height] = base.coord.size;
+  const goalRef = pointArg(input.to) ?? pointArg(input.at);
+  if (goalRef === undefined) {
+    return errorResult('BAD_REQUEST', 'to is required for field', 'nav({op:"field", to:"P1"})');
+  }
+  const goal = loaded.index.resolve(goalRef);
+  const field = buildFlowField(
+    {
+      width,
+      height,
+      walkable: loaded.index.map.walkable ?? new Uint8Array(width * height),
+      movement: base.profile.movement === 'grid4' ? 'grid4' : 'grid8',
+    },
+    [goal.pos],
+  );
+  const fromRef = pointArg(input.from) ?? worldPlayerRef(loaded.snapshot);
+  if (fromRef === undefined) {
+    const reachable = field.distances.filter((value) => Number.isFinite(value)).length;
+    return {
+      text: `FLOW ${base.id} goal=${goal.label} reachable=${reachable}`,
+      meta: {
+        map_id: base.id,
+        goal: goal.pos,
+        reachable,
+        mode: field.movement,
+        ...(input.follow === true ? { field: summarizeField(field) } : {}),
+      },
+    };
+  }
+  const from = loaded.index.resolve(fromRef);
+  const walked = walkFlow(field, { at: from.pos });
+  const meta = {
+    map_id: base.id,
+    from: from.pos,
+    goal: goal.pos,
+    reached: walked.reached,
+    steps: walked.steps,
+    path: walked.path,
+    mode: field.movement,
+    dyn_hash: loaded.snapshot.dyn_hash,
+    snapshot_hash: loaded.snapshot.snapshot_hash,
+  };
+  if (!walked.reached) {
+    return {
+      text: `E NO_FLOW: ${from.label} -> ${goal.label}`,
+      meta: { ...meta, code: 'NO_FLOW' },
+    };
+  }
+  return {
+    text: `FLOW ${from.label} -> ${goal.label} | ${walked.steps} steps`,
+    meta,
+  };
+}
+
+function summarizeField(field: FlowField): {
+  width: number;
+  height: number;
+  directions: string[];
+} {
+  return {
+    width: field.width,
+    height: field.height,
+    directions: field.directions,
+  };
+}
+
 async function interact(
   store: MapStore,
   config: ToolConfig,
@@ -453,6 +529,7 @@ export async function handleNav(
     if (op === 'reach') return await reach(store, config, input, context);
     if (op === 'nearest') return await nearest(store, config, input, context);
     if (op === 'interact') return await interact(store, config, input, context);
+    if (op === 'field') return await fieldQuery(store, config, input, context);
     return errorResult('BAD_REQUEST', `unknown nav op: ${op}`, `nav({op:"${NAV_OPS[0]}"})`);
   } catch (error) {
     return toErrorResult(error);
@@ -463,13 +540,13 @@ export function createNavDefinition(store: MapStore, config: ToolConfig = {}): T
   return {
     name: 'nav',
     description:
-      'Compute a 2D route or spatial answer on a BASE+VAR+DYN WorldSnapshot. Ops: route|reach|nearest|why|interact. Omit from to start at the DYN player. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
+      'Compute a 2D route or spatial answer on a BASE+VAR+DYN WorldSnapshot. Ops: route|reach|nearest|why|interact|field. Omit from to start at the DYN player. Returns landmarks, cost and ETA; the full path stays in meta. Never ask the model to calculate coordinates.',
     parameters: {
       op: {
         type: 'string',
         required: true,
         enum: [...NAV_OPS],
-        description: 'route, reach, nearest, why, interact.',
+        description: 'route, reach, nearest, why, interact, field.',
       },
       map_id: { type: 'string', description: 'Map id. Omitted when the store has exactly one map.' },
       from: { type: 'string', description: 'Start entity id or "x,y".' },

@@ -229,6 +229,51 @@ test('nav route reuses the cache and reports hit metadata', async () => {
   }
 });
 
+test('nav route reports the selected planner', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    defaultRouteCache.clear();
+    const plain = await handleNav(
+      { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1', corner_cutting: false },
+      store,
+    );
+    assert.equal(plain.meta.algorithm, 'astar');
+    defaultRouteCache.clear();
+    const jps = await handleNav(
+      { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1', corner_cutting: true },
+      store,
+    );
+    assert.equal(jps.meta.algorithm, 'jps');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('nav field follows a Dijkstra flow field to the goal', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    const walked = await handleNav(
+      { op: 'field', map_id: 'tool_map', from: 'S1', to: 'P1' },
+      store,
+    );
+    assert.match(walked.text, /^FLOW S1 -> P1/);
+    assert.equal(walked.meta.reached, true);
+    const path = walked.meta.path as Array<[number, number]>;
+    assert.deepEqual(path[0], [0, 0]);
+    assert.deepEqual(path[path.length - 1], [4, 4]);
+
+    const reachable = await handleNav(
+      { op: 'field', map_id: 'tool_map', to: 'P1' },
+      store,
+    );
+    assert.match(reachable.text, /^FLOW /);
+    assert.deepEqual(reachable.meta.goal, [4, 4]);
+    assert.ok(Number.isFinite(reachable.meta.steps));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('tool config can supply a default map', async () => {
   const { store, dir } = await toolStore();
   try {
