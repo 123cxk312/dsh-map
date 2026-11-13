@@ -156,6 +156,7 @@ async function route(
             ? {}
             : { cornerCutting: booleanArg(input.corner_cutting) }),
           ...(landmarkLimit === undefined ? {} : { landmarks: landmarkLimit }),
+          ...(booleanArg(input.theta) === undefined ? {} : { theta: booleanArg(input.theta) }),
         })
       : {
           found: cached.found,
@@ -192,6 +193,7 @@ async function route(
     found: result.found,
     reason: cached === undefined ? (result.reason ?? null) : cached.found ? null : 'NO_PATH',
     algorithm: result.algorithm ?? 'astar',
+    ...(result.theta === undefined ? {} : { theta: result.theta }),
     cache: cached === undefined ? 'miss' : 'hit',
     experience: null as null | {
       used: boolean;
@@ -565,6 +567,7 @@ export function createNavDefinition(store: MapStore, config: ToolConfig = {}): T
       k: { type: 'integer', description: 'Maximum nearest results. Default 1.' },
       landmarks: { type: 'integer', description: 'Maximum landmarks in route text. Default 4.' },
       corner_cutting: { type: 'boolean', description: 'Allow diagonal corner cutting.' },
+      theta: { type: 'boolean', description: 'Route: use Theta* any-angle smoothing when possible.' },
       context: {
         type: 'object',
         additionalProperties: true,

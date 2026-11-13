@@ -121,6 +121,8 @@ export { astarHpa } from './nav/hpa.ts';
 export type { HpaOptions, HpaResult, HpaStats } from './nav/hpa.ts';
 export { astarJps } from './nav/jps.ts';
 export type { JpsOptions, JpsResult } from './nav/jps.ts';
+export { astarTheta } from './nav/theta.ts';
+export type { ThetaOptions, ThetaResult } from './nav/theta.ts';
 export { DStarLite, dstarLite } from './nav/dstar.ts';
 export type { DStarLiteOptions, DStarResult } from './nav/dstar.ts';
 export {

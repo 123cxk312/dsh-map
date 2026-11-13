@@ -3,6 +3,7 @@ import { MapIndex, type IndexedEntity, type PointRef, type ResolvedPoint } from 
 import { astar } from './astar.ts';
 import { astarHpa } from './hpa.ts';
 import { astarJps } from './jps.ts';
+import { astarTheta } from './theta.ts';
 
 export interface RouteOptions {
   cornerCutting?: boolean;
@@ -14,6 +15,8 @@ export interface RouteOptions {
   hpa?: boolean;
   /** Prefer JPS when corner cutting is allowed and cost is uniform. Default true. */
   jps?: boolean;
+  /** Prefer Theta* for any-angle smoothing when JPS is not applicable. Default false. */
+  theta?: boolean;
   /** Explicit HPA cluster size in tiles. */
   clusterSize?: number;
 }
@@ -29,7 +32,9 @@ export interface RouteResult {
   text: string;
   reason?: string;
   /** Which planner produced the path; `astar` also covers the HPA/JPS fallback. */
-  algorithm: 'astar' | 'hpa' | 'jps';
+  algorithm: 'astar' | 'hpa' | 'jps' | 'theta';
+  /** Present when Theta* was attempted. */
+  theta?: { readonly used: boolean; readonly reason?: string };
 }
 
 function entityBuckets(index: MapIndex): Map<number, IndexedEntity[]> {
@@ -135,7 +140,14 @@ export function computeRoute(
     cornerCutting === true &&
     !hpaEligible &&
     movement === 'grid8';
-  let result: RouteResult & { algorithm: 'astar' | 'hpa' | 'jps' };
+  const thetaEligible =
+    options.theta === true &&
+    options.cost === undefined &&
+    !hpaEligible &&
+    !jpsEligible &&
+    movement === 'grid8';
+  let result: RouteResult & { algorithm: 'astar' | 'hpa' | 'jps' | 'theta' };
+  let thetaMeta: { used: boolean; reason?: string } | undefined;
   if (jpsEligible) {
     const jps = astarJps({
       walkable,
@@ -179,6 +191,52 @@ export function computeRoute(
             text: '',
             algorithm: 'astar' as const,
           };
+  } else if (thetaEligible) {
+    const theta = astarTheta({
+      walkable,
+      width,
+      height,
+      start: from.pos,
+      goal: to.pos,
+      movement,
+      cornerCutting,
+      ...blocked,
+    });
+    if (theta.algorithm === 'theta') {
+      thetaMeta = { used: true };
+      result = {
+        found: theta.found,
+        from,
+        to,
+        path: theta.path,
+        cost: theta.cost,
+        steps: Math.max(0, theta.path.length - 1),
+        landmarks: [],
+        text: '',
+        algorithm: 'theta',
+        ...(theta.found ? {} : { reason: 'NO_PATH' as const }),
+      };
+    } else {
+      thetaMeta = { used: false, reason: theta.reason };
+      result = {
+        ...astar({
+          walkable,
+          width,
+          height,
+          start: from.pos,
+          goal: to.pos,
+          movement,
+          cornerCutting,
+          ...blocked,
+        }),
+        from,
+        to,
+        steps: 0,
+        landmarks: [],
+        text: '',
+        algorithm: 'astar' as const,
+      };
+    }
   } else if (hpaEligible) {
     result = {
       ...astarHpa(walkable, width, height, from.pos, to.pos, {
@@ -227,6 +285,7 @@ export function computeRoute(
       text: `NO_PATH ${from.label} -> ${to.label}`,
       reason: 'NO_PATH',
       algorithm: result.algorithm,
+      ...(thetaMeta === undefined ? {} : { theta: thetaMeta }),
     };
   }
 
@@ -252,5 +311,6 @@ export function computeRoute(
     landmarks,
     text,
     algorithm: result.algorithm,
+    ...(thetaMeta === undefined ? {} : { theta: thetaMeta }),
   };
 }

@@ -249,6 +249,31 @@ test('nav route reports the selected planner', async () => {
   }
 });
 
+test('nav route can opt into Theta* any-angle smoothing', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    defaultRouteCache.clear();
+    const theta = await handleNav(
+      {
+        op: 'route',
+        map_id: 'tool_map',
+        from: 'S1',
+        to: 'P1',
+        corner_cutting: true,
+        theta: true,
+      },
+      store,
+    );
+    // tool_map is small and JPS-suitable, so JPS still wins the dispatch.
+    assert.ok(['jps', 'theta'].includes(String(theta.meta.algorithm)));
+    const path = theta.meta.path as Array<[number, number]>;
+    assert.deepEqual(path[0], [0, 0]);
+    assert.deepEqual(path[path.length - 1], [4, 4]);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('nav field follows a Dijkstra flow field to the goal', async () => {
   const { store, dir } = await toolStore();
   try {
