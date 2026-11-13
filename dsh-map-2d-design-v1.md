@@ -2951,7 +2951,7 @@ LIMIT 100;
 ~/.dsh/dsh-map/sessions/<session_id>/log.jsonl
 ```
 
-- 当前落地（2026-11-12）：LOG V2 使用 `maps/<id>/log/events.jsonl` 活动文件 + `log/parts/part-NNNNNN.jsonl[.zst|.gz]` 分段，append-only JSONL；已实现 seq/schema 校验、CLI、B-26、只读 `replay`（内存时光机，可用 `--context` 合并 VAR、`--from/--to` 计算路线）、`metrics`、冲突事件，以及 `log rotate/compress/segments`（跨段 seq 连续、zstd 压缩并在删除前逐字节校验）。保留策略已实现：`log retention` 按 30 天 + 字节上限删除最旧分段（活动文件永不删除）、`log privacy` 扫描截图/密钥/长文本、`log days` 按 UTC 日汇总；自动按天切分与摘要压缩留待后续。
+- 当前落地（2026-11-13）：LOG V2 使用 `maps/<id>/log/events.jsonl` 活动文件 + `log/parts/part-NNNNNN.jsonl[.zst|.gz]` 分段，append-only JSONL；已实现 seq/schema 校验、CLI、B-26、只读 `replay`（内存时光机，可用 `--context` 合并 VAR、`--from/--to` 计算路线）、`metrics`、冲突事件，以及 `log rotate/compress/segments`（跨段 seq 连续、zstd 压缩并在删除前逐字节校验）。保留与摘要压缩已实现：`log retention` 先调用 `log archive` 把已封口分段合并为 `log/days/YYYY-MM-DD.jsonl` 并写入 `log/summaries/YYYY-MM-DD.json`（事件计数、分类型计数、路线成功率计数、`events_hash`），校验通过后才删除原始分段；`log summaries` 输出每日摘要与汇总指标；`log privacy` 扫描截图/密钥/长文本；`log days` 按 UTC 日汇总。当前边界：归档按「段内最新事件」归日，不拆分单段；摘要不保留逐事件明细，需要逐事件时必须读 `days/`。
 
 ### 3.4.2 事件类型
 

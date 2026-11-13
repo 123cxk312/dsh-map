@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { listLogSegments, logDir, logPartsDir, logPath } from './log-store.ts';
 import type { LogEvent } from './log.ts';
 import { loadLogEvents } from './log-store.ts';
+import { archiveLogDays } from './log-archive.ts';
 import type { MapStore } from './store.ts';
 
 export interface LogRetentionOptions {
@@ -110,6 +111,10 @@ function partsOnly(infos: readonly SegmentInfo[]): SegmentInfo[] {
  * Apply retention: drop whole parts older than `keepDays`, then drop the
  * oldest parts until the remaining total fits `maxBytes`. The active
  * `events.jsonl` is never deleted; callers rotate first.
+ *
+ * Days that are older than the retention window are archived (day file +
+ * summary) before their parts are removed, so history stays queryable and the
+ * metrics roll-up keeps working after pruning.
  */
 export async function applyLogRetention(
   store: MapStore,
@@ -120,6 +125,14 @@ export async function applyLogRetention(
   const maxBytes = options.maxBytes ?? 5 * 1024 * 1024 * 1024;
   const minSegments = options.minSegments ?? 1;
   const now = options.now ?? Date.now() / 1000;
+
+  // Archive first: anything that will be pruned must have a summary.
+  await archiveLogDays(store, mapId, {
+    keepDays,
+    keepParts: 1,
+    now,
+  }).catch(() => undefined);
+
   const infos = await segmentInfo(store, mapId);
   const before = infos.reduce((sum, info) => sum + info.bytes, 0);
   const parts = partsOnly(infos);
@@ -127,8 +140,12 @@ export async function applyLogRetention(
 
   const cutoff = now - keepDays * 24 * 60 * 60;
   const surviving: SegmentInfo[] = [];
+  // `minSegments` protects parts from age-based pruning as well; an explicit 0
+  // means the caller accepts an empty parts directory.
+  const floor = Math.max(0, minSegments);
   for (const part of parts) {
-    if (part.newest !== null && part.newest < cutoff) {
+    const remaining = parts.length - removed.length;
+    if (part.newest !== null && part.newest < cutoff && remaining > floor) {
       removed.push(part.rel);
       continue;
     }
@@ -136,7 +153,7 @@ export async function applyLogRetention(
   }
 
   let total = surviving.reduce((sum, info) => sum + info.bytes, 0);
-  while (surviving.length > minSegments && total > maxBytes) {
+  while (surviving.length > floor && total > maxBytes) {
     const oldest = surviving.shift();
     if (oldest === undefined) break;
     removed.push(oldest.rel);

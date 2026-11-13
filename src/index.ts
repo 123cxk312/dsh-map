@@ -232,6 +232,26 @@ export type {
   LogRetentionOptions,
   LogRetentionReport,
 } from './map/log-retention.ts';
+export {
+  LOG_DAYS_DIR,
+  LOG_SUMMARIES_DIR,
+  archiveLogDays,
+  dayOf,
+  groupByDay,
+  isArchivedSegment,
+  listDaySummaries,
+  loadDaySummary,
+  logDayPath,
+  logDaysDir,
+  logSummaryPath,
+  logSummariesDir,
+  summariseMetrics,
+} from './map/log-archive.ts';
+export type {
+  ArchiveDayReport,
+  ArchiveResult,
+  DaySummary,
+} from './map/log-archive.ts';
 export { computeRoute } from './nav/route.ts';
 export type { RouteOptions, RouteResult } from './nav/route.ts';
 export { RouteCache, defaultRouteCache, routeCacheKey } from './nav/cache.ts';

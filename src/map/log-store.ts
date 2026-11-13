@@ -26,9 +26,9 @@ export interface LogSegment {
   /** Path relative to the map log directory, e.g. `parts/part-000001.jsonl.zst`. */
   readonly rel: string;
   readonly path: string;
-  readonly kind: 'part' | 'active';
+  readonly kind: 'part' | 'active' | 'day';
   readonly codec: LogCodec;
-  /** Part index; 0 for the active file. */
+  /** Part index; 0 for the active file, and day order for archives. */
   readonly index: number;
   readonly name: string;
 }
@@ -152,9 +152,35 @@ export async function listLogSegments(store: MapStore, mapId: string): Promise<L
         });
       }
     }
+    // Archived day files must be read before parts so replay sees old events
+    // first (their seqs are lower than any live part).
+    if (entry.isDirectory() && entry.name === 'days') {
+      const daysDir = join(dir, 'days');
+      const days = await store.safeFs.readdir({ path: daysDir, mode: 'read', purpose: 'map' });
+      for (const day of days) {
+        if (!day.isFile()) continue;
+        const match = /^(\d{4}-\d{2}-\d{2})\.jsonl(?:\.(zst|gz))?$/.exec(day.name);
+        if (match === null) continue;
+        segments.push({
+          rel: `days/${day.name}`,
+          path: join(daysDir, day.name),
+          kind: 'day',
+          codec: codecFor(day.name),
+          index: Date.parse(`${match[1]}T00:00:00Z`) / 1000,
+          name: day.name,
+        });
+      }
+    }
   }
 
-  segments.sort((a, b) => a.index - b.index);
+  // Order: archived days (by date) -> numbered parts -> active file.
+  segments.sort((a, b) => {
+    const rank = (segment: LogSegment): number =>
+      segment.kind === 'day' ? 0 : segment.kind === 'part' ? 1 : 2;
+    const byRank = rank(a) - rank(b);
+    if (byRank !== 0) return byRank;
+    return a.index - b.index;
+  });
 
   const active = logPath(store, mapId);
   if (await store.safeFs.exists({ path: active, mode: 'stat', purpose: 'map' })) {
@@ -245,7 +271,22 @@ export async function loadLogEvents(
     events.push(...parsed.events);
     issues.push(...parsed.issues);
   }
-  issues.push(...logEventIssues(events, mapId));
+  // Cross-segment sequence continuity only makes sense for the whole log; a
+  // single part starts above 1 by design.
+  if (options.segment === undefined) {
+    issues.push(...logEventIssues(events, mapId));
+  } else {
+    for (const event of events) {
+      if (event.map_id !== mapId) {
+        issues.push({
+          code: 'LOG_MAP_MISMATCH',
+          path: `log/${options.segment}`,
+          message: `event seq ${event.seq} belongs to ${event.map_id}`,
+        });
+        break;
+      }
+    }
+  }
   return { map_id: mapId, present: true, events, issues };
 }
 
@@ -454,6 +495,9 @@ export async function verifyLog(store: MapStore, mapId: string): Promise<LogVeri
     last_t: last?.t ?? null,
     segments: segments.length,
     compressed: segments.filter((segment) => segment.codec !== 'none').length,
+    ...(segments.some((segment) => segment.kind === 'day')
+      ? { days: segments.filter((segment) => segment.kind === 'day').length }
+      : {}),
     issues: bundle.issues,
   };
 }

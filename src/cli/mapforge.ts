@@ -48,6 +48,11 @@ import {
   dailyLogBuckets,
   scanLogPrivacy,
 } from '../map/log-retention.ts';
+import {
+  archiveLogDays,
+  listDaySummaries,
+  summariseMetrics,
+} from '../map/log-archive.ts';
 import { LOG_EVENT_TYPES, type LogEventType, type LogSource } from '../map/log.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
@@ -157,6 +162,8 @@ Usage:
   mapforge log privacy <map_id> [--json] [--out DIR]
   mapforge log retention <map_id> [--keep-days N] [--max-mb N] [--min-segments N] [--json] [--out DIR]
   mapforge log days <map_id> [--json] [--out DIR]
+  mapforge log archive <map_id> [--keep-days N] [--keep-parts N] [--json] [--out DIR]
+  mapforge log summaries <map_id> [--json] [--out DIR]
   mapforge var list <map_id> [--json] [--out DIR]
   mapforge var show <map_id> <var_id> [--out DIR]
   mapforge var write <map_id> <var_id> --file PATH [--out DIR]
@@ -1418,6 +1425,48 @@ async function runLogCommand(
     return;
   }
 
+  if (sub === 'archive') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const keepDays = int(values['keep-days']);
+    const keepParts = int(values['keep-parts']);
+    if (keepDays !== undefined && keepDays < 0) throw new Error('--keep-days must be >= 0');
+    if (keepParts !== undefined && keepParts < 0) throw new Error('--keep-parts must be >= 0');
+    const result = await archiveLogDays(store, mapId, {
+      ...(keepDays === undefined ? {} : { keepDays }),
+      ...(keepParts === undefined ? {} : { keepParts }),
+    });
+    if (values.json === true) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(
+        `LOG ARCHIVE ${mapId} days=${result.days.length} removed=${result.removed_segments.length} kept=${result.kept_segments.length}`,
+      );
+      for (const report of result.days) {
+        console.log(`+ ${report.day} events=${report.events} segments=${report.segments.length}`);
+      }
+    }
+    return;
+  }
+
+  if (sub === 'summaries') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    const summaries = await listDaySummaries(store, mapId);
+    const rollup = summariseMetrics(summaries);
+    if (values.json === true) {
+      console.log(JSON.stringify({ map_id: mapId, rollup, summaries }, null, 2));
+    } else {
+      console.log(
+        `LOG SUMMARIES ${mapId} days=${rollup.days} events=${rollup.events} success=${rollup.route_success_rate.toFixed(2)} conflicts=${rollup.conflicts} errors=${rollup.errors}`,
+      );
+      for (const summary of summaries) {
+        console.log(
+          `${summary.day} events=${summary.events} routes=${summary.metrics.route_requests}/${summary.metrics.route_results} conflicts=${summary.metrics.conflicts}`,
+        );
+      }
+    }
+    return;
+  }
+
   throw new Error(`unknown log subcommand: ${sub}`);
 }
 
@@ -1679,6 +1728,7 @@ async function main(): Promise<void> {
       limit: { type: 'string' },
       keep: { type: 'string' },
       'keep-days': { type: 'string' },
+      'keep-parts': { type: 'string' },
       'max-mb': { type: 'string' },
       'min-segments': { type: 'string' },
       from: { type: 'string' },

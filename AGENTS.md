@@ -113,6 +113,10 @@
 - LOG 压缩只允许 `log compress`：保留最近 `--keep` 段原文，压缩前写盘并解压逐字节比对，校验通过才删除源文件；编码优先 zstd，运行时无 zstd 时回退 gzip。
 - `append` 遇到损坏日志必须拒绝；`rotate` 遇到损坏日志同样拒绝，不允许切分坏数据。
 - `log retention` 只允许删除 `log/parts/` 旧分段，活动 `events.jsonl` 永不删除；先按 `--keep-days` 删过期段，再按 `--max-mb` 从最旧段删起并保留 `--min-segments`。
+- `log retention` 在删除前必须先调用 `log archive`，把过期分段写入 `log/days/YYYY-MM-DD.jsonl` 与 `log/summaries/YYYY-MM-DD.json` 并校验字节一致；摘要缺失时不得直接删除分段。
+- `log archive` 只归档已封口分段，最新 `--keep-parts`（默认 1）个 part 作为写入缓冲保留；`events.jsonl` 不参与归档。日文件与摘要写盘后必须回读校验，再删除源分段。
+- `log summaries` 是只读汇总；`summariseMetrics` 的路线成功率只按 `route_result/route_request` 计数，不得推断未记录的结果。
+- 归档日文件按「段内最新事件」的 UTC 日期命名，不拆分单段；跨天分段归入较新一天，需在文档中保留这一已知偏差。
 - `log privacy` 的 `hash` / `sha256` / `checksum` 字段不是 secret；不要把合法哈希当密钥，也不要把截图路径或长段自由文本写入 LOG payload。
 - `log days` 只按 UTC 日期聚合，不写文件；自动按天切分与摘要压缩尚未实现。
 - 视角层（`src/view/`）只做 canonical → 屏幕投影，不修改 BASE/VAR/DYN/LOG；查询和路线仍返回 canonical 坐标。

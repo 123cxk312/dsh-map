@@ -77,6 +77,8 @@ export interface LogVerifyReport {
   readonly segments?: number;
   /** Number of compressed segments among `segments`. */
   readonly compressed?: number;
+  /** Number of archived day files among `segments` (0 omitted when absent). */
+  readonly days?: number;
   readonly issues: readonly LogIssue[];
 }
 
