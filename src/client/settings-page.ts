@@ -6,6 +6,7 @@ import type {
   MapPreview,
   RollbackTarget,
   SelfCheckReport,
+  ValidationFailure,
 } from '../host/admin.ts';
 import type { ImportResult, RollbackResult } from '../host/admin-actions.ts';
 import type { MapSummary } from '../map/types.ts';
@@ -115,6 +116,55 @@ async function unwrap<T>(pending: Promise<DshClient.RemoteResult<T>>): Promise<T
   const result = await pending;
   if (result.ok) return result.value;
   throw new Error(`${result.error.code}: ${result.error.message}`);
+}
+
+/**
+ * Render one group of validation outcomes.
+ *
+ * Each entry reads as `<id> <name>` followed by what it measured and what it
+ * required, because "失败项: B-12" alone is unactionable: the reader cannot tell
+ * whether the map is wrong or the machine was merely slow.
+ *
+ * @param title - group heading, already translated.
+ * @param issues - the failing or skipped checks.
+ * @param tone - `fail` paints the value red, `warn` paints it muted.
+ */
+function renderValidationIssues(
+  title: string,
+  issues: readonly ValidationFailure[],
+  tone: 'fail' | 'warn',
+): Child[] {
+  if (issues.length === 0) return [];
+  return [
+    el('div', { className: 'dsh-map-issues' }, [
+      el('p', { className: `dsh-map-issues-title dsh-map-tone-${tone}`, text: title }),
+      ...issues.map((issue) =>
+        el('div', { className: 'dsh-map-issue' }, [
+          el('span', { className: 'dsh-map-issue-id', text: issue.id }),
+          el('span', { className: 'dsh-map-issue-name', text: issue.name }),
+          ...(issue.metric === null
+            ? []
+            : [
+                el('span', {
+                  className: 'dsh-map-issue-metric',
+                  text: `${t('detail.measured')} ${issue.metric}`,
+                }),
+              ]),
+          ...(issue.expected === null
+            ? []
+            : [
+                el('span', {
+                  className: 'dsh-map-issue-expected',
+                  text: `${t('detail.expected')} ${issue.expected}`,
+                }),
+              ]),
+          ...(issue.details === null
+            ? []
+            : [el('p', { className: 'dsh-map-issue-details', text: issue.details })]),
+        ]),
+      ),
+    ]),
+  ];
 }
 
 export class MapSettingsPage {
@@ -465,38 +515,53 @@ export class MapSettingsPage {
             t('detail.validation'),
             `pass=${detail.validation.pass} fail=${detail.validation.fail} skip=${detail.validation.skipped}`,
           ),
-          ...(detail.validation.failures.length === 0
-            ? []
-            : [errorLine(`${t('detail.failures')}: ${detail.validation.failures.join(', ')}`)]),
+          // Failures are explained, not just counted: an id alone ("B-12") tells
+          // a reader which rule fired but not what went wrong.
+          ...renderValidationIssues(t('detail.failures'), detail.validation.failureDetails, 'fail'),
+          ...renderValidationIssues(
+            t('detail.skipped'),
+            detail.validation.skippedDetails,
+            'warn',
+          ),
           el('div', { className: 'dsh-map-actions' }, [
-            button(t('detail.preview'), () => {
-              void this.loadPreview(detail.id);
-            }),
+            button(
+              t('detail.preview'),
+              () => {
+                void this.loadPreview(detail.id);
+              },
+              { disabled: this.state.busy },
+            ),
             button(t('detail.refresh'), () => {
               void this.selectMap(detail.id);
             }),
           ]),
         ]),
       );
-    }
-    if (this.state.preview !== undefined) {
-      children.push(
-        section(`${t('detail.previewTitle')} · ${this.state.preview.view}`, [
-          el(
-            'div',
-            {
-              className: 'dsh-map-preview',
-              title: `${this.state.preview.width}x${this.state.preview.height}`,
-            },
-            [
+
+      // The preview sits directly under the map it describes. It used to be
+      // appended after the whole section, which pushed it below the fold of a
+      // 220px scroll box, so a click looked like it did nothing.
+      if (this.state.busy && this.state.preview === undefined) {
+        children.push(section(t('detail.previewTitle'), [el('p', { text: t('detail.previewLoading') })]));
+      }
+      const preview = this.state.preview;
+      if (preview !== undefined) {
+        children.push(
+          section(t('detail.previewTitle'), [
+            el('div', { className: 'dsh-map-preview-caption' }, [
+              el('span', { text: `${t('detail.previewView')} ${preview.view}` }),
+              el('span', { text: `${t('detail.previewSize')} ${preview.width}×${preview.height}` }),
+              el('span', { text: `${t('detail.previewPrimitives')} ${preview.primitives}` }),
+            ]),
+            el('div', { className: 'dsh-map-preview' }, [
               // SVG text from this plugin's own renderer, not user input.
               Object.assign(document.createElement('div'), {
-                innerHTML: this.state.preview.svg,
+                innerHTML: preview.svg,
               }),
-            ],
-          ),
-        ]),
-      );
+            ]),
+          ]),
+        );
+      }
     }
     return section(t('maps.title'), children);
   }

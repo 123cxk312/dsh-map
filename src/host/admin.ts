@@ -74,9 +74,32 @@ export interface MapDetailSummary {
     readonly pass: number;
     readonly fail: number;
     readonly skipped: number;
+    /** Failing check ids, kept for callers that only need to count them. */
     readonly failures: string[];
+    /** The failing checks themselves: id, name, measured metric, and expectation. */
+    readonly failureDetails: readonly ValidationFailure[];
+    /** Checks that could not run, with the reason the report recorded. */
+    readonly skippedDetails: readonly ValidationFailure[];
   };
   readonly conflicts: readonly DynConflictRecord[];
+}
+
+/**
+ * One failing or skipped check.
+ *
+ * A bare `B-12` tells a reader nothing: the id names the rule, but the reason
+ * lives in the metric and expectation. Both travel with the id so the settings
+ * page can explain what actually went wrong.
+ */
+export interface ValidationFailure {
+  readonly id: string;
+  readonly name: string;
+  /** What the check measured, e.g. `265.7ms`. */
+  readonly metric: string | null;
+  /** What it required, e.g. `<= 200ms`. */
+  readonly expected: string | null;
+  /** Free-form explanation, when the check recorded one. */
+  readonly details: string | null;
 }
 
 export interface MapPreview {
@@ -138,6 +161,28 @@ export interface MapAdminOptions {
   readonly version?: string;
   /** Initial display density; the page may switch it at runtime. */
   readonly mode?: 'lite' | 'advanced';
+}
+
+/**
+ * Narrow one validation check for the wire.
+ *
+ * The page renders these directly, so every field the report recorded is
+ * forwarded rather than summarized away.
+ */
+function toValidationFailure(check: {
+  id: string;
+  name: string;
+  metric?: string;
+  expected?: string;
+  details?: string;
+}): ValidationFailure {
+  return {
+    id: check.id,
+    name: check.name,
+    metric: check.metric ?? null,
+    expected: check.expected ?? null,
+    details: check.details ?? null,
+  };
 }
 
 function countEntities(base: {
@@ -298,6 +343,12 @@ export class MapAdmin {
         failures: report.checks
           .filter((check) => check.status === 'fail')
           .map((check) => check.id),
+        failureDetails: report.checks
+          .filter((check) => check.status === 'fail')
+          .map(toValidationFailure),
+        skippedDetails: report.checks
+          .filter((check) => check.status === 'skip')
+          .map(toValidationFailure),
       },
       conflicts,
     };

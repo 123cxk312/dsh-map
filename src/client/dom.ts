@@ -115,35 +115,106 @@ export function injectStyle(): void {
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = `
-.dsh-map-root{display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:1.5}
-.dsh-map-tabbar{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--dsh-border,#333);padding-bottom:8px}
+/* Every colour comes from the host theme (--dsw-alias-*, --dsw-static-*), which
+   ships a light and a dark set and switches on body[data-ds-dark-theme]. Hard
+   coding a palette here is what produced unreadable buttons: the fallbacks won
+   and painted dark-on-dark.
+
+   The fallbacks below are only for a host with no theme at all (a bare test
+   document); they are deliberately neutral greys, never a dark surface. */
+.dsh-map-root{
+  display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:1.5;
+  color:var(--dsw-alias-label-primary,inherit);
+}
+.dsh-map-tabbar{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--dsw-alias-border-l2,currentColor);padding-bottom:8px}
 .dsh-map-tabs{display:flex;flex-wrap:wrap;gap:6px}
 .dsh-map-mode{display:flex;gap:4px}
 .dsh-map-host{display:block}
-.dsh-map-tab{background:transparent;border:1px solid transparent;border-radius:4px;padding:4px 10px;cursor:pointer;color:inherit;font:inherit}
-.dsh-map-tab[aria-selected="true"]{background:var(--dsh-accent,#1c7ed6);border-color:var(--dsh-accent,#1c7ed6);color:#fff}
-.dsh-map-section{display:flex;flex-direction:column;gap:8px;border:1px solid var(--dsh-border,#333);border-radius:6px;padding:10px 12px}
+
+.dsh-map-tab{
+  background:transparent;border:1px solid transparent;border-radius:6px;
+  padding:4px 10px;cursor:pointer;font:inherit;
+  color:var(--dsw-alias-label-secondary,inherit);
+}
+.dsh-map-tab:hover{background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,.04))}
+.dsh-map-tab[aria-selected="true"]{
+  background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,.06));
+  border-color:var(--dsw-alias-border-l2,currentColor);
+  color:var(--dsw-alias-label-primary,inherit);
+}
+
+.dsh-map-section{
+  display:flex;flex-direction:column;gap:8px;
+  border:1px solid var(--dsw-alias-border-l1,currentColor);border-radius:8px;padding:10px 12px;
+  background:var(--dsw-alias-bg-layer-1,transparent);
+}
 .dsh-map-section-title{margin:0;font-size:13px;font-weight:600}
-.dsh-map-row{display:flex;gap:10px;justify-content:space-between;border-bottom:1px dashed var(--dsh-border,#2a2a2a);padding:2px 0}
-.dsh-map-row-label{color:var(--dsh-muted,#999);white-space:nowrap}
-.dsh-map-row-value{font-family:ui-monospace,Consolas,monospace;word-break:break-all;text-align:right}
-.dsh-map-button{background:var(--dsh-button,#2a2a2a);color:inherit;border:1px solid var(--dsh-border,#444);border-radius:4px;padding:4px 10px;cursor:pointer;font:inherit}
-.dsh-map-button:hover:not(:disabled){border-color:var(--dsh-accent,#1c7ed6)}
-.dsh-map-button:disabled{opacity:.5;cursor:not-allowed}
-.dsh-map-error{color:#e03131;margin:0}
-.dsh-map-notice{color:#f08c00;margin:0}
-.dsh-map-badge{display:inline-block;border-radius:3px;padding:0 6px;font-size:11px;margin-left:6px}
-.dsh-map-badge-ok{background:#2f9e44;color:#fff}
-.dsh-map-badge-warn{background:#f08c00;color:#111}
-.dsh-map-badge-fail{background:#c92a2a;color:#fff}
-.dsh-map-preview{width:100%;height:320px;overflow:auto;border:1px solid var(--dsh-border,#333);border-radius:4px;background:#111}
+.dsh-map-row{display:flex;gap:10px;justify-content:space-between;border-bottom:1px dashed var(--dsw-alias-border-l1,currentColor);padding:2px 0}
+.dsh-map-row-label{color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap}
+.dsh-map-row-value{font-family:var(--ds-font-family-code,ui-monospace,Consolas,monospace);word-break:break-all;text-align:right}
+
+/* Buttons: a light raised surface with a real border, never a dark fill.
+   Hover deepens the layer; the disabled state only fades the label. */
+.dsh-map-button{
+  background:var(--dsw-alias-bg-layer-2,transparent);
+  color:var(--dsw-alias-label-primary,inherit);
+  border:1px solid var(--dsw-alias-border-l2,currentColor);
+  border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit;
+}
+.dsh-map-button:hover:not(:disabled){
+  background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,.05));
+  border-color:var(--dsw-alias-border-l3,currentColor);
+}
+.dsh-map-button:active:not(:disabled){background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,.08))}
+.dsh-map-button:disabled{opacity:.45;cursor:not-allowed}
+
+.dsh-map-input{
+  background:var(--dsw-alias-bg-layer-1,transparent);
+  color:var(--dsw-alias-label-primary,inherit);
+  border:1px solid var(--dsw-alias-border-l2,currentColor);
+  border-radius:6px;padding:4px 8px;font:inherit;
+}
+.dsh-map-input::placeholder{color:var(--dsw-alias-label-tertiary,inherit)}
+
+.dsh-map-error{color:var(--dsw-static-red-600,#c92a2a);margin:0}
+.dsh-map-notice{color:var(--dsw-static-amber-600,#b8860b);margin:0}
+
+.dsh-map-badge{display:inline-block;border-radius:4px;padding:0 6px;font-size:11px;margin-left:6px}
+.dsh-map-badge-ok{background:var(--dsw-static-green-500,#2f9e44);color:#fff}
+.dsh-map-badge-warn{background:var(--dsw-static-amber-500,#f08c00);color:#1b1b1c}
+.dsh-map-badge-fail{background:var(--dsw-static-red-600,#c92a2a);color:#fff}
+
+/* Validation outcomes. A failure used to be one line of ids; these rows carry the
+   measured value next to the requirement so the reader can act on it. */
+.dsh-map-issues{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.dsh-map-issues-title{margin:0;font-size:12px;font-weight:600}
+.dsh-map-issue{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;padding:2px 0;border-top:1px dashed var(--dsw-alias-border-l1,currentColor)}
+.dsh-map-issue-id{font-family:var(--ds-font-family-code,ui-monospace,monospace);font-weight:600}
+.dsh-map-issue-name{color:var(--dsw-alias-label-secondary,inherit)}
+.dsh-map-issue-metric{font-family:var(--ds-font-family-code,ui-monospace,monospace)}
+.dsh-map-issue-expected{color:var(--dsw-alias-label-tertiary,inherit)}
+.dsh-map-issue-details{margin:0;color:var(--dsw-alias-label-tertiary,inherit);font-size:12px}
+.dsh-map-tone-fail{color:var(--dsw-static-red-600,#c92a2a)}
+.dsh-map-tone-warn{color:var(--dsw-alias-label-tertiary,inherit)}
+
+/* The preview keeps the renderer's own background: the SVG paints its own
+   opaque rect, and tinting the container made a dark-on-dark empty look. */
+.dsh-map-preview{
+  width:100%;max-height:360px;overflow:auto;
+  border:1px solid var(--dsw-alias-border-l2,currentColor);border-radius:6px;
+  background:var(--dsw-alias-bg-layer-1,transparent);
+}
 .dsh-map-preview svg{display:block;width:100%;height:auto}
+.dsh-map-preview-caption{display:flex;gap:10px;flex-wrap:wrap;color:var(--dsw-alias-label-tertiary,inherit);font-size:12px}
+
 .dsh-map-list{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
-.dsh-map-list-item{display:flex;justify-content:space-between;gap:8px;padding:4px 6px;border-radius:3px;cursor:pointer}
-.dsh-map-list-item:hover{background:var(--dsh-hover,#222)}
-.dsh-map-list-item[aria-selected="true"]{background:var(--dsh-accent,#1c7ed6);color:#fff}
-.dsh-map-actions{display:flex;gap:8px;flex-wrap:wrap}
-.dsh-map-input{background:var(--dsh-input,#1b1b1b);color:inherit;border:1px solid var(--dsh-border,#444);border-radius:4px;padding:4px 8px;font:inherit}
+.dsh-map-list-item{display:flex;justify-content:space-between;gap:8px;padding:4px 6px;border-radius:4px;cursor:pointer}
+.dsh-map-list-item:hover{background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,.04))}
+.dsh-map-list-item[aria-selected="true"]{
+  background:var(--dsw-alias-bg-layer-3,rgba(0,0,0,.06));
+  box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary,transparent);
+}
+.dsh-map-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 `;
   document.head.append(style);
 }
