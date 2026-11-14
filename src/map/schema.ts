@@ -335,6 +335,19 @@ function validatePlatforms(
     if (platform.one_way !== undefined && typeof platform.one_way !== 'boolean') {
       typeIssue(issues, `${at}.one_way`, 'boolean');
     }
+    // Direction on a platform graph comes from the jump links, which are already
+    // directed (`from` -> `to`): a two-way connection is stored as two links and
+    // a one-way one as a single link. Nothing reads the platform's own flag, so
+    // accepting it silently would imply it changes routing.
+    if (platform.one_way === true) {
+      issues.push({
+        path: `${at}.one_way`,
+        message:
+          'platform.one_way is not read by the platform planner; express one-way ' +
+          'passages as a single directed jump_link instead',
+        level: 'warning',
+      });
+    }
     if (platform.kind !== undefined && !isString(platform.kind)) typeIssue(issues, `${at}.kind`, 'string');
     validateAudit(issues, `${at}.audit`, platform.audit);
   });
@@ -573,6 +586,20 @@ export function validateSchema(value: unknown): Issue[] {
   } else {
     for (const key of ['walkable', 'solid', 'terrain', 'liquids', 'one_way', 'ladders', 'lane'] as const) {
       validateLayerRef(issues, `layers.${key}`, value.layers[key]);
+    }
+    // Two layers have fields and types but no consumer in `src/nav/`: the grid
+    // planners read `walkable` only. Declaring one is therefore accepted, but the
+    // map must not pretend the layer affects routing — a silent no-op would make
+    // a author believe single-way tiles or ladders were being respected.
+    for (const key of ['one_way', 'ladders'] as const) {
+      if (value.layers[key] === undefined || value.layers[key] === null) continue;
+      issues.push({
+        path: `layers.${key}`,
+        message:
+          `${key} layer is not read by any planner yet: grid A*/JPS/HPA use walkable only, ` +
+          'so this layer will not affect routes',
+        level: 'warning',
+      });
     }
     if (isRecord(value.layers.walkable) && value.layers.walkable.format !== 'bitboard') {
       issues.push({ path: 'layers.walkable.format', message: 'walkable format must be bitboard', level: 'error' });

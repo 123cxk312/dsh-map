@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**438 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**444 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
@@ -76,7 +76,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              438 条测试
+tests/              444 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -119,7 +119,8 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - LOG 按段保留，已支持 `log retention`（先按天归档，再按字节上限删除）、`log privacy`、`log days`、`log archive`、`log summaries`；摘要压缩已落地为「日归档 + 每日摘要」，30 天/5GB 保留策略可在 `log retention` 中配置。
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 核心视角层、Map Card V2 与单文件 HTML viewer 已完成，六种视图（含 `grid_fp` / `point_click`）齐备；默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
-- **单向平台不参与寻路**：`one_way` 只在 `src/nav/cross-map.ts`（跨图传送）被读取，平台图的 A*/JPS/HPA 完全不参考它。后果是 `nav` 可能给出物理上不可能的路线。梯子（`ladders` 字段）与移动平台在 `src/nav/` 零实现。
+- **瓦片级单向与梯子未接入寻路**：`layers.one_way` 与 `layers.ladders` 在 schema 和类型里都有字段，但网格 A*/JPS/HPA 只读 `walkable`，不读这两层。当前 12 张地图均未声明这两层，属于「能力缺失但尚未触发」。**schema 现在会对此报警告**（声明即触发），使「不支持」变成可见事实而非静默忽略。
+- **`one_way` 有三处同名字段，含义不同**（已核实，勿混为一谈）：`platform.one_way`（平台自身，12 张图 0 条使用）、`jump_link.one_way`（跳跃链接，`smb1_1_1` 有 137 条）、`layers.one_way`（瓦片层，未使用）。平台图**已经正确表达方向**——`jump_links` 是有向边（`from`→`to`），`computePlatformRoute` 逐条建成单向边；数据也自洽（274 条中 242 条成对互逆＝双向，32 条单向且 `one_way` 全为 true）。因此平台寻路不读 `link.one_way` 并不产生错误路线。
 - 沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
 - 导航已实现 A* / Dijkstra / JPS / Theta* / D* Lite / Flow Field / HPA*（缓存抽象图 + 门户链）/ 平台图 / 经验图 / CBS 多单位 / ORCA 局部避让 / 跨图传送路线 / 车道图；1024×1024 HPA p95 门禁由 `npm run bench:nav` 覆盖。CBS 超过 8 单位或扩展上限会自动降级为优先级规划。
 - route cache 是进程内 LRU，不跨进程持久化；HPA 在窄走廊/复杂地形上会自动回退整图 A*。
@@ -255,9 +256,9 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 
 按「真实危害」排序，均已核实代码状态：
 
-1. **G2b 单向平台**：`one_way` 目前只在 `src/nav/cross-map.ts`（跨图传送）被读取，**平台寻路完全不参考**；`ladder`/移动平台在 `src/nav/` 零实现。后果是 `nav` 会给出物理上不可能的路线（例如建议从下方穿过单向平台）。需要 schema 迁移 12 张图，风险中等。建议先只做平台寻路的 `one_way` 语义，梯子/移动平台另行排期。
+1. **瓦片级单向与梯子的「显式不支持」**：`layers.one_way` / `layers.ladders` 有字段但寻路不读。当前 12 张图都未声明，尚未产生错误路线。**已完成第一半**：schema 对声明这些层的图报警告（`tests/schema-unsupported.test.ts`，含 `platform.one_way` 提示改用有向 `jump_link`）。真正实现前需先确认 BASE 如何表达高度/垂直移动。另注：`platform.one_way`（0 条使用）与 `jump_link.one_way`（`smb1_1_1` 137 条）含义不同，平台图**已通过有向边正确表达方向**，不读它不产生错误路线。
 2. **发布物料**：`LICENSE`、`NOTICE`、`CHANGELOG.md`、`PARAMS.md` **四个文件均不存在**；`package.json` 无 `license` 字段且 `private: true`；`tools/` 只有校验与基准脚本，无安装/卸载脚本。零风险，但发布前必须补齐。
-3. **G8 soak 门禁**：`2h soak 0 崩溃`、`FPS 下降 ≤3%`、`内存 ≤250MB` 均未验证。本轮五个 Bug 都是「测试全绿但真实环境出错」，长跑是唯一能覆盖这类问题的门禁。
+3. **G8 soak 门禁**：`2h soak 0 崩溃`、`FPS 下降 ≤3%`、`内存 ≤250MB` 均未验证。本轮五个 Bug 都是「测试全绿但真实环境出错」，长跑是唯一能覆盖这类问题的门禁。设置页新增约 1.8k 行，更需要这条门禁。
 4. **画布四点标定**（导入向导的交互部分，本轮延后）。
 5. **版本快照存储**，让回滚能真正恢复到旧版本（当前 BASE 不可原地修改且无快照，`rollback` 只能诚实降级）。
 6. **VLM**：全库零实现（`vlm`/`onnx`/`transformers` 均无命中），需引入模型依赖与离线分发策略，建议**单独排期**而非与其他项混做。
