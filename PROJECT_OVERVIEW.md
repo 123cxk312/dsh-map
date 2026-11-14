@@ -1,6 +1,6 @@
 # dsh-map 项目总览
 
-最后更新：2026-11-10
+最后更新：2026-11-14
 适用范围：`D:\opencode\MAP`
 维护规则：功能、接口、目录结构变化后同步本文档；用户文档见 `README.md`，硬规则见 `AGENTS.md`。
 
@@ -31,14 +31,15 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 - BASE/VAR/DYN/LOG 全部经 `SafeFs` 读写；`map`/`nav`/`log replay` 纯只读。
 - DYN 写入使用乐观锁：`expected_rev` + actor `version`，冲突抛 `ERR_DYN_CONFLICT` 并写 `conflict` 事件。
 - `dyn/1` 只读兼容；新写入一律 `dyn/2`。
-- 不引入 SQLite；DYN 不用常驻进程，TTL 通过 `dyn sweep` 落盘。
+- DYN 只做本地单写者（SQLite WAL + `BEGIN IMMEDIATE`），无常驻进程，TTL 通过 `dyn sweep` 落盘；禁止把数据库放网络共享或做多机共享。
 
 ## 3. 当前状态
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**426 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
-- G7 设置页：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section` 五标签页；两段式导入；模型下载与四点标定明确不在本轮。
+- 测试：**438 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
+- 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -75,7 +76,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              426 条测试
+tests/              438 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -105,50 +106,95 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 外部服务必须懒解析：`apply()` 不固化 `approval`，每次请求实时 `ctx.get('approval')`，避免晚挂载导致 `FS_APPROVAL_UNAVAILABLE`；服务缺失仍 fail closed。
 - 设置页 Remote 走 **strict 显式注册**，不用 `@Remote` 装饰器（TC39 语法，esbuild 与 Node 类型剥离都不支持）。描述符集中在 `admin-descriptors.ts`，Host 注册和浏览器 `$mount` 共用同一份；接收者只在实例上写 `typertRemote` 绑定，不依赖 Typert 运行时。
 - 设置页接线必须经 `ctx.slots.inject`：槽位由 `sidebar.settings` factory 声明，直接 `register` 会抛错并让整条导航静默消失。接线放在 `src/client/wiring.ts`（无 React 依赖），与 Remote 挂载完全解耦。
+- **槽位贡献必须是 React 元素**：DSH 用自己的渲染器 reconcile，组件返回 DOM 节点会在 reconcile 时抛错并被错误边界吞掉，界面整块空白。
+- **Remote 命名空间是异步服务**：`$mount` 只授予端点，`remote.mapAdmin` 由子 fiber 随后提供。用 `ctx.inject` 等待 + `ctx.get` 轮询双路径，任一成功即 attach；超时给出具名失败，不无限转圈。
 - 设置页是 DOM-only：React 只作为宿主提供的组件外壳（`useRef` + `useEffect` 挂载 DOM 树），页面本身不建 React 组件树。
+- **样式只能读宿主主题变量**（`--dsw-alias-*` / `--dsw-static-*`），不得硬编码深浅色；主题自带 `body[data-ds-dark-theme]` 覆盖，跟随而不自行判断。
 - loader 行必须是裸包名 `dsh-map`：DSH 只对裸包名扫描 `dsh.client`，写成 `dsh-map/plugin` 会让浏览器半侧静默不加载。
 - 回滚不假装：BASE 不可原地修改且目前无版本快照，目标哈希不等于当前版本时返回 `restored:false` 并给出原因，UI 用「冻结当前版本」。
+- 校验结果的 **skip ≠ fail**：`B-10`/`B-22` 属「未测量」（跑对应工具即通过），其余 skip 属「此地图无该特性」，两者与失败项分开呈现。
 
 ## 7. 已知限制
 
 - LOG 按段保留，已支持 `log retention`（先按天归档，再按字节上限删除）、`log privacy`、`log days`、`log archive`、`log summaries`；摘要压缩已落地为「日归档 + 每日摘要」，30 天/5GB 保留策略可在 `log retention` 中配置。
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 核心视角层、Map Card V2 与单文件 HTML viewer 已完成，六种视图（含 `grid_fp` / `point_click`）齐备；默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
-- 车道（`lane2d`）目前只有数据字段和 profile，没有车道图寻路；沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
+- **单向平台不参与寻路**：`one_way` 只在 `src/nav/cross-map.ts`（跨图传送）被读取，平台图的 A*/JPS/HPA 完全不参考它。后果是 `nav` 可能给出物理上不可能的路线。梯子（`ladders` 字段）与移动平台在 `src/nav/` 零实现。
+- 沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
 - 导航已实现 A* / Dijkstra / JPS / Theta* / D* Lite / Flow Field / HPA*（缓存抽象图 + 门户链）/ 平台图 / 经验图 / CBS 多单位 / ORCA 局部避让 / 跨图传送路线 / 车道图；1024×1024 HPA p95 门禁由 `npm run bench:nav` 覆盖。CBS 超过 8 单位或扩展上限会自动降级为优先级规划。
 - route cache 是进程内 LRU，不跨进程持久化；HPA 在窄走廊/复杂地形上会自动回退整图 A*。
-- 跨地图门/传送未实现。
+- **无版本快照存储**：BASE 版本不可原地修改，`rollback` 在目标哈希不等于当前版本时只能返回 `restored:false` 与原因。
+- **无 VLM**：`vlm`/`onnx`/`transformers` 全库零命中，模型下载与本地推理属 G8 未开工范围。
+- **发布物料缺失**：`LICENSE` / `NOTICE` / `CHANGELOG.md` / `PARAMS.md` 均不存在，`package.json` 无 `license` 字段，无安装/卸载脚本。
 - SQLite 后端支持同机多进程 `BEGIN IMMEDIATE` 写事务；仍禁止把数据库文件放网络共享或做多机共享。JSON 后端保持单写者。
 - DYN 归档目前是快照表 `dyn_archive`，不包含 sprite 资产副本；跨机/跨会话归档留待后续。
 - 历史回放不能还原当时的 VAR 激活快照。
+- 设置页 token 统计是**估算**（CJK 每字 1、其余 4 字符 1），不是真实分词结果；记录里同时保存 `chars`，可用真实分词器重算。
 
 ## 8. 变更记录
 
-### 2026-11-14（修复）
-
-- **设置页导航条目不出现**（真实 Bug，不是设计）：原实现把 `settings.section` 的注册包在 `ctx.inject(['remote.mapAdmin'], …)` 里，且漏掉了 `ctx.slots.inject`。DSH 的 `SlotCore.register` 在槽位未声明时抛 `slot "settings.section" is not declared`，异常发生在 `apply` 内，导致整个导航条目静默消失；`$mount` 只是让它更难复现。
-- 修复：`src/client/wiring.ts` 用 `ctx.slots.inject(SECTION_SLOT, …)` 等声明后再注册，**分区注册与 Remote 挂载解耦**；Remote 失败只让页面显示「地图服务未连接 + 原因 + 重新检测」，条目仍在。
-- 页面改为懒取 Remote，具备 connecting / failed / ready 三态，不再可能停在「加载中…」。
-- 补齐 copy 与外观：`src/client/locales.ts`（`zh`/`en`，页面文案 + 导航标签），`settings.section.icon` 复用 `plugin/icon.svg`，导航位置 `order: 20`。
-- 新增 `tests/client-page.test.ts`：用带声明校验的 stub context 跑真实接线路径，断言「槽位未声明时不注册」「Remote 失败条目仍在」「三态可见」；`tests/client-bundle.test.ts` 改为断言 bundle 里确实存在 `slots.inject`，而非只做字符串黑名单。
-- **设置页内容空白**（第二个真实 Bug）：槽位图标返回的是 DOM 节点，而 DSH 用 React reconcile，返回非元素会在 reconcile 时抛错并被错误边界吞掉。图标改用 `createElement('svg', …)` 构造。
-- 命名空间等待改为正规做法：`ctx.inject(['remote.mapAdmin'], …)` → `page.attachRemote(remote)`，并在命名空间撤回时退回 connecting；删除手工的 `notifyRemoteReady`。
-- 新增**真实渲染测试** `tests/client-render.test.ts`（devDependency `react@18.3.1` + `jsdom` + 官方类型包）：真实挂载组件，断言图标产出 `<svg>`、页面内容可见、重复挂载不重复渲染。做过变异验证——把图标改回返回 DOM 节点后该测试立即失败，还原后 4/4 通过。
-- A 项收尾：`src/config.ts` 提供配置校验（未知字段/非法值抛 `ConfigError` 并指出字段，不静默降级）与轻量/高级模式（`MODE_TABS`，默认 `lite`，设置页可即时切换）；`src/map/token-observer.ts` + `src/tool/token-accounting.ts` 把每次 `map`/`nav` 答案的估算 token 与耗时追加到 `maps/<id>/log/tokens.jsonl`，概览页显示汇总，**只记录不设门禁**（设计文档要求）。
-- 删除 `src/client/react.d.ts`：改用真实 `@types/react`，避免手写声明与官方 `ReactElement` 冲突。
-- B-10 加载性能测量从三次取最优改为五次取最优：全量并发下三次可能全部落在 I/O 抖动窗口，导致 405 套件偶发 265ms 误报。
-- 426 tests。
-
 ### 2026-11-14
 
-- G7 设置页：Host `mapAdmin` Typert Remote，走显式 strict 注册——描述符集中在 `src/host/admin-descriptors.ts`，Host `ctx.typert.register` 与浏览器 `ctx.remote.$mount` 共用同一份。11 个端点：`overview/maps/detail/card/preview/planImport/commitImport/rollbackTargets/rollback/freeze/selfcheck`。
+本节按发生顺序记录同一天的 G7 工作；`#8` 是最终状态。
+
+#### #1–#5 设置页落地（commit `3584a6c`）
+
+- Host 侧 `mapAdmin` Typert Remote，走**显式 strict 注册**——描述符集中在 `src/host/admin-descriptors.ts`，Host `ctx.typert.register` 与浏览器 `ctx.remote.$mount` 共用同一份。11 个端点：`overview/maps/detail/card/preview/planImport/commitImport/rollbackTargets/rollback/freeze/selfcheck`。
 - `src/host/admin-remote.ts` 的 `MapAdminService` 在实例上写 `typertRemote` 绑定（`service === instance`、`serviceKey`、`namespace`），不引入 `TypertRemoteService`，因此本包对 Typert 零运行时依赖。
-- 浏览器半侧 `src/client/`：DOM-only 设置页（无 React 组件树），注册 `settings.section`（id `dsh-map`），五个标签页；方法返回 `RemoteResult<T>`，在一处解包。
+- 浏览器半侧 `src/client/`：DOM-only 设置页，注册 `settings.section`（id `dsh-map`）；方法返回 `RemoteResult<T>`，在一处解包。
 - 导入两段式：`planImport` 只解析并登记 15 分钟单次票据，`commitImport` 重新解析后写入；路径相对已批准输入 root。
 - 回滚诚实降级：无版本快照时不假装恢复，返回 `restored:false` 与原因；UI 用「冻结当前版本」。
-- 打包：`build.mjs` 用现有 esbuild 产出 `lib/client.js` 的 `window.__ModuleLoader__.load` IIFE（约 26 KB），未引入 tsdown；`package.json` 增加 `exports["./client"]` 与 `dsh.client`；loader 行必须是裸包名 `dsh-map`，否则浏览器半侧不加载。
+- 打包：`build.mjs` 用现有 esbuild 产出 `lib/client.js` 的 `window.__ModuleLoader__.load` IIFE，未引入 tsdown；`package.json` 增加 `exports["./client"]` 与 `dsh.client`；**loader 行必须是裸包名 `dsh-map`**，否则浏览器半侧不加载。
 - 模型下载整块不渲染（留 G8/VLM）；四点标定留到下一轮。
-- 新增 `tests/host-admin.test.ts`、`tests/host-remote-contract.test.ts`、`tests/client-bundle.test.ts`；398 tests。
+- 新增 `tests/host-admin.test.ts`、`tests/host-remote-contract.test.ts`、`tests/client-bundle.test.ts`。
+
+#### #6 导航条目不出现（commit `1d2b67a`）
+
+- **真实 Bug**：原实现把 `settings.section` 的注册包在 `ctx.inject(['remote.mapAdmin'], …)` 里，且漏掉了 `ctx.slots.inject`。DSH 的 `SlotCore.register` 在槽位未声明时抛 `slot "settings.section" is not declared`，异常发生在 `apply` 内，整个导航条目静默消失。
+- 修复：`src/client/wiring.ts` 用 `ctx.slots.inject` 等声明后再注册，**分区注册与 Remote 挂载解耦**；Remote 失败只让页面显示错误，条目仍在。
+- 补齐 `src/client/locales.ts`（`zh`/`en`）、`settings.section.icon`、导航位置 `order: 20`。
+- 新增 `tests/client-page.test.ts`；`tests/client-bundle.test.ts` 改为断言 bundle 里确实存在 `slots.inject`。
+
+#### #7 内容空白 + A 项收尾（commit `d24abd0`）
+
+- **第二个真实 Bug**：槽位图标返回 DOM 节点，而 DSH 用 React reconcile，非元素会在 reconcile 时抛错并被错误边界吞掉。图标改用 `createElement('svg', …)`。
+- 命名空间等待改为 `ctx.inject(['remote.mapAdmin'], …)` → `page.attachRemote(remote)`，命名空间撤回时退回 connecting。
+- 新增**真实渲染测试** `tests/client-render.test.ts`（devDependency `react@18.3.1` + `jsdom` + 官方类型包）：真实挂载组件，断言图标产出 `<svg>`、页面内容可见、重复挂载不重复渲染。
+- A 项收尾：`src/config.ts` 配置校验（未知字段/非法值抛 `ConfigError` 并指出字段）；轻量/高级模式（`MODE_TABS`，默认 `lite`，设置页可即时切换）；`src/map/token-observer.ts` + `src/tool/token-accounting.ts` 记录 token 与耗时到 `maps/<id>/log/tokens.jsonl`，**只记录不设门禁**。
+- 删除 `src/client/react.d.ts`，改用真实 `@types/react`。
+- B-10 加载测量从三次取最优改为五次取最优（并发下三次可能全落在 I/O 抖动窗口）。
+
+#### #8 一直连接（commit `2672016`）
+
+- **第三个真实 Bug**：`ctx.inject` 回调读到 `namespaceCtx.remote.mapAdmin` 为 `undefined` 就 `return`，永不重试。依赖等待只保证服务存在，不保证这一刻可读。
+- 修复：两条独立读取路径（依赖等待 + 150ms 轮询 `ctx.get`），任一成功即 attach，且只 attach 一次。
+- 一个转圈拆成三种明确结果：`$mount` 拒绝 → 报 Host 错误；`$mount` 不返回 → 5s 后提示「授权耗时异常」；命名空间始终不出现 → 15s 后失败并说明卡在哪一阶段。连接期间显示阶段与已等待秒数。
+
+#### #9 按钮黑底 + 失败项不可读（commit `ef15e77`）
+
+- **第四个真实 Bug**：样式表读 `--dsh-button`、`--dsh-border` 等变量，但 DSH 真实前缀是 `--dsw-alias-*` / `--dsw-static-*`。所有查找落空，CSS 落到硬编码的 `#2a2a2a` 深色兜底，浅色主题下变成黑块。
+- 全部改用真实主题变量（`bg-layer-1/2/3`、`label-primary/secondary/tertiary`、`border-l1/l2/l3`、`red-600`/`amber-500`/`green-500`）；顺手修正两个写错的色阶（不存在 `yellow-*`、`green-600`）。主题自带深色覆盖，**跟随 DSH 主题而不自行判断明暗**。
+- 失败项原本只显示裸 ID（`B-12`）。报告的 `name`/`metric`/`expected`/`details` 在 Host 层被丢弃，现全部透传并渲染成行；跳过项同样处理。
+- 预览两个问题：被追加到分区最后（被 220px 滚动区推出视野）、容器写死 `background:#111`（深色线条配深底）。改为紧跟地图卡片、容器用主题层、并显示「视图 / 尺寸 / 图元数」。
+- 新增 `tests/client-styles.test.ts`：样式表引用的**每个** CSS 变量必须存在于宿主主题（清单从 `dsh-client-ui-theme` 抄录并注明来源）、禁止 `--dsh-` 前缀、禁止硬编码深色背景。
+
+#### #10 B-12 误报（commit `7e5f2c3`）
+
+- **第五个真实 Bug**：`B-12 readability and audit` 需要 preview/README 路径，而 `runValidationReport` 把「路径缺失」当作「文件不存在」。只有 `mapforge finalize` 传了这两个路径，设置页没传，于是正常地图被判定 `preview=false`。
+- 修复：`detail()` 自行解析 `join(dir,'preview.png')` / `join(dir,'README.md')`，不信任调用方。实测 `demo_choke`、`rpg_dungeon_2`、`smb1_1_1` 全部 `fail=0`。
+- UI 三态分离：**失败项**（红色、展开）／**未测量**（B-10、B-22，折叠）／**跳过**（此地图无对应特性，折叠）。原先 1 个假失败 + 12 个不适用被呈现为 13 个问题。
+- 新增 `tests/admin-validation.test.ts`：有交付物时 B-12 必须 pass，**无交付物时必须真的 fail**（防止写成永不失败的断言）、检查项只出现在一个列表、每条失败都带 metric 或 details。
+
+#### 本轮验证手段的补强
+
+五个 Bug 全部在「单元测试全绿」时存在，因此这一轮补的不只是功能，还有**能失败的门禁**：
+
+| 测试 | 防什么 | 变异验证 |
+|---|---|---|
+| `tests/client-render.test.ts` | 返回 DOM 节点而非 React 元素 | 改回 DOM 节点 → 2/4 失败 |
+| `tests/client-styles.test.ts` | 写错主题变量名 | 改回 `--dsh-button` → 3/5 失败 |
+| `tests/admin-validation.test.ts` | 伪造失败项 | 移除路径修复 → 2/4 失败 |
+| `tests/client-page.test.ts` | 只尝试一次就放弃 | 移除两条 attach 路径 → 1 失败 |
 
 ### 2026-11-12
 
@@ -207,8 +253,11 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 
 ## 10. 下一步
 
-1. G8：模型下载与 VLM（本轮明确不做；设置页现在不渲染该模块）。
-2. 画布四点标定（导入向导的交互部分，本轮延后）。
-3. 版本快照存储，让回滚能真正恢复到旧版本（当前 BASE 不可原地修改且无快照）。
-4. 真实 DSH Web 全流程手工联调收尾。
-5. DYN 自动提升规则与归档。
+按「真实危害」排序，均已核实代码状态：
+
+1. **G2b 单向平台**：`one_way` 目前只在 `src/nav/cross-map.ts`（跨图传送）被读取，**平台寻路完全不参考**；`ladder`/移动平台在 `src/nav/` 零实现。后果是 `nav` 会给出物理上不可能的路线（例如建议从下方穿过单向平台）。需要 schema 迁移 12 张图，风险中等。建议先只做平台寻路的 `one_way` 语义，梯子/移动平台另行排期。
+2. **发布物料**：`LICENSE`、`NOTICE`、`CHANGELOG.md`、`PARAMS.md` **四个文件均不存在**；`package.json` 无 `license` 字段且 `private: true`；`tools/` 只有校验与基准脚本，无安装/卸载脚本。零风险，但发布前必须补齐。
+3. **G8 soak 门禁**：`2h soak 0 崩溃`、`FPS 下降 ≤3%`、`内存 ≤250MB` 均未验证。本轮五个 Bug 都是「测试全绿但真实环境出错」，长跑是唯一能覆盖这类问题的门禁。
+4. **画布四点标定**（导入向导的交互部分，本轮延后）。
+5. **版本快照存储**，让回滚能真正恢复到旧版本（当前 BASE 不可原地修改且无快照，`rollback` 只能诚实降级）。
+6. **VLM**：全库零实现（`vlm`/`onnx`/`transformers` 均无命中），需引入模型依赖与离线分发策略，建议**单独排期**而非与其他项混做。
