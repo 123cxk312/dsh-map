@@ -18,6 +18,12 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'common.loading': '加载中…',
 
     'state.connecting': '正在连接地图服务…',
+    'state.elapsed': '已等待',
+    'state.stage.mounting': '阶段：请求 Host 授权端点',
+    'state.stage.mount-resolved': '阶段：端点已授权，等待命名空间服务',
+    'state.stage.mount-slow': '阶段：端点授权耗时异常',
+    'state.stage.namespace-ready': '阶段：命名空间就绪',
+    'state.slowMount': '端点授权超过 5 秒；若持续无进展，Host 侧可能仍在启动。',
     'state.failed': '地图服务未连接',
     'state.failedHint': 'map / nav 工具与地图数据仍然可用；此页需要已连接的浏览器会话。',
     'state.retry': '重新检测',
@@ -96,6 +102,13 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'common.loading': 'Loading…',
 
     'state.connecting': 'Connecting to the map service…',
+    'state.elapsed': 'waited',
+    'state.stage.mounting': 'stage: asking the Host for the endpoints',
+    'state.stage.mount-resolved': 'stage: endpoints granted, waiting for the namespace',
+    'state.stage.mount-slow': 'stage: granting the endpoints is taking too long',
+    'state.stage.namespace-ready': 'stage: namespace ready',
+    'state.slowMount':
+      'Granting the endpoints took over 5s; if nothing progresses the Host may still be starting.',
     'state.failed': 'Map service is not connected',
     'state.failedHint':
       'The map/nav tools and map data still work; this page needs a live browser session.',

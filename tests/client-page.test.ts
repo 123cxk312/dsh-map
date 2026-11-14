@@ -5,7 +5,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MapSettingsPage, setTranslator } from '../src/client/settings-page.ts';
 import { LOCALES, LOCALE_NAMESPACE } from '../src/client/locales.ts';
-import { SECTION_ORDER, SECTION_SLOT, installSettingsSection } from '../src/client/wiring.ts';
+import {
+  SECTION_ICON_SLOT,
+  SECTION_ORDER,
+  SECTION_SLOT,
+  installSettingsSection,
+} from '../src/client/wiring.ts';
 import type { MapSettingsPage as Page } from '../src/client/settings-page.ts';
 
 /**
@@ -42,18 +47,32 @@ interface Harness {
   readonly mountAttempts: () => number;
   /** Declare a slot after `apply()` already installed the wait. */
   declare(slot: string): void;
+  /**
+   * Provide the namespace after `apply()` ran, the way DSH's child fiber does.
+   *
+   * This is the scenario that produced a permanent spinner: `$mount` resolved
+   * long before the service existed.
+   */
+  provideNamespace(remote: DshClient.MapRemote): void;
 }
 
 function createHarness(options: {
   preDeclared: readonly string[];
+  /** A namespace that is already readable when `apply` runs. */
   remote?: DshClient.MapRemote;
   mountError?: string;
+  /** Keep `$mount` pending forever, modelling a stalled mount queue. */
+  mountStalls?: boolean;
+  /** Delay `$mount` by this many milliseconds. */
+  mountDelayMs?: number;
 }): Harness {
   const declared = new Set(options.preDeclared);
   const waiters = new Map<string, Array<() => void>>();
   const registered: SlotStub[] = [];
   const calls: string[] = [];
   let mountAttempts = 0;
+  let namespace = options.remote;
+  const namespaceWaiters: Array<() => void> = [];
 
   const slots: DshClient.Slots = {
     register(slot: SlotStub, _component: unknown) {
@@ -91,10 +110,14 @@ function createHarness(options: {
       mountAttempts += 1;
       calls.push('mount');
       if (options.mountError !== undefined) throw new Error(options.mountError);
+      if (options.mountStalls === true) return new Promise<never>(() => {});
+      if (options.mountDelayMs !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, options.mountDelayMs));
+      }
       return () => {};
     },
     get mapAdmin() {
-      return options.remote;
+      return namespace;
     },
   };
 
@@ -108,8 +131,19 @@ function createHarness(options: {
     effect(callback: () => () => void) {
       return callback();
     },
-    inject: () => ({ dispose: async () => {} }),
-    get: () => undefined,
+    inject: (_names: readonly string[], callback: (ctx: unknown) => void) => {
+      calls.push(`ctx.inject:${_names.join(',')}`);
+      if (namespace !== undefined) {
+        callback(ctx);
+        return { dispose: async () => {} };
+      }
+      namespaceWaiters.push(() => {
+        callback(ctx);
+      });
+      return { dispose: async () => {} };
+    },
+    // The wiring prefers `get`; it must behave like a plain service lookup.
+    get: (name: string) => (name === 'remote.mapAdmin' ? namespace : undefined),
   } as unknown as DshClient.ClientContext;
 
   return {
@@ -122,6 +156,11 @@ function createHarness(options: {
       for (const run of waiters.get(slot) ?? []) run();
       waiters.delete(slot);
     },
+    provideNamespace(next) {
+      namespace = next;
+      // Both paths must fire: the dependency wait and the poll.
+      for (const run of namespaceWaiters.splice(0)) run();
+    },
   };
 }
 
@@ -131,7 +170,15 @@ function stubPage(): {
   attach: () => () => void;
   settle: () => Promise<void>;
 } {
-  const remote = {
+  const page = new MapSettingsPage(() => undefined);
+  // The wiring resolves the namespace itself; the page receives it through
+  // `attachRemote`, which is exactly the path the browser takes.
+  return { page, attach: () => page.attachRemote(stubNamespace()), settle: () => flush() };
+}
+
+/** The namespace stub: enough of the Remote for the page's first render. */
+function stubNamespace(): DshClient.MapRemote {
+  return {
     overview: async () => ({
       ok: true as const,
       value: {
@@ -150,10 +197,6 @@ function stubPage(): {
     }),
     maps: async () => ({ ok: true as const, value: [] }),
   } as unknown as DshClient.MapRemote;
-  // The wiring resolves the namespace itself; the page receives it through
-  // `attachRemote`, which is exactly the path the browser takes.
-  const page = new MapSettingsPage(() => undefined);
-  return { page, attach: () => page.attachRemote(remote), settle: () => flush() };
 }
 
 async function flush(): Promise<void> {
@@ -198,17 +241,111 @@ test('a failed Remote mount leaves the navigation entry in place', async () => {
   installDom();
   try {
     const harness = createHarness({
-      preDeclared: [SECTION_SLOT],
+      preDeclared: [SECTION_ICON_SLOT, SECTION_SLOT],
       mountError: 'gateway/invocation-unavailable',
     });
     const { page } = stubPage();
-    const dispose = installSettingsSection(harness.ctx, page, { component: () => null });
+    const dispose = installSettingsSection(harness.ctx, page, {
+      component: () => null,
+      pollMs: 5,
+      mountTimeoutMs: 20,
+      namespaceTimeoutMs: 40,
+    });
     await flush();
 
     // This is the regression: the entry used to depend on the mount succeeding.
-    assert.deepEqual(harness.registered.map((slot) => slot.name), [SECTION_SLOT]);
+    assert.deepEqual(harness.registered.map((slot) => slot.name).sort(), [SECTION_ICON_SLOT, SECTION_SLOT].sort());
     assert.equal(harness.mountAttempts(), 1);
     dispose();
+  } finally {
+    restoreDom();
+  }
+});
+
+test('the page attaches the namespace even when it arrives after the mount', async () => {
+  installDom();
+  setTranslator((key) => LOCALES.zh?.[key] ?? key);
+  try {
+    // The exact production ordering: `$mount` resolves first, the namespace is
+    // provided later by a child fiber. The old implementation attached only on
+    // the mount callback and then sat on "connecting" forever.
+    const harness = createHarness({ preDeclared: [SECTION_ICON_SLOT, SECTION_SLOT] });
+    const { page } = stubPage();
+    const dispose = installSettingsSection(harness.ctx, page, {
+      component: () => null,
+      pollMs: 5,
+      mountTimeoutMs: 50,
+      namespaceTimeoutMs: 400,
+    });
+
+    page.mount();
+    await flush();
+    assert.match(pageText(page), /正在连接地图服务/, 'must wait while the namespace is absent');
+
+    harness.provideNamespace(stubNamespace());
+    await flush();
+    await flush();
+
+    assert.equal(page.stage(), 'namespace-ready');
+    assert.match(pageText(page), /地图数/, 'the namespace must reach the page');
+    dispose();
+    page.dispose();
+  } finally {
+    restoreDom();
+  }
+});
+
+test('a namespace that never arrives fails loudly instead of spinning forever', async () => {
+  installDom();
+  setTranslator((key) => LOCALES.zh?.[key] ?? key);
+  try {
+    const harness = createHarness({ preDeclared: [SECTION_ICON_SLOT, SECTION_SLOT] });
+    const { page } = stubPage();
+    const dispose = installSettingsSection(harness.ctx, page, {
+      component: () => null,
+      pollMs: 5,
+      mountTimeoutMs: 10,
+      namespaceTimeoutMs: 40,
+    });
+    page.mount();
+
+    // Past the deadline the page must name the failure, not keep spinning.
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    const text = pageText(page);
+    assert.match(text, /地图服务未连接/, 'the failure must be named');
+    assert.match(text, /did not appear/, 'the message must say what timed out');
+    dispose();
+    page.dispose();
+  } finally {
+    restoreDom();
+  }
+});
+
+test('the connecting state reports its stage and elapsed time', async () => {
+  installDom();
+  setTranslator((key) => LOCALES.zh?.[key] ?? key);
+  try {
+    const harness = createHarness({ preDeclared: [SECTION_ICON_SLOT, SECTION_SLOT], mountStalls: true });
+    const { page } = stubPage();
+    const dispose = installSettingsSection(harness.ctx, page, {
+      component: () => null,
+      pollMs: 5,
+      mountTimeoutMs: 10,
+      namespaceTimeoutMs: 300,
+    });
+    page.mount();
+    await flush();
+
+    // A bare spinner is untestable for the person looking at it.
+    const text = pageText(page);
+    assert.match(text, /阶段/, 'the stage must be visible');
+    assert.match(text, /已等待/, 'the elapsed time must be visible');
+
+    // The stalled-mount notice appears once the mount deadline passes.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.match(pageText(page), /端点授权超过/, 'a slow mount must say so');
+    dispose();
+    page.dispose();
   } finally {
     restoreDom();
   }

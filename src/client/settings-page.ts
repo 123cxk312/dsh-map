@@ -82,6 +82,18 @@ type LinkState =
   | { readonly kind: 'ready'; readonly remote: DshClient.MapRemote };
 
 /**
+ * How far the handshake has progressed.
+ *
+ * The page reports this while connecting so a stalled mount is distinguishable
+ * from a slow one; without it "connecting" covers three different failures.
+ */
+export type LinkStage =
+  | 'mounting'
+  | 'mount-resolved'
+  | 'mount-slow'
+  | 'namespace-ready'
+
+/**
  * Translate one key in this plugin's namespace.
  *
  * DSH binds a namespace per contributor and hands the bound function to the
@@ -112,6 +124,9 @@ export class MapSettingsPage {
   private importSource: ImportRequest['source'] = 'csv';
   private rollbackTargets: RollbackTarget[] | undefined;
   private linkState: LinkState = { kind: 'connecting' };
+  private linkStage: LinkStage = 'mounting';
+  /** When the page started waiting, used for the elapsed-time readout. */
+  private waitingSince = Date.now();
   private mounted = false;
   /** The Remote handed over by the wiring once `remote.mapAdmin` exists. */
   private remote: DshClient.MapRemote | undefined;
@@ -155,8 +170,28 @@ export class MapSettingsPage {
       if (this.remote !== remote) return;
       this.remote = undefined;
       this.linkState = { kind: 'connecting' };
+      this.linkStage = 'mounting';
+      this.waitingSince = Date.now();
       this.render();
     };
+  }
+
+  /**
+   * Record how far the handshake got.
+   *
+   * @param stage - the milestone the wiring just reached.
+   */
+  notifyRemoteStage(stage: LinkStage): void {
+    if (this.linkState.kind === 'ready') return;
+    const changed = this.linkStage !== stage;
+    this.linkStage = stage;
+    if (stage === 'mounting') this.waitingSince = Date.now();
+    if (changed) this.render();
+  }
+
+  /** The stage the handshake is currently at; the wiring reads it for messages. */
+  stage(): LinkStage {
+    return this.linkStage;
   }
 
   /** The wiring calls this when the contribution could not be mounted at all. */
@@ -236,9 +271,18 @@ export class MapSettingsPage {
       return;
     }
     if (this.linkState.kind === 'connecting') {
+      // A bare spinner is untestable by the person looking at it: "connecting"
+      // covers three different failures. Show the stage and how long we waited.
+      const elapsed = Math.max(0, Math.round((Date.now() - this.waitingSince) / 1000));
       this.root.append(
-        section(t('state.connecting'), [el('p', { className: 'dsh-map-row-label', text: '…' })]),
+        section(t('state.connecting'), [
+          el('p', { className: 'dsh-map-row-label', text: t(`state.stage.${this.linkStage}`) }),
+          el('p', { className: 'dsh-map-row-label', text: `${t('state.elapsed')} ${String(elapsed)}s` }),
+        ]),
       );
+      if (this.linkStage === 'mount-slow') {
+        this.root.append(notice(t('state.slowMount')));
+      }
       return;
     }
 
