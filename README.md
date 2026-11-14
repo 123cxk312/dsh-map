@@ -553,7 +553,18 @@ Host 侧暴露为 Typert Remote 命名空间 `mapAdmin`，走**显式 strict 注
 - `src/host/admin-remote.ts` 的 `MapAdminService` 在实例上带 `typertRemote` 绑定；Gateway 每次派发都会校验 `service === instance`、`serviceKey`、`namespace`。
 - 浏览器侧方法返回 `RemoteResult<T>`（`{ok,value}` / `{ok,error}`），页面在一处解包。
 
-注册顺序有一条硬规则：**必须用 `ctx.slots.inject('settings.section', …)` 等槽位被声明**，直接 `ctx.slots.register` 会抛 `slot "settings.section" is not declared`，而该异常发生在 `apply` 内，会让整个导航条目静默消失。接线逻辑因此独立在 `src/client/wiring.ts`（不依赖 React，可在 Node 里测），并且分区注册与 Remote 挂载**互不依赖**——Remote 失败只让页面显示「地图服务未连接」，不影响条目存在。
+注册顺序有一条硬规则：**必须用 `ctx.slots.inject('settings.section', …)` 等槽位被声明**，直接 `ctx.slots.register` 会抛 `slot "settings.section" is not declared`，而该异常发生在 `apply` 内，会让整个导航条目静默消失。接线逻辑因此独立在 `src/client/wiring.ts`（不依赖 React，可在 Node 里测）。
+
+另有两处契约容易踩：
+
+- **槽位贡献必须是 React 组件**。DSH 用自己的渲染器 reconcile，组件返回 DOM 节点会在 reconcile 时抛错、整块空白。图标因此用 `createElement('svg', …)` 构造。
+- **命名空间异步就绪**。`$mount` 只授予端点，`remote.mapAdmin` 由子 fiber 随后提供；用 `ctx.inject(['remote.mapAdmin'], …)` 等待，并把它交给页面，**不要**让条目注册依赖它。
+
+显示密度由 `mode` 控制（`lite` 默认，只显示概览/地图；`advanced` 追加导入/冲突回滚/诊断），设置页右上角可即时切换，配置里的 `mode` 只决定初始值。
+
+`token` 与 cache 命中率**只记录不设门禁**：`src/map/token-observer.ts` 把每次 `map`/`nav` 答案的字符数、估算 token、耗时追加到 `maps/<id>/log/tokens.jsonl`，概览页显示汇总。估算按「CJK 每字 1 token、其余 4 字符 1 token」，同时保留 `chars` 以便日后用真实分词器重算。
+
+插件配置在 `src/config.ts` 校验：未知字段、非字符串 root、空 root、非法 `defaultMap`、未知 `mode` 一律抛 `ConfigError` 并指出字段，不静默降级。
 
 导入是两段式：`planImport` 不写盘，只解析源文件并登记 15 分钟、单次使用的内存票据；`commitImport` 重新解析后写入。路径永远相对已批准的输入 root，由 `SafeFs` 做边界检查。
 

@@ -162,6 +162,9 @@
 
 - **loader 行必须是裸包名 `dsh-map`**。DSH 只对裸包名的 loader 行扫描 `dsh.client`；写成 `dsh-map/plugin` 时主机侧照常启动，但浏览器半侧静默不加载，设置页永远不出现。
 - **注册槽位前必须 `ctx.slots.inject(key, …)`**。槽位由 owner factory 的 `children` 表声明，`SlotCore.register` 在未声明时抛 `slot "…" is not declared`；异常发生在 `apply` 内会让整条导航**静默消失**。已踩过一次（`settings.section`），接线逻辑现在独立在 `src/client/wiring.ts`。
+- **槽位贡献必须是 React 组件**。DSH 用自己的渲染器 reconcile；组件返回 DOM 节点会在 reconcile 时抛错并被错误边界吞掉，界面**整块空白**。已踩过一次（`settings.section.icon` 返回了 `HTMLElement`）。
+- **Remote 命名空间是异步服务**。`ctx.remote.$mount` 只授予端点，`remote.mapAdmin` 由子 fiber 随后提供。正确做法是 `ctx.inject(['remote.mapAdmin'], …)` 再交给页面；不要把条目注册绑在它上面，也不要依赖一次性的手工通知。
+- **UI 必须真渲染过一次才算验证**。Host 端点探针、stub-DOM 断言都不能证明界面能显示。`tests/client-render.test.ts` 用真实 `react` + `jsdom` 挂载组件，改 UI 时请连同它一起跑，并考虑用「先破坏再还原」的方式验证它确实会失败。
 - **Remote 用 strict 显式注册**：`ctx.typert.register({package, face:'host', schemas, model, invocations})` + `ctx.remote.$mount({package, descriptors})`。不要用 `@Remote` 装饰器——TC39 装饰器语法，esbuild 和 Node 的类型剥离都会拒绝。
 - 端点描述符只有一份，放在 `src/host/admin-descriptors.ts`；Host 注册和浏览器 `$mount` 必须共用它，否则端点名/参数顺序/结果 codec 会静默漂移。
 - **分区注册不得依赖 Remote**。Remote 是否可用是运行时条件，只能决定页面内容（三态：connecting / failed / ready），不能决定导航条目是否存在。

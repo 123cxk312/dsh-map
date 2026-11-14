@@ -5101,9 +5101,12 @@ Host dsh-map
 - **已实现**：`settings.section` 注册（id `dsh-map`，标题「地图」）+ 五个标签页（概览 / 地图 / 导入 / 冲突回滚 / 诊断）；地图列表、详情、只读 SVG 预览；CSV / JSON / TMX / LDtk / 截图目录导入（两段式：计划 → 确认写入）；DYN 冲突查看；冻结当前版本；现场 selfcheck（存储 / 文件 hash / HPA 导航 p95）。
 - **Backend 形状**：Host 侧 `mapAdmin` Typert Remote，走显式 strict 注册（`ctx.typert.register`），不是 `@Remote` 装饰器；描述符集中在 `src/host/admin-descriptors.ts`，Host 注册与浏览器 `$mount` 共用同一份。
 - **明确不做**：模型下载（整块不渲染，留给 G8 与 VLM）；画布四点标定（下一轮）；发布 BASE / 试跳校准 / 重算导航 / 清缓存 / 导出诊断 / 记忆包按钮。
-- **导航条目落入情况**：`settings.section` 经 `ctx.slots.inject` 注册，`order: 20`；`settings.section.icon` 复用 `plugin/icon.svg`；文案在 `src/client/locales.ts`（`zh`/`en`）。Remote 不可用时页面显示「地图服务未连接 + 原因 + 重新检测」，**条目本身不会消失**。
+- **导航条目落入情况**：`settings.section` 经 `ctx.slots.inject` 注册，`order: 20`；`settings.section.icon` 复用 `plugin/icon.svg` 并以 `createElement('svg', …)` 构造（**不能返回 DOM 节点**）；文案在 `src/client/locales.ts`（`zh`/`en`）。Remote 不可用时页面显示「地图服务未连接 + 原因 + 重新检测」，**条目本身不会消失**。
+- **显示密度**：`mode: 'lite' | 'advanced'`（默认 `lite`）。`lite` 显示概览/地图，`advanced` 追加导入/冲突回滚/诊断；设置页右上角可即时切换，配置只决定初始值。**它只影响显示，不改变 Host 暴露的端点或工具行为。**
+- **配置校验**：`src/config.ts` 的 `resolvePluginConfig` 校验未知字段、`root` 类型/空值、`defaultMap` 形状、`mode` 枚举，失败抛 `ConfigError` 并指出字段；不得静默降级为默认值。
+- **token 记录**：`src/tool/token-accounting.ts` 装饰 `map`/`nav`，把字符数、估算 token、耗时追加到 `maps/<id>/log/tokens.jsonl`；概览页显示汇总。**只记录、不设门禁**（设计文档明确要求），估算公式与 `chars` 一并落盘以便日后用真实分词器重算。
 - **回滚的真实语义**：BASE 版本不可原地修改，且当前格式没有版本快照存储，所以目标哈希 ≠ 当前版本时 `rollback` 返回 `restored:false` 并给出原因；UI 以「冻结当前版本」作为真正可用的动作，不假装能恢复到不存在的快照。
-- **验证方式**：`tests/host-remote-contract.test.ts` 镜像 registry 的接收规则；`tests/host-admin.test.ts` 覆盖读写模型；`tests/client-page.test.ts` 用带声明校验的 stub context 跑真实接线（槽位未声明不注册、Remote 失败条目仍在、三态可见）；`tests/client-bundle.test.ts` 断言 bundle 外壳、无 `node:*`、含 `slots.inject`、无模型下载模块。端到端在真实 `dsh --profile web` 里确认 `registered=11/11`、`claimed=11/11`、绑定四项校验通过。
+- **验证方式**：`tests/host-remote-contract.test.ts` 镜像 registry 的接收规则；`tests/host-admin.test.ts` 覆盖读写模型；`tests/client-page.test.ts` 用带声明校验的 stub context 跑真实接线（槽位未声明不注册、Remote 失败条目仍在、三态可见）；`tests/client-render.test.ts` 用真实 `react` + `jsdom` 真实挂载组件（图标必须是 React 元素、页面内容可见、重复挂载不重复渲染）；`tests/client-bundle.test.ts` 断言 bundle 外壳、无 `node:*`、含 `slots.inject`、图标用 `createElement("svg")`、无模型下载模块；`tests/config.test.ts` 与 `tests/token-observer.test.ts` 覆盖配置校验和 token 记录。端到端在真实 `dsh --profile web` 里确认 `registered=11/11`、`claimed=11/11`、`mode=lite`。Playwright 未引入：jsdom 已能捕获本次两类渲染错误，真实浏览器留给 G8 的端到端门禁。
 
 ## 6.11 模块化/按需依赖（打包延后，边界先定）
 

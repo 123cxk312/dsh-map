@@ -39,6 +39,18 @@ import {
 
 type TabId = 'overview' | 'maps' | 'import' | 'history' | 'diagnostics';
 
+/**
+ * Which tab belongs to which display mode.
+ *
+ * Mirrors `MODE_TABS` in `src/config.ts`; duplicated rather than imported so the
+ * browser bundle never pulls the Host config module. The test asserts the two
+ * stay equal.
+ */
+const MODE_TABS: Record<'lite' | 'advanced', readonly TabId[]> = {
+  lite: ['overview', 'maps'],
+  advanced: ['overview', 'maps', 'import', 'history', 'diagnostics'],
+};
+
 const TABS: ReadonlyArray<{ id: TabId; key: string }> = [
   { id: 'overview', key: 'overview.title' },
   { id: 'maps', key: 'maps.title' },
@@ -49,6 +61,8 @@ const TABS: ReadonlyArray<{ id: TabId; key: string }> = [
 
 interface ViewState {
   tab: TabId;
+  /** Effective display density; undefined until the Host's overview arrives. */
+  mode?: 'lite' | 'advanced';
   overview?: MapAdminOverview;
   maps: MapSummary[];
   selected?: string;
@@ -99,12 +113,20 @@ export class MapSettingsPage {
   private rollbackTargets: RollbackTarget[] | undefined;
   private linkState: LinkState = { kind: 'connecting' };
   private mounted = false;
+  /** The Remote handed over by the wiring once `remote.mapAdmin` exists. */
+  private remote: DshClient.MapRemote | undefined;
 
   constructor(resolveRemote: () => DshClient.MapRemote | undefined) {
     this.resolveRemote = resolveRemote;
     this.root = el('div', { className: 'dsh-map-root' });
   }
 
+  /**
+   * Mount the page and return its root element.
+   *
+   * Idempotent: React may run an effect twice (StrictMode, or a remount when
+   * the namespace changes), and mounting twice would duplicate every row.
+   */
   mount(): HTMLElement {
     injectStyle();
     this.mounted = true;
@@ -117,42 +139,56 @@ export class MapSettingsPage {
     disposeStyle();
   }
 
-  /** The plugin calls this once `$mount` resolved; the namespace may now appear. */
-  notifyRemoteReady(): void {
-    if (this.linkState.kind === 'failed') return;
-    this.syncLinkState();
+  /**
+   * The wiring calls this once `remote.mapAdmin` is provided.
+   *
+   * @param remote - the live namespace.
+   * @returns a disposer the wiring runs when the namespace goes away, so the
+   *   page reports "connecting" again instead of calling a withdrawn service.
+   */
+  attachRemote(remote: DshClient.MapRemote): () => void {
+    this.remote = remote;
+    this.linkState = { kind: 'ready', remote };
+    this.render();
+    void this.load();
+    return () => {
+      if (this.remote !== remote) return;
+      this.remote = undefined;
+      this.linkState = { kind: 'connecting' };
+      this.render();
+    };
   }
 
-  /** The plugin calls this when the contribution could not be mounted at all. */
+  /** The wiring calls this when the contribution could not be mounted at all. */
   notifyRemoteFailed(reason: string): void {
     this.linkState = { kind: 'failed', reason };
     this.render();
   }
 
   /**
-   * Re-read the namespace and render the matching state.
+   * Render the state that matches the namespace we currently hold.
    *
-   * `$mount` is what makes the namespace resolvable, so a miss immediately
-   * after mounting is transient: the next notification asks again rather than
-   * declaring failure.
+   * `attachRemote` is the only path to `ready`; this exists for the first
+   * render and for a retry after a failure.
    */
   private syncLinkState(): void {
-    if (this.linkState.kind === 'failed') return;
-    const remote = this.resolveRemote();
+    if (this.linkState.kind === 'failed') {
+      this.render();
+      return;
+    }
+    const remote = this.remote ?? this.resolveRemote();
     if (remote === undefined) {
       this.linkState = { kind: 'connecting' };
       this.render();
       return;
     }
-    const wasReady = this.linkState.kind === 'ready';
     this.linkState = { kind: 'ready', remote };
     this.render();
-    if (!wasReady) void this.load();
   }
 
   /** Resolve the namespace, or fail loudly: callers only run in the ready state. */
   private requireRemote(): DshClient.MapRemote {
-    const remote = this.resolveRemote();
+    const remote = this.remote ?? this.resolveRemote();
     if (remote === undefined) {
       const error = new Error(t('state.failed'));
       this.linkState = { kind: 'failed', reason: error.message };
@@ -164,7 +200,11 @@ export class MapSettingsPage {
   private async load(): Promise<void> {
     await this.withBusy(async () => {
       const remote = this.requireRemote();
-      this.state.overview = await unwrap(remote.overview());
+      const overview = await unwrap(remote.overview());
+      this.state.overview = overview;
+      // The Host's configured mode seeds the page; the switch is local after
+      // that so a user can look at the advanced tabs without editing config.
+      if (this.state.mode === undefined) this.state.mode = overview.mode;
       this.state.maps = await unwrap(remote.maps());
     });
   }
@@ -205,7 +245,10 @@ export class MapSettingsPage {
     this.root.append(this.renderTabs());
     if (this.state.error !== undefined) this.root.append(errorLine(this.state.error));
     if (this.state.notice !== undefined) this.root.append(notice(this.state.notice));
-    switch (this.state.tab) {
+    // A mode switch never leaves the page on a tab the mode hides.
+    const visible = MODE_TABS[this.state.mode ?? 'lite'];
+    const active = visible.includes(this.state.tab) ? this.state.tab : (visible[0] ?? 'overview');
+    switch (active) {
       case 'overview':
         this.root.append(this.renderOverview());
         break;
@@ -224,6 +267,28 @@ export class MapSettingsPage {
     }
   }
 
+  /** Switch display density. Only changes what is painted, never what exists. */
+  private setMode(mode: 'lite' | 'advanced'): void {
+    const visible = MODE_TABS[mode];
+    this.state = {
+      ...this.state,
+      mode,
+      tab: visible.includes(this.state.tab) ? this.state.tab : (visible[0] ?? 'overview'),
+      notice: undefined,
+    };
+    this.render();
+  }
+
+  /**
+   * Test seam for the mode switch.
+   *
+   * The production path is a button click inside `renderTabs`; a test cannot
+   * synthesize that without a full event system, so it drives the same method.
+   */
+  setModeForTest(mode: 'lite' | 'advanced'): void {
+    this.setMode(mode);
+  }
+
   /** A failed link keeps the nav entry: the user must see why nothing works. */
   private renderLinkFailure(reason: string): HTMLElement {
     return section(t('state.failed'), [
@@ -239,25 +304,41 @@ export class MapSettingsPage {
   }
 
   private renderTabs(): HTMLElement {
+    const mode = this.state.mode ?? 'lite';
+    const visible = MODE_TABS[mode];
     return el(
-      'nav',
-      { className: 'dsh-map-tabs' },
-      TABS.map((tab) =>
-        el('button', {
-          className: 'dsh-map-tab',
-          text: t(tab.key),
-          type: 'button',
-          disabled: this.state.busy && this.state.tab !== tab.id,
-          onClick: () => {
-            this.state = { ...this.state, tab: tab.id, notice: undefined };
-            this.render();
-            if (tab.id === 'overview' && this.state.overview === undefined) void this.load();
-            if (tab.id === 'diagnostics' && this.state.selfcheck === undefined) {
-              void this.runSelfCheck();
-            }
-          },
-        }),
-      ),
+      'div',
+      { className: 'dsh-map-tabbar' },
+      [
+        el(
+          'nav',
+          { className: 'dsh-map-tabs' },
+          TABS.filter((tab) => visible.includes(tab.id)).map((tab) =>
+            el('button', {
+              className: 'dsh-map-tab',
+              text: t(tab.key),
+              type: 'button',
+              disabled: this.state.busy && this.state.tab !== tab.id,
+              onClick: () => {
+                this.state = { ...this.state, tab: tab.id, notice: undefined };
+                this.render();
+                if (tab.id === 'overview' && this.state.overview === undefined) void this.load();
+                if (tab.id === 'diagnostics' && this.state.selfcheck === undefined) {
+                  void this.runSelfCheck();
+                }
+              },
+            }),
+          ),
+        ),
+        el('div', { className: 'dsh-map-mode' }, [
+          button(t('mode.lite'), () => {
+            this.setMode('lite');
+          }, { disabled: mode === 'lite' }),
+          button(t('mode.advanced'), () => {
+            this.setMode('advanced');
+          }, { disabled: mode === 'advanced' }),
+        ]),
+      ],
     );
   }
 
@@ -275,6 +356,13 @@ export class MapSettingsPage {
       row(t('overview.dynActors'), String(overview.dyn_actors)),
       row(t('overview.logEvents'), String(overview.log_events)),
       row(t('overview.archivedDays'), String(overview.archived_days)),
+      // Token numbers are observations only; the label says so.
+      row(
+        t('overview.tokens'),
+        overview.tokens.records === 0
+          ? t('overview.tokensEmpty')
+          : `${String(overview.tokens.records)} · ${t('overview.mean')} ${String(overview.tokens.mean)} · ${t('overview.max')} ${String(overview.tokens.max)}`,
+      ),
       el(
         'div',
         { className: 'dsh-map-actions' },

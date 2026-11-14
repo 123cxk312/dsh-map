@@ -128,6 +128,7 @@ function createHarness(options: {
 /** A page over a stub namespace that answers the two calls the page makes on load. */
 function stubPage(): {
   page: MapSettingsPage;
+  attach: () => () => void;
   settle: () => Promise<void>;
 } {
   const remote = {
@@ -137,18 +138,22 @@ function stubPage(): {
         version: '0.1.0',
         schema: 'dsh-map/base/1',
         root: 'maps',
+        mode: 'lite',
         maps: 12,
         entities: 375,
         dyn_actors: 2,
         log_events: 7,
         archived_days: 1,
         health: [],
+        tokens: { records: 0, mean: 0, max: 0 },
       },
     }),
     maps: async () => ({ ok: true as const, value: [] }),
   } as unknown as DshClient.MapRemote;
-  const page = new MapSettingsPage(() => remote);
-  return { page, settle: () => flush() };
+  // The wiring resolves the namespace itself; the page receives it through
+  // `attachRemote`, which is exactly the path the browser takes.
+  const page = new MapSettingsPage(() => undefined);
+  return { page, attach: () => page.attachRemote(remote), settle: () => flush() };
 }
 
 async function flush(): Promise<void> {
@@ -217,22 +222,71 @@ test('the page renders connecting, failed, and ready states', async () => {
     const connecting = new MapSettingsPage(() => undefined);
     connecting.mount();
     assert.match(pageText(connecting), /正在连接地图服务/);
-    connecting.dispose();
 
     // Failed: the Host's reason is shown, plus a retry affordance.
-    connecting.mount();
     connecting.notifyRemoteFailed('carrier down');
     assert.match(pageText(connecting), /地图服务未连接/);
     assert.match(pageText(connecting), /carrier down/);
     assert.match(pageText(connecting), /重新检测/);
     connecting.dispose();
 
-    // Ready: the overview rows are painted.
-    const { page, settle } = stubPage();
+    // Ready: the namespace arrives the way the wiring delivers it.
+    const { page, attach, settle } = stubPage();
     page.mount();
+    attach();
     await settle();
     assert.match(pageText(page), /地图数/);
     assert.match(pageText(page), /概览/);
+    // The mode switch belongs to the tab bar, so it is visible when ready.
+    assert.match(pageText(page), /轻量/);
+    page.dispose();
+  } finally {
+    restoreDom();
+  }
+});
+
+test('a withdrawn namespace returns the page to connecting', async () => {
+  installDom();
+  setTranslator((key) => LOCALES.zh?.[key] ?? key);
+  try {
+    const { page, attach } = stubPage();
+    page.mount();
+    const detach = attach();
+    await flush();
+    assert.match(pageText(page), /地图数/);
+
+    // The namespace can disappear when the Host unmounts it; calling into a
+    // withdrawn service would throw, so the page must step back.
+    detach();
+    assert.match(pageText(page), /正在连接地图服务/);
+    page.dispose();
+  } finally {
+    restoreDom();
+  }
+});
+
+test('the display mode selects which tabs are visible', async () => {
+  installDom();
+  setTranslator((key) => LOCALES.zh?.[key] ?? key);
+  try {
+    const { page, attach } = stubPage();
+    page.mount();
+    attach();
+    await flush();
+
+    // Lite is the default: overview and maps only.
+    assert.match(pageText(page), /轻量/, 'the mode switch must be visible');
+    assert.equal(/导入/.test(pageText(page)), false, 'lite must not show the import tab');
+
+    // The switch is a real button in the tab bar.
+    page.setModeForTest('advanced');
+    const advanced = pageText(page);
+    assert.match(advanced, /导入/, 'advanced must reveal the import tab');
+    assert.match(advanced, /冲突/, 'advanced must reveal the rollback tab');
+    assert.match(advanced, /诊断/, 'advanced must reveal the diagnostics tab');
+
+    page.setModeForTest('lite');
+    assert.equal(/导入/.test(pageText(page)), false, 'switching back must hide them again');
     page.dispose();
   } finally {
     restoreDom();

@@ -1,0 +1,207 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  appendTokenRecord,
+  estimateTokens,
+  summarizeTokens,
+  tokenLogPath,
+  tokenRecord,
+} from '../src/map/token-observer.ts';
+import { withTokenAccounting } from '../src/tool/token-accounting.ts';
+import type { ToolDefinition, ToolExec } from '../src/tool/definitions.ts';
+import { MapStore } from '../src/map/store.ts';
+import { cleanup, fixture, tempDir } from './helpers.ts';
+
+/**
+ * Token accounting is a recorder.
+ *
+ * The design document says token and cache numbers are observed and never gate
+ * anything, so these tests assert two things at once: the numbers are stable and
+ * documented, and accounting can never change or fail an answer.
+ */
+
+test('the estimator is monotonic and documented', () => {
+  assert.equal(estimateTokens(''), 0);
+  const short = estimateTokens('abcd');
+  const long = estimateTokens('abcdabcdabcdabcd');
+  assert.ok(long > short, 'a longer answer must never score lower');
+  // Four English characters are one token by the documented ratio.
+  assert.equal(estimateTokens('abcd'), 1);
+  // CJK is counted per character: it carries far more meaning per glyph.
+  assert.equal(estimateTokens('地图'), 2);
+  assert.equal(estimateTokens('地图abcd'), 3);
+});
+
+test('a record carries both the estimate and the raw length', () => {
+  const record = tokenRecord({
+    surface: 'map',
+    op: 'card',
+    text: 'x'.repeat(40),
+    ms: 12.345,
+    map: 'demo',
+    cache: 'hit',
+    algorithm: 'hpa',
+    now: 1000,
+  });
+  assert.deepEqual(record, {
+    at: 1000,
+    surface: 'map',
+    op: 'card',
+    map: 'demo',
+    cache: 'hit',
+    algorithm: 'hpa',
+    chars: 40,
+    tokens: 10,
+    ms: 12.345,
+  });
+});
+
+test('the summary aggregates by surface and cache state', () => {
+  const records = [
+    tokenRecord({ surface: 'map', op: 'card', text: 'a'.repeat(8), ms: 1, cache: 'hit', now: 1 }),
+    tokenRecord({ surface: 'nav', op: 'route', text: 'a'.repeat(16), ms: 2, cache: 'miss', now: 2 }),
+  ];
+  const summary = summarizeTokens(records);
+  assert.equal(summary.records, 2);
+  assert.equal(summary.tokens, 2 + 4);
+  assert.equal(summary.chars, 24);
+  assert.equal(summary.meanTokens, 3);
+  assert.equal(summary.maxTokens, 4);
+  assert.deepEqual(summary.bySurface, { map: 1, nav: 1 });
+  assert.equal(summary.cacheHits, 1);
+  assert.equal(summary.cacheMisses, 1);
+});
+
+test('an empty summary is zero rather than NaN', () => {
+  const summary = summarizeTokens([]);
+  assert.equal(summary.records, 0);
+  assert.equal(summary.meanTokens, 0);
+  assert.equal(summary.maxTokens, 0);
+});
+
+test('a record appends as one JSON line under the map', async () => {
+  const dir = await tempDir();
+  const store = new MapStore(dir);
+  const result = fixture('empty', { width: 4, height: 4, id: 'tok_map' });
+  await store.save(result.base, result);
+  try {
+    const outcome = await appendTokenRecord(store, 'tok_map', {
+      at: 1,
+      surface: 'map',
+      op: 'status',
+      chars: 4,
+      tokens: 1,
+      ms: 0.5,
+    });
+    assert.deepEqual(outcome, { ok: true });
+
+    const path = join(dir, tokenLogPath('tok_map'));
+    const text = await readFile(path, 'utf8');
+    assert.equal(text.split('\n').filter((line) => line.length > 0).length, 1);
+    assert.equal(JSON.parse(text.trim()).op, 'status');
+
+    // Append-only: a second record must not truncate the first.
+    await appendTokenRecord(store, 'tok_map', {
+      at: 2,
+      surface: 'nav',
+      op: 'route',
+      chars: 8,
+      tokens: 2,
+      ms: 1,
+    });
+    const after = await readFile(path, 'utf8');
+    assert.equal(after.split('\n').filter((line) => line.length > 0).length, 2);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('accounting never changes or fails the answer', async () => {
+  const dir = await tempDir();
+  const store = new MapStore(dir);
+  const result = fixture('empty', { width: 4, height: 4, id: 'ok_map' });
+  await store.save(result.base, result);
+  try {
+    const definition: ToolDefinition = {
+      name: 'map',
+      description: '',
+      parameters: {},
+      output: { text: { type: 'string' } } as never,
+      async execute(args: unknown): Promise<unknown> {
+        return { text: 'hello answer', meta: { op: 'status', map_id: 'ok_map' } };
+      },
+    };
+    const wrapped = withTokenAccounting(definition, store, 'map');
+    const answer = await wrapped.execute({ op: 'status' }, {} as ToolExec);
+    // Byte-for-byte identical to the unwrapped tool.
+    assert.deepEqual(answer, {
+      text: 'hello answer',
+      meta: { op: 'status', map_id: 'ok_map' },
+    });
+
+    const lines = (await readFile(join(dir, tokenLogPath('ok_map')), 'utf8'))
+      .split('\n')
+      .filter((line) => line.length > 0);
+    assert.equal(lines.length, 1);
+    const record = JSON.parse(lines[0]!);
+    assert.equal(record.surface, 'map');
+    assert.equal(record.op, 'status');
+    assert.equal(record.map, 'ok_map');
+    assert.equal(record.chars, 'hello answer'.length);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a failing answer is not accounted as a success', async () => {
+  const dir = await tempDir();
+  const store = new MapStore(dir);
+  const result = fixture('empty', { width: 4, height: 4, id: 'fail_map' });
+  await store.save(result.base, result);
+  try {
+    const definition: ToolDefinition = {
+      name: 'nav',
+      description: '',
+      parameters: {},
+      output: { text: { type: 'string' } } as never,
+      async execute(): Promise<unknown> {
+        throw new Error('NO_PATH');
+      },
+    };
+    const wrapped = withTokenAccounting(definition, store, 'nav');
+    await assert.rejects(() => wrapped.execute({ op: 'route' }, {} as ToolExec), /NO_PATH/);
+
+    // The error must reach the caller unchanged; no record is written for it.
+    await assert.rejects(
+      () => readFile(join(dir, tokenLogPath('fail_map')), 'utf8'),
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('an unwritable log reports a reason instead of throwing', async () => {
+  const dir = await tempDir();
+  const store = new MapStore(dir);
+  const result = fixture('empty', { width: 4, height: 4, id: 'ro_map' });
+  await store.save(result.base, result);
+  try {
+    // A map id the store policy refuses is the realistic failure: it is not a
+    // known map directory, so the write is denied at the policy layer. The
+    // point is that the caller gets a reason, never an exception.
+    const outcome = await appendTokenRecord(store, '../escape', {
+      at: 1,
+      surface: 'map',
+      op: 'status',
+      chars: 1,
+      tokens: 1,
+      ms: 0,
+    });
+    assert.equal(outcome.ok, false);
+    if (!outcome.ok) assert.ok(outcome.reason.length > 0, 'the reason must be readable');
+  } finally {
+    await cleanup(dir);
+  }
+});

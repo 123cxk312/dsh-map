@@ -116,7 +116,10 @@ export function injectStyle(): void {
   style.id = STYLE_ID;
   style.textContent = `
 .dsh-map-root{display:flex;flex-direction:column;gap:14px;font-size:13px;line-height:1.5}
-.dsh-map-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--dsh-border,#333);padding-bottom:8px}
+.dsh-map-tabbar{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--dsh-border,#333);padding-bottom:8px}
+.dsh-map-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.dsh-map-mode{display:flex;gap:4px}
+.dsh-map-host{display:block}
 .dsh-map-tab{background:transparent;border:1px solid transparent;border-radius:4px;padding:4px 10px;cursor:pointer;color:inherit;font:inherit}
 .dsh-map-tab[aria-selected="true"]{background:var(--dsh-accent,#1c7ed6);border-color:var(--dsh-accent,#1c7ed6);color:#fff}
 .dsh-map-section{display:flex;flex-direction:column;gap:8px;border:1px solid var(--dsh-border,#333);border-radius:6px;padding:10px 12px}

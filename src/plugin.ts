@@ -12,13 +12,11 @@ import { MAP_ADMIN_SERVICE_KEY } from './host/admin-descriptors.ts';
 import { createMapAdminService } from './host/admin-remote.ts';
 import { createMapDefinition } from './tool/map.ts';
 import { createNavDefinition } from './tool/nav.ts';
+import { withTokenAccounting } from './tool/token-accounting.ts';
 import type { ToolConfig, ToolDefinition } from './tool/definitions.ts';
+import { ConfigError, resolvePluginConfig, type DisplayMode } from './config.ts';
 
-export interface MapPluginConfig {
-  root?: string;
-  defaultMap?: string;
-  security?: Partial<SecurityConfigInput>;
-}
+export type { DisplayMode, MapPluginConfig } from './config.ts';
 
 interface ApprovalServiceLike {
   request(input: {
@@ -55,7 +53,7 @@ export interface PluginContext {
 export const name = 'dsh-map';
 export const inject = ['tools', 'systemPrompt'];
 
-function resolveRoot(config: MapPluginConfig): string {
+function resolveRoot(config: { readonly root?: string }): string {
   const fromEnv = process.env.DSH_MAP_ROOT?.trim();
   if (fromEnv !== undefined && fromEnv.length > 0) return fromEnv;
   if (config.root !== undefined && config.root.trim().length > 0) return config.root;
@@ -148,9 +146,14 @@ function resolveApproval(ctx: PluginContext): ApprovalBridge | undefined {
  * Nothing here is required for the map/nav tools, so a failure is reported and
  * swallowed instead of taking the whole plugin down.
  */
-function mountSettingsBackend(ctx: PluginContext, store: MapStore, root: string): void {
+function mountSettingsBackend(
+  ctx: PluginContext,
+  store: MapStore,
+  root: string,
+  mode: DisplayMode,
+): void {
   if (ctx.inject === undefined || ctx.provide === undefined) return;
-  const options = { rootLabel: root };
+  const options = { rootLabel: root, mode };
   try {
     ctx.inject(['typert'], (remoteCtx) => {
       const admin = createMapAdminService(store, options);
@@ -174,19 +177,36 @@ function mountSettingsBackend(ctx: PluginContext, store: MapStore, root: string)
   }
 }
 
-export function apply(ctx: PluginContext, config: MapPluginConfig = {}): () => void {
+/**
+ * Plugin entry.
+ *
+ * The config is validated before anything is constructed: a bad option must stop
+ * the load with the field named, not silently run on defaults. `ConfigError` is
+ * rethrown unchanged so the Loader's diagnostic points at the option.
+ */
+export function apply(ctx: PluginContext, rawConfig: unknown = {}): () => void {
+  const config = resolvePluginConfig(rawConfig);
   const root = resolveRoot(config);
-  const safeFs = createSafeFs(resolveSecurityConfig({ ...config.security, storeRoot: root }), {
-    approval: lazyApproval(ctx),
-  });
+  const safeFs = createSafeFs(
+    resolveSecurityConfig({ ...(config.security as Partial<SecurityConfigInput>), storeRoot: root }),
+    { approval: lazyApproval(ctx) },
+  );
   const store = new MapStore(root, { safeFs });
   const toolConfig: ToolConfig =
     config.defaultMap === undefined ? {} : { defaultMap: config.defaultMap };
   const disposers: Array<() => void> = [];
   try {
-    disposers.push(ctx.tools.register(defineTool(createMapDefinition(store, toolConfig))));
-    disposers.push(ctx.tools.register(defineTool(createNavDefinition(store, toolConfig))));
-    mountSettingsBackend(ctx, store, root);
+    disposers.push(
+      ctx.tools.register(
+        defineTool(withTokenAccounting(createMapDefinition(store, toolConfig), store, 'map')),
+      ),
+    );
+    disposers.push(
+      ctx.tools.register(
+        defineTool(withTokenAccounting(createNavDefinition(store, toolConfig), store, 'nav')),
+      ),
+    );
+    mountSettingsBackend(ctx, store, root, config.mode);
     if (ctx.systemPrompt) {
       disposers.push(
         ctx.systemPrompt.section({

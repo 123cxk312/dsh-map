@@ -31,6 +31,13 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'overview.dynActors': 'DYN actors',
     'overview.logEvents': 'LOG events',
     'overview.archivedDays': '归档天数',
+    'overview.tokens': 'Token（估算，仅记录）',
+    'overview.tokensEmpty': '暂无记录',
+    'overview.mean': '均值',
+    'overview.max': '峰值',
+
+    'mode.lite': '轻量',
+    'mode.advanced': '高级',
 
     'maps.title': '地图',
     'maps.empty': '地图库为空。',
@@ -103,6 +110,13 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'overview.dynActors': 'DYN actors',
     'overview.logEvents': 'LOG events',
     'overview.archivedDays': 'Archived days',
+    'overview.tokens': 'Tokens (estimated, record only)',
+    'overview.tokensEmpty': 'no records yet',
+    'overview.mean': 'mean',
+    'overview.max': 'max',
+
+    'mode.lite': 'Lite',
+    'mode.advanced': 'Advanced',
 
     'maps.title': 'Maps',
     'maps.empty': 'The map library is empty.',

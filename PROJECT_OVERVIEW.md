@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**405 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**426 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section` 五标签页；两段式导入；模型下载与四点标定明确不在本轮。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
@@ -59,22 +59,23 @@ dyn/2 rev=2  dyn_hash sha256:0aae90f6…
 ```text
 src/
   core/hash/        规范化 JSON、SHA-256、hash profile
-  map/              store、schema、derive、merge、world、dyn-*、var-*、log-*
+  map/              store、schema、derive、merge、world、dyn-*、var-*、log-*、token-observer（token 记录）
   view/             ViewProfile、四视图投影、RenderFrame、SVG、HTML viewer
-  nav/              astar/dijkstra、平台图、route
+  nav/              astar/dijkstra、平台图、route、JPS/HPA*/Theta*/D* Lite/flow/CBS/ORCA
   query/            MapIndex、实体解析
   card/             Map Card V2（VIEW 元数据 + 投影覆盖）
   image/            stitch、grid、calibrate、characters、build、render、errors
   host/             设置页后端：admin（只读）、admin-actions（写）、admin-descriptors（Remote 描述符）、admin-remote（Gateway 接收者）、admin-service
-  client/           浏览器半侧：设置页、wiring（槽位接线）、locales、DOM helpers、DSH 环境类型
-  tool/             map / nav 定义与 helpers
+  config.ts         插件配置校验 + 轻量/高级模式
+  client/           浏览器半侧：设置页、wiring（槽位 + 命名空间接线）、locales、DOM helpers、DSH 环境类型
+  tool/             map / nav 定义、helpers、token-accounting（只记录）
   security/         SafeFs、PathPolicy、approval、audit、limits
   cli/mapforge.ts   全部 CLI 子命令
   plugin.ts         DSH 插件入口（apply / approval / systemPrompt / 设置页挂载）
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              398 条测试
+tests/              426 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
 
@@ -130,8 +131,13 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 页面改为懒取 Remote，具备 connecting / failed / ready 三态，不再可能停在「加载中…」。
 - 补齐 copy 与外观：`src/client/locales.ts`（`zh`/`en`，页面文案 + 导航标签），`settings.section.icon` 复用 `plugin/icon.svg`，导航位置 `order: 20`。
 - 新增 `tests/client-page.test.ts`：用带声明校验的 stub context 跑真实接线路径，断言「槽位未声明时不注册」「Remote 失败条目仍在」「三态可见」；`tests/client-bundle.test.ts` 改为断言 bundle 里确实存在 `slots.inject`，而非只做字符串黑名单。
+- **设置页内容空白**（第二个真实 Bug）：槽位图标返回的是 DOM 节点，而 DSH 用 React reconcile，返回非元素会在 reconcile 时抛错并被错误边界吞掉。图标改用 `createElement('svg', …)` 构造。
+- 命名空间等待改为正规做法：`ctx.inject(['remote.mapAdmin'], …)` → `page.attachRemote(remote)`，并在命名空间撤回时退回 connecting；删除手工的 `notifyRemoteReady`。
+- 新增**真实渲染测试** `tests/client-render.test.ts`（devDependency `react@18.3.1` + `jsdom` + 官方类型包）：真实挂载组件，断言图标产出 `<svg>`、页面内容可见、重复挂载不重复渲染。做过变异验证——把图标改回返回 DOM 节点后该测试立即失败，还原后 4/4 通过。
+- A 项收尾：`src/config.ts` 提供配置校验（未知字段/非法值抛 `ConfigError` 并指出字段，不静默降级）与轻量/高级模式（`MODE_TABS`，默认 `lite`，设置页可即时切换）；`src/map/token-observer.ts` + `src/tool/token-accounting.ts` 把每次 `map`/`nav` 答案的估算 token 与耗时追加到 `maps/<id>/log/tokens.jsonl`，概览页显示汇总，**只记录不设门禁**（设计文档要求）。
+- 删除 `src/client/react.d.ts`：改用真实 `@types/react`，避免手写声明与官方 `ReactElement` 冲突。
 - B-10 加载性能测量从三次取最优改为五次取最优：全量并发下三次可能全部落在 I/O 抖动窗口，导致 405 套件偶发 265ms 误报。
-- 405 tests。
+- 426 tests。
 
 ### 2026-11-14
 

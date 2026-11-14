@@ -17,6 +17,11 @@ import { runValidationReport } from '../map/validation-report.ts';
 import { renderCard } from '../card/index.ts';
 import { loadWorldSnapshot } from '../map/world.ts';
 import { runNavBench } from '../../tools/nav-bench.ts';
+import {
+  summarizeTokens,
+  tokenLogPath,
+  type TokenRecord,
+} from '../map/token-observer.ts';
 
 export interface HealthEntry {
   readonly id: string;
@@ -28,12 +33,20 @@ export interface MapAdminOverview {
   readonly version: string;
   readonly schema: string;
   readonly root: string;
+  /** Display density the page starts in; `lite` unless configured otherwise. */
+  readonly mode: 'lite' | 'advanced';
   readonly maps: number;
   readonly entities: number;
   readonly dyn_actors: number;
   readonly log_events: number;
   readonly archived_days: number;
   readonly health: readonly HealthEntry[];
+  /** Token accounting estimate; recorded only, never a gate. */
+  readonly tokens: {
+    readonly records: number;
+    readonly mean: number;
+    readonly max: number;
+  };
 }
 
 export interface MapDetailSummary {
@@ -123,6 +136,8 @@ export interface MapAdminOptions {
   /** Root label shown in the UI; never the absolute path. */
   readonly rootLabel?: string;
   readonly version?: string;
+  /** Initial display density; the page may switch it at runtime. */
+  readonly mode?: 'lite' | 'advanced';
 }
 
 function countEntities(base: {
@@ -169,20 +184,24 @@ export class MapAdmin {
   private readonly store: MapStore;
   private readonly rootLabel: string;
   private readonly version: string;
+  private readonly initialMode: 'lite' | 'advanced';
 
   constructor(store: MapStore, options: MapAdminOptions = {}) {
     this.store = store;
     this.rootLabel = options.rootLabel ?? '.dsh/dsh-map/maps';
     this.version = options.version ?? '0.1.0';
+    this.initialMode = options.mode ?? 'lite';
   }
 
   async overview(): Promise<MapAdminOverview> {
     const listed = await this.store.listWithStatus();
+    const tokens = await this.tokenRollup();
     if (listed.degraded) {
       return {
         version: this.version,
         schema: 'dsh-map/base/1',
         root: this.rootLabel,
+        mode: this.initialMode,
         maps: 0,
         entities: 0,
         dyn_actors: 0,
@@ -195,6 +214,7 @@ export class MapAdmin {
             detail: listed.error?.message ?? 'map store is degraded',
           },
         ],
+        tokens: { records: tokens.records, mean: tokens.meanTokens, max: tokens.maxTokens },
       };
     }
     let entities = 0;
@@ -216,6 +236,7 @@ export class MapAdmin {
       version: this.version,
       schema: 'dsh-map/base/1',
       root: this.rootLabel,
+      mode: this.initialMode,
       maps: listed.maps.length,
       entities,
       dyn_actors: dynActors,
@@ -226,6 +247,7 @@ export class MapAdmin {
         { id: 'dyn', ok: true, detail: `${dynActors} actors` },
         { id: 'log', ok: true, detail: `${logEvents} events` },
       ],
+      tokens: { records: tokens.records, mean: tokens.meanTokens, max: tokens.maxTokens },
     };
   }
 
@@ -355,6 +377,41 @@ export class MapAdmin {
       all.push(...days);
     }
     return summariseMetrics(all);
+  }
+
+  /**
+   * Token estimate rollup across every map.
+   *
+   * Records only: a store with no records reports zero, and a store that cannot
+   * be read reports zero. Neither changes what any tool returns — the design
+   * document is explicit that token and cache numbers are observations.
+   */
+  private async tokenRollup(): Promise<ReturnType<typeof summarizeTokens>> {
+    const records: TokenRecord[] = [];
+    const listed = await this.store.listWithStatus().catch(() => undefined);
+    if (listed === undefined || listed.degraded) return summarizeTokens(records);
+    for (const summary of listed.maps) {
+      records.push(...(await this.readTokenRecords(summary.id)));
+    }
+    return summarizeTokens(records);
+  }
+
+  /** Read one map's token records; a missing log is an empty list, not an error. */
+  private async readTokenRecords(mapId: string): Promise<TokenRecord[]> {
+    const payload = await this.store.safeFs
+      .tryReadFile({ path: tokenLogPath(mapId), mode: 'read', purpose: 'map' })
+      .catch(() => undefined);
+    if (payload === undefined) return [];
+    const records: TokenRecord[] = [];
+    for (const line of payload.toString('utf8').split('\n')) {
+      if (line.trim().length === 0) continue;
+      try {
+        records.push(JSON.parse(line) as TokenRecord);
+      } catch {
+        // A torn last line is expected on a crash; skip it rather than fail.
+      }
+    }
+    return records;
   }
 
   /** Self-check: store + hash + nav budget, bounded to what runs in <1s. */
