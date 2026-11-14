@@ -197,6 +197,15 @@ export function injectStyle(): void {
 .dsh-map-tone-fail{color:var(--dsw-static-red-600,#c92a2a)}
 .dsh-map-tone-warn{color:var(--dsw-alias-label-tertiary,inherit)}
 
+/* A skip is not a defect; it is hidden until asked for, so a panel with no real
+   failures does not look broken. */
+.dsh-map-skipped{margin-top:4px;color:var(--dsw-alias-label-tertiary,inherit)}
+.dsh-map-skipped-summary{cursor:pointer;font-size:12px;list-style:none}
+.dsh-map-skipped-summary::-webkit-details-marker{display:none}
+.dsh-map-skipped-summary::before{content:"▸ ";display:inline}
+.dsh-map-skipped[open] .dsh-map-skipped-summary::before{content:"▾ "}
+.dsh-map-check-ok{margin:4px 0 0;color:var(--dsw-alias-label-tertiary,inherit);font-size:12px}
+
 /* The preview keeps the renderer's own background: the SVG paints its own
    opaque rect, and tinting the container made a dark-on-dark empty look. */
 .dsh-map-preview{

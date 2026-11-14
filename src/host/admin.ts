@@ -9,6 +9,7 @@
 
 import type { MapStore } from '../map/store.ts';
 import type { MapSummary } from '../map/types.ts';
+import { join } from 'node:path';
 import { loadDynState } from '../map/dyn-store.ts';
 import { listSqliteDynConflicts, type DynConflictRecord } from '../map/dyn-sqlite.ts';
 import { loadLogEvents } from '../map/log-store.ts';
@@ -307,7 +308,14 @@ export class MapAdmin {
     const dyn = await loadDynState(this.store, mapId).catch(() => undefined);
     const log = await loadLogEvents(this.store, mapId).catch(() => undefined);
     const days = await listDaySummaries(this.store, mapId).catch(() => []);
+    // The deliverables own these two files: `mapforge finalize` writes them next
+    // to the map and passes their paths into the same report. Omitting them made
+    // B-12 report `preview=false` for a map that has a preview, so a healthy map
+    // showed up as failing. Resolve them here instead of trusting the caller.
+    const dir = this.store.dirFor(mapId);
     const report = await runValidationReport(loaded, {
+      previewPath: join(dir, 'preview.png'),
+      readmePath: join(dir, 'README.md'),
       ...(dyn === undefined ? {} : { dyn }),
       ...(log === undefined || !log.present ? {} : { log }),
     });

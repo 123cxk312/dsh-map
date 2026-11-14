@@ -76,6 +76,16 @@ interface ViewState {
   busy: boolean;
 }
 
+/**
+ * Checks whose `skip` means "the tool did not run it", not "this map has no
+ * such feature".
+ *
+ * They share the `skip` status with genuinely inapplicable checks, but telling a
+ * reader "not measured" matters: B-10 would pass on any healthy map if the
+ * measurement were supplied, and B-22 only needs `mapforge verify --files`.
+ */
+const UNMEASURED_CHECKS = new Set(['B-10', 'B-22']);
+
 /** Connection state of the Remote namespace backing this page. */
 type LinkState =
   | { readonly kind: 'connecting' }
@@ -119,15 +129,15 @@ async function unwrap<T>(pending: Promise<DshClient.RemoteResult<T>>): Promise<T
 }
 
 /**
- * Render one group of validation outcomes.
+ * Render one group of validation failures.
  *
  * Each entry reads as `<id> <name>` followed by what it measured and what it
  * required, because "失败项: B-12" alone is unactionable: the reader cannot tell
  * whether the map is wrong or the machine was merely slow.
  *
  * @param title - group heading, already translated.
- * @param issues - the failing or skipped checks.
- * @param tone - `fail` paints the value red, `warn` paints it muted.
+ * @param issues - the failing checks.
+ * @param tone - `fail` paints the heading red, `warn` mutes it.
  */
 function renderValidationIssues(
   title: string,
@@ -138,33 +148,90 @@ function renderValidationIssues(
   return [
     el('div', { className: 'dsh-map-issues' }, [
       el('p', { className: `dsh-map-issues-title dsh-map-tone-${tone}`, text: title }),
-      ...issues.map((issue) =>
-        el('div', { className: 'dsh-map-issue' }, [
-          el('span', { className: 'dsh-map-issue-id', text: issue.id }),
-          el('span', { className: 'dsh-map-issue-name', text: issue.name }),
-          ...(issue.metric === null
-            ? []
-            : [
-                el('span', {
-                  className: 'dsh-map-issue-metric',
-                  text: `${t('detail.measured')} ${issue.metric}`,
-                }),
-              ]),
-          ...(issue.expected === null
-            ? []
-            : [
-                el('span', {
-                  className: 'dsh-map-issue-expected',
-                  text: `${t('detail.expected')} ${issue.expected}`,
-                }),
-              ]),
-          ...(issue.details === null
-            ? []
-            : [el('p', { className: 'dsh-map-issue-details', text: issue.details })]),
-        ]),
-      ),
+      ...issues.map((issue) => renderIssueRow(issue)),
     ]),
   ];
+}
+
+/**
+ * Render skipped checks behind a disclosure.
+ *
+ * A skip is not a defect: it means this map does not have the feature being
+ * checked (no DYN actors, no jump links, not a first-person map). Collapsed by
+ * default so the panel does not present twelve non-issues with the same weight
+ * as a real failure.
+ *
+ * @param summary - the disclosure label, already translated.
+ * @param issues - the skipped checks.
+ */
+function renderCollapsedIssues(summary: string, issues: readonly ValidationFailure[]): Child {
+  const details = el('details', { className: 'dsh-map-skipped' });
+  details.append(
+    el('summary', { className: 'dsh-map-skipped-summary', text: summary }),
+    ...issues.map((issue) => renderIssueRow(issue)),
+  );
+  return details;
+}
+
+/**
+ * Split skipped checks by what the skip means.
+ *
+ * `not measured` and `not applicable` share a status but not a meaning: the
+ * first is a missing tool run that would pass on a healthy map, the second is a
+ * map that simply has no such feature. Showing them as one list was why a
+ * healthy map read as a dozen problems.
+ *
+ * @param issues - every skipped check.
+ * @returns nothing, one disclosure, or two depending on what is present.
+ */
+function renderSkippedGroups(issues: readonly ValidationFailure[]): Child[] {
+  const unmeasured = issues.filter((issue) => UNMEASURED_CHECKS.has(issue.id));
+  const inapplicable = issues.filter((issue) => !UNMEASURED_CHECKS.has(issue.id));
+  return [
+    ...(unmeasured.length === 0
+      ? []
+      : [
+          renderCollapsedIssues(
+            `${t('detail.unmeasured')} ${String(unmeasured.length)} — ${t('detail.unmeasuredWhy')}`,
+            unmeasured,
+          ),
+        ]),
+    ...(inapplicable.length === 0
+      ? []
+      : [
+          renderCollapsedIssues(
+            `${t('detail.skipped')} ${String(inapplicable.length)} — ${t('detail.skippedWhy')}`,
+            inapplicable,
+          ),
+        ]),
+  ];
+}
+
+/** One check row: id, name, measured metric, requirement, and any detail. */
+function renderIssueRow(issue: ValidationFailure): HTMLElement {
+  return el('div', { className: 'dsh-map-issue' }, [
+    el('span', { className: 'dsh-map-issue-id', text: issue.id }),
+    el('span', { className: 'dsh-map-issue-name', text: issue.name }),
+    ...(issue.metric === null
+      ? []
+      : [
+          el('span', {
+            className: 'dsh-map-issue-metric',
+            text: `${t('detail.measured')} ${issue.metric}`,
+          }),
+        ]),
+    ...(issue.expected === null
+      ? []
+      : [
+          el('span', {
+            className: 'dsh-map-issue-expected',
+            text: `${t('detail.expected')} ${issue.expected}`,
+          }),
+        ]),
+    ...(issue.details === null
+      ? []
+      : [el('p', { className: 'dsh-map-issue-details', text: issue.details })]),
+  ]);
 }
 
 export class MapSettingsPage {
@@ -515,14 +582,24 @@ export class MapSettingsPage {
             t('detail.validation'),
             `pass=${detail.validation.pass} fail=${detail.validation.fail} skip=${detail.validation.skipped}`,
           ),
-          // Failures are explained, not just counted: an id alone ("B-12") tells
-          // a reader which rule fired but not what went wrong.
-          ...renderValidationIssues(t('detail.failures'), detail.validation.failureDetails, 'fail'),
-          ...renderValidationIssues(
-            t('detail.skipped'),
-            detail.validation.skippedDetails,
-            'warn',
-          ),
+          // Three outcomes, three presentations. A failure is a problem; a skip
+          // means this map has no such feature. Mixing them made one fake
+          // failure read as thirteen problems, so they never share a list.
+          ...(detail.validation.failureDetails.length === 0
+            ? [
+                el('p', {
+                  className: 'dsh-map-check-ok',
+                  text: `${t('detail.noFailures')} (${String(detail.validation.pass)} ${t('detail.checksPassed')})`,
+                }),
+              ]
+            : renderValidationIssues(
+                `${t('detail.failures')} (${String(detail.validation.failureDetails.length)})`,
+                detail.validation.failureDetails,
+                'fail',
+              )),
+          ...(detail.validation.skippedDetails.length === 0
+            ? []
+            : renderSkippedGroups(detail.validation.skippedDetails)),
           el('div', { className: 'dsh-map-actions' }, [
             button(
               t('detail.preview'),
