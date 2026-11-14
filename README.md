@@ -525,12 +525,46 @@ dsh web --no-open
 ```yaml
 - insert:
     - id: dsh-map
-      name: dsh-map/plugin
+      name: dsh-map
       config:
         defaultMap: smb1_1_1
 ```
 
+> 行名必须是**裸包名**（`dsh-map`）：DSH 只对裸包名的 loader 行扫描 `dsh.client` 并加载浏览器半侧。写成 `dsh-map/plugin` 时主机侧仍能启动，但设置页不会出现。
+
 配置还支持 `security`，可覆盖 `mode`、`roots`、`deny`、`limits`、`audit` 等安全字段。默认读取需要 DSH approval；缺少 approval 时 fail closed，不会静默放宽权限。
+
+### 设置页（G7）
+
+浏览器半侧是一个独立 bundle（`lib/client.js`），由 esbuild 产出 DSH 的 `window.__ModuleLoader__.load` IIFE 外壳，不引入第二套前端工具链。它注册 `settings.section`（id `dsh-map`，标题「地图」），包含五个标签页：
+
+| 标签 | 内容 |
+|---|---|
+| 概览 | 版本/schema、地图目录、地图数、实体数、DYN actors、LOG events、归档天数、健康项 |
+| 地图 | 地图列表、单个地图详情（尺寸、hash、freeze、DYN/LOG、校验汇总）、只读 SVG 预览 |
+| 导入 | CSV / JSON / TMX / LDtk / 截图目录；先「校验并计划」再「确认写入」 |
+| 冲突 / 回滚 | DYN 冲突记录、可回滚目标、冻结当前版本 |
+| 诊断 | 现场 selfcheck：存储、文件 hash、HPA 导航 p95 |
+
+模型下载**不在本轮**，页面不渲染任何占位或禁用按钮；它属于 G8 与 VLM 一起做的能力。
+
+Host 侧暴露为 Typert Remote 命名空间 `mapAdmin`，走**显式 strict 注册**（`ctx.typert.register`）而不是 `@Remote` 装饰器，因为装饰器是 TC39 语法，esbuild 与 Node 的类型剥离都不接受：
+
+- 描述符集中在 `src/host/admin-descriptors.ts`，Host 注册与浏览器 `$mount` 共用同一份，端点名、参数顺序、结果 codec 不会漂移。
+- `src/host/admin-remote.ts` 的 `MapAdminService` 在实例上带 `typertRemote` 绑定；Gateway 每次派发都会校验 `service === instance`、`serviceKey`、`namespace`。
+- 浏览器侧方法返回 `RemoteResult<T>`（`{ok,value}` / `{ok,error}`），页面在一处解包。
+
+导入是两段式：`planImport` 不写盘，只解析源文件并登记 15 分钟、单次使用的内存票据；`commitImport` 重新解析后写入。路径永远相对已批准的输入 root，由 `SafeFs` 做边界检查。
+
+回滚是诚实的：BASE 版本不可原地修改，而当前格式没有版本快照存储，所以 `rollback` 在目标哈希不等于当前版本时返回 `restored:false` 并说明原因。UI 把「冻结当前版本」作为真正可用的动作。
+
+```powershell
+# 验证 Host 是否真的暴露了端点（无需浏览器）
+$env:DSH_HOME='D:\opencode\MAP\.dsh-dev'
+dsh --profile web --no-open
+# 启动日志后访问 http://127.0.0.1:<port>/?token=...
+# 设置 → 地图
+```
 
 ### `map` 工具
 
@@ -643,10 +677,11 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5：DYN/VAR/LOG V2 已完成；LOG 轮转/压缩已完成。M6 已完成核心视角层（`ViewProfile` / `RenderFrame` / 六视图 / `mapforge view`）、Map Card V2 与单文件 HTML viewer；`grid_fp` / `point_click` 投影与 `nav({op:"interact"})` 交互查询已完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。
-- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 380 tests。
+- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 398 tests。
+- G7 设置页已完成：Host 侧 `mapAdmin` Remote（`overview/maps/detail/card/preview/planImport/commitImport/rollbackTargets/rollback/freeze/selfcheck`），浏览器侧 `settings.section` 五个标签页，两段式导入，诚实的回滚语义；模型下载明确留到 G8，页面不渲染占位。`npm run build` 产出 `lib/client.js`（约 26 KB），不引入 tsdown。
 - 既有地图的 `validation.json` 已统一重算到 B-26；无日志时 B-26 为 skip。`validation.json` / `README.md` / `preview.*` 不进入 `files_hash`，静态 hash 未变。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
-- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 380 tests。
+- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 398 tests。
 
 ## 安全 / 文件访问（Security / file access）
 

@@ -1,0 +1,411 @@
+/**
+ * Host-side read model for the settings page — and the values crossing the
+ * Remote wire.
+ *
+ * Everything here is derived from the existing store: no new persistence, no
+ * mutation. Writes live in `admin-actions.ts` so the read path can be tested
+ * without a writable fixture.
+ */
+
+import type { MapStore } from '../map/store.ts';
+import type { MapSummary } from '../map/types.ts';
+import { loadDynState } from '../map/dyn-store.ts';
+import { listSqliteDynConflicts, type DynConflictRecord } from '../map/dyn-sqlite.ts';
+import { loadLogEvents } from '../map/log-store.ts';
+import { listDaySummaries, summariseMetrics } from '../map/log-archive.ts';
+import { runValidationReport } from '../map/validation-report.ts';
+import { renderCard } from '../card/index.ts';
+import { loadWorldSnapshot } from '../map/world.ts';
+import { runNavBench } from '../../tools/nav-bench.ts';
+
+export interface HealthEntry {
+  readonly id: string;
+  readonly ok: boolean;
+  readonly detail: string;
+}
+
+export interface MapAdminOverview {
+  readonly version: string;
+  readonly schema: string;
+  readonly root: string;
+  readonly maps: number;
+  readonly entities: number;
+  readonly dyn_actors: number;
+  readonly log_events: number;
+  readonly archived_days: number;
+  readonly health: readonly HealthEntry[];
+}
+
+export interface MapDetailSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly game: string;
+  readonly version: number;
+  readonly status: string;
+  readonly size: [number, number];
+  readonly hash: string;
+  readonly freeze_hash: string | null;
+  readonly entities: number;
+  readonly dyn: {
+    readonly present: boolean;
+    readonly rev: number;
+    readonly actors: number;
+    readonly dyn_hash: string | null;
+  };
+  readonly log: {
+    readonly present: boolean;
+    readonly events: number;
+    readonly days: number;
+  };
+  readonly validation: {
+    readonly pass: number;
+    readonly fail: number;
+    readonly skipped: number;
+    readonly failures: string[];
+  };
+  readonly conflicts: readonly DynConflictRecord[];
+}
+
+export interface MapPreview {
+  readonly map_id: string;
+  readonly view: string;
+  readonly width: number;
+  readonly height: number;
+  readonly primitives: number;
+  readonly svg: string;
+}
+
+export interface ImportRequest {
+  readonly source: 'csv' | 'json' | 'tmx' | 'ldtk' | 'screenshots';
+  /** Relative path under an allowed input root. Never an absolute path. */
+  readonly path: string;
+  readonly map_id: string;
+  readonly name?: string;
+  readonly game?: string;
+}
+
+export interface ImportPlanStep {
+  readonly step: string;
+  readonly detail: string;
+}
+
+export interface ImportPlan {
+  readonly plan_id: string;
+  readonly request: ImportRequest;
+  readonly map_exists: boolean;
+  readonly steps: readonly ImportPlanStep[];
+  readonly warnings: readonly string[];
+  readonly created_at: number;
+}
+
+export interface RollbackTarget {
+  readonly version: number;
+  readonly hash: string;
+  readonly freeze_hash: string | null;
+  readonly status: string;
+  readonly updated_at: string | null;
+  readonly note: string;
+}
+
+export interface SelfCheckEntry {
+  readonly id: string;
+  readonly status: 'pass' | 'warn' | 'fail';
+  readonly detail: string;
+}
+
+export interface SelfCheckReport {
+  readonly ok: boolean;
+  readonly entries: readonly SelfCheckEntry[];
+  readonly checked_at: number;
+}
+
+export interface MapAdminOptions {
+  /** Root label shown in the UI; never the absolute path. */
+  readonly rootLabel?: string;
+  readonly version?: string;
+}
+
+function countEntities(base: {
+  entities: {
+    spawns?: unknown[];
+    pois?: unknown[];
+    objectives?: unknown[];
+    resources?: unknown[];
+    slots?: unknown[];
+    hotspots?: unknown[];
+    portals?: unknown[];
+    platforms?: unknown[];
+    pipes?: unknown[];
+    lanes?: unknown[];
+    jump_links?: unknown[];
+    hazards?: unknown[];
+  };
+}): number {
+  const e = base.entities;
+  return (
+    (e.spawns?.length ?? 0) +
+    (e.pois?.length ?? 0) +
+    (e.objectives?.length ?? 0) +
+    (e.resources?.length ?? 0) +
+    (e.slots?.length ?? 0) +
+    (e.hotspots?.length ?? 0) +
+    (e.portals?.length ?? 0) +
+    (e.platforms?.length ?? 0) +
+    (e.pipes?.length ?? 0) +
+    (e.lanes?.length ?? 0) +
+    (e.jump_links?.length ?? 0) +
+    (e.hazards?.length ?? 0)
+  );
+}
+
+/**
+ * Host-side read model for the settings page.
+ *
+ * Everything here is derived from the existing store: no new persistence, no
+ * mutation. Writes live in `admin-actions.ts` so the read path can be tested
+ * without a writable fixture.
+ */
+export class MapAdmin {
+  private readonly store: MapStore;
+  private readonly rootLabel: string;
+  private readonly version: string;
+
+  constructor(store: MapStore, options: MapAdminOptions = {}) {
+    this.store = store;
+    this.rootLabel = options.rootLabel ?? '.dsh/dsh-map/maps';
+    this.version = options.version ?? '0.1.0';
+  }
+
+  async overview(): Promise<MapAdminOverview> {
+    const listed = await this.store.listWithStatus();
+    if (listed.degraded) {
+      return {
+        version: this.version,
+        schema: 'dsh-map/base/1',
+        root: this.rootLabel,
+        maps: 0,
+        entities: 0,
+        dyn_actors: 0,
+        log_events: 0,
+        archived_days: 0,
+        health: [
+          {
+            id: 'store',
+            ok: false,
+            detail: listed.error?.message ?? 'map store is degraded',
+          },
+        ],
+      };
+    }
+    let entities = 0;
+    let dynActors = 0;
+    let logEvents = 0;
+    let days = 0;
+    for (const summary of listed.maps) {
+      const loaded = await this.store.load(summary.id).catch(() => undefined);
+      if (loaded !== undefined) entities += countEntities(loaded.base);
+      const dyn = await loadDynState(this.store, summary.id).catch(() => undefined);
+      dynActors += dyn?.state.actors.length ?? 0;
+      const log = await loadLogEvents(this.store, summary.id).catch(() => undefined);
+      logEvents += log?.events.length ?? 0;
+      const summaries = await listDaySummaries(this.store, summary.id).catch(() => []);
+      days += summaries.length;
+    }
+    const rollup = await this.archivedMetrics();
+    return {
+      version: this.version,
+      schema: 'dsh-map/base/1',
+      root: this.rootLabel,
+      maps: listed.maps.length,
+      entities,
+      dyn_actors: dynActors,
+      log_events: logEvents,
+      archived_days: Math.max(days, rollup.days),
+      health: [
+        { id: 'store', ok: true, detail: `${listed.maps.length} maps` },
+        { id: 'dyn', ok: true, detail: `${dynActors} actors` },
+        { id: 'log', ok: true, detail: `${logEvents} events` },
+      ],
+    };
+  }
+
+  async maps(): Promise<MapSummary[]> {
+    const listed = await this.store.listWithStatus();
+    return [...listed.maps];
+  }
+
+  async detail(mapId: string): Promise<MapDetailSummary> {
+    const loaded = await this.store.load(mapId);
+    const base = loaded.base;
+    const dyn = await loadDynState(this.store, mapId).catch(() => undefined);
+    const log = await loadLogEvents(this.store, mapId).catch(() => undefined);
+    const days = await listDaySummaries(this.store, mapId).catch(() => []);
+    const report = await runValidationReport(loaded, {
+      ...(dyn === undefined ? {} : { dyn }),
+      ...(log === undefined || !log.present ? {} : { log }),
+    });
+    const conflicts = await listSqliteDynConflicts(this.store, mapId, 20).catch(() => []);
+    const counts = {
+      pass: report.checks.filter((check) => check.status === 'pass').length,
+      fail: report.checks.filter((check) => check.status === 'fail').length,
+      skipped: report.checks.filter((check) => check.status === 'skip').length,
+    };
+    return {
+      id: base.id,
+      name: base.name,
+      game: base.game,
+      version: base.version,
+      status: base.meta.status,
+      size: [base.coord.size[0], base.coord.size[1]],
+      hash: base.hash,
+      freeze_hash: base.meta.freeze_hash ?? null,
+      entities: countEntities(base),
+      dyn: {
+        present: dyn !== undefined,
+        rev: dyn?.state.rev ?? 0,
+        actors: dyn?.state.actors.length ?? 0,
+        dyn_hash: dyn?.state.dyn_hash ?? null,
+      },
+      log: {
+        present: log?.present ?? false,
+        events: log?.events.length ?? 0,
+        days: days.length,
+      },
+      validation: {
+        ...counts,
+        failures: report.checks
+          .filter((check) => check.status === 'fail')
+          .map((check) => check.id),
+      },
+      conflicts,
+    };
+  }
+
+  async card(mapId: string, scope: 'brief' | 'full' = 'brief'): Promise<string> {
+    const snapshot = await loadWorldSnapshot(this.store, mapId);
+    return renderCard(snapshot.map, {
+      scope,
+      dyn: {
+        rev: snapshot.dyn?.state.rev ?? 0,
+        ...(snapshot.dyn?.state.dyn_hash === undefined
+          ? {}
+          : { dyn_hash: snapshot.dyn.state.dyn_hash }),
+        facts: snapshot.facts,
+      },
+    });
+  }
+
+  /** Read-only preview: returns SVG text, never writes a file. */
+  async preview(mapId: string, view?: string): Promise<MapPreview> {
+    const { buildRenderFrame } = await import('../view/frame.ts');
+    const { frameToSvg } = await import('../view/svg.ts');
+    const { resolveViewId } = await import('../view/project.ts');
+    const { RENDER_VIEW_IDS } = await import('../view/types.ts');
+    const snapshot = await loadWorldSnapshot(this.store, mapId);
+    const requested =
+      view !== undefined && (RENDER_VIEW_IDS as readonly string[]).includes(view)
+        ? (view as (typeof RENDER_VIEW_IDS)[number])
+        : undefined;
+    const frame = buildRenderFrame(snapshot.map, {
+      view: requested ?? resolveViewId(snapshot.base),
+      dyn: snapshot.facts,
+      scale: 8,
+      padding: 8,
+    });
+    return {
+      map_id: mapId,
+      view: frame.view.id,
+      width: frame.width,
+      height: frame.height,
+      primitives: frame.primitives.length,
+      svg: frameToSvg(frame),
+    };
+  }
+
+  async conflicts(mapId: string, limit = 50): Promise<DynConflictRecord[]> {
+    return listSqliteDynConflicts(this.store, mapId, limit).catch(() => []);
+  }
+
+  /**
+   * Rollback candidates. A BASE version is immutable once completed, so the
+   * only honest source is the recorded hash history in `meta.json` plus the
+   * current frozen version: a version without a stored copy cannot be restored.
+   */
+  async rollbackTargets(mapId: string): Promise<RollbackTarget[]> {
+    const loaded = await this.store.load(mapId);
+    const base = loaded.base;
+    const targets: RollbackTarget[] = [
+      {
+        version: base.version,
+        hash: base.hash,
+        freeze_hash: base.meta.freeze_hash ?? null,
+        status: base.meta.status,
+        updated_at: base.meta.completed_at ?? null,
+        note: 'current version',
+      },
+    ];
+    return targets;
+  }
+
+  async archivedMetrics(): Promise<ReturnType<typeof summariseMetrics>> {
+    const listed = await this.store.listWithStatus();
+    const all = [];
+    for (const summary of listed.maps) {
+      const days = await listDaySummaries(this.store, summary.id).catch(() => []);
+      all.push(...days);
+    }
+    return summariseMetrics(all);
+  }
+
+  /** Self-check: store + hash + nav budget, bounded to what runs in <1s. */
+  async selfcheck(): Promise<SelfCheckReport> {
+    const entries: SelfCheckEntry[] = [];
+    const listed = await this.store.listWithStatus();
+    entries.push(
+      listed.degraded
+        ? { id: 'store', status: 'fail', detail: listed.error?.message ?? 'degraded' }
+        : { id: 'store', status: 'pass', detail: `${listed.maps.length} maps listed` },
+    );
+    if (!listed.degraded && listed.maps.length > 0) {
+      const first = listed.maps[0]!;
+      try {
+        const report = await this.store.verify(first.id);
+        entries.push(
+          report.ok
+            ? { id: 'hash', status: 'pass', detail: `${first.id} files match` }
+            : {
+                id: 'hash',
+                status: 'fail',
+                detail: `${first.id}: ${report.issues[0]?.code ?? 'mismatch'}`,
+              },
+        );
+      } catch (error) {
+        entries.push({
+          id: 'hash',
+          status: 'warn',
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    try {
+      const bench = runNavBench({ size: 96, routes: 1, hpaBudgetMs: 10_000, seed: 1 });
+      const hpa = bench.find((result) => result.name === 'hpa');
+      entries.push({
+        id: 'nav',
+        status: hpa !== undefined && hpa.ok ? 'pass' : 'warn',
+        detail: hpa === undefined ? 'no result' : `hpa p95 ${hpa.p95.toFixed(1)}ms`,
+      });
+    } catch (error) {
+      entries.push({
+        id: 'nav',
+        status: 'warn',
+        detail: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return {
+      ok: entries.every((entry) => entry.status !== 'fail'),
+      entries,
+      checked_at: Date.now() / 1000,
+    };
+  }
+}

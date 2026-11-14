@@ -37,7 +37,8 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**380 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**398 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- G7 设置页：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section` 五标签页；两段式导入；模型下载与四点标定明确不在本轮。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
 旗舰地图 `rpg_dungeon_2` v12：
@@ -64,16 +65,20 @@ src/
   query/            MapIndex、实体解析
   card/             Map Card V2（VIEW 元数据 + 投影覆盖）
   image/            stitch、grid、calibrate、characters、build、render、errors
+  host/             设置页后端：admin（只读）、admin-actions（写）、admin-descriptors（Remote 描述符）、admin-remote（Gateway 接收者）、admin-service
+  client/           浏览器半侧：设置页、DOM helpers、DSH 环境类型
   tool/             map / nav 定义与 helpers
   security/         SafeFs、PathPolicy、approval、audit、limits
   cli/mapforge.ts   全部 CLI 子命令
-  plugin.ts         DSH 插件入口（apply / approval / systemPrompt）
+  plugin.ts         DSH 插件入口（apply / approval / systemPrompt / 设置页挂载）
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              380 条测试
+tests/              398 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 ```
+
+浏览器半侧构建产物是 `lib/client.js`（`window.__ModuleLoader__.load` IIFE，约 26 KB，React 由宿主提供）。
 
 ## 5. 对外能力
 
@@ -97,6 +102,10 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - LOG 追加写单文件 + `parts/` 分段；`log rotate` 切段后 `seq` 跨段连续，`log compress` 保留最近 N 段原文、压缩段写盘后逐字节校验；replay 为纯内存只读，`--context` 使用调用时 VAR 集合，不是历史快照。
 - 视角层只做 canonical → 屏幕投影，不改 BASE/VAR/DYN/LOG；`RenderFrame` 仅由快照与显式选项决定，四视图共用同一套路线/实体/DYN 叠加。
 - 外部服务必须懒解析：`apply()` 不固化 `approval`，每次请求实时 `ctx.get('approval')`，避免晚挂载导致 `FS_APPROVAL_UNAVAILABLE`；服务缺失仍 fail closed。
+- 设置页 Remote 走 **strict 显式注册**，不用 `@Remote` 装饰器（TC39 语法，esbuild 与 Node 类型剥离都不支持）。描述符集中在 `admin-descriptors.ts`，Host 注册和浏览器 `$mount` 共用同一份；接收者只在实例上写 `typertRemote` 绑定，不依赖 Typert 运行时。
+- 设置页是 DOM-only：React 只作为宿主提供的组件外壳（`useRef` + `useEffect` 挂载 DOM 树），页面本身不建 React 组件树。
+- loader 行必须是裸包名 `dsh-map`：DSH 只对裸包名扫描 `dsh.client`，写成 `dsh-map/plugin` 会让浏览器半侧静默不加载。
+- 回滚不假装：BASE 不可原地修改且目前无版本快照，目标哈希不等于当前版本时返回 `restored:false` 并给出原因，UI 用「冻结当前版本」。
 
 ## 7. 已知限制
 
@@ -112,6 +121,17 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 历史回放不能还原当时的 VAR 激活快照。
 
 ## 8. 变更记录
+
+### 2026-11-14
+
+- G7 设置页：Host `mapAdmin` Typert Remote，走显式 strict 注册——描述符集中在 `src/host/admin-descriptors.ts`，Host `ctx.typert.register` 与浏览器 `ctx.remote.$mount` 共用同一份。11 个端点：`overview/maps/detail/card/preview/planImport/commitImport/rollbackTargets/rollback/freeze/selfcheck`。
+- `src/host/admin-remote.ts` 的 `MapAdminService` 在实例上写 `typertRemote` 绑定（`service === instance`、`serviceKey`、`namespace`），不引入 `TypertRemoteService`，因此本包对 Typert 零运行时依赖。
+- 浏览器半侧 `src/client/`：DOM-only 设置页（无 React 组件树），注册 `settings.section`（id `dsh-map`），五个标签页；方法返回 `RemoteResult<T>`，在一处解包。
+- 导入两段式：`planImport` 只解析并登记 15 分钟单次票据，`commitImport` 重新解析后写入；路径相对已批准输入 root。
+- 回滚诚实降级：无版本快照时不假装恢复，返回 `restored:false` 与原因；UI 用「冻结当前版本」。
+- 打包：`build.mjs` 用现有 esbuild 产出 `lib/client.js` 的 `window.__ModuleLoader__.load` IIFE（约 26 KB），未引入 tsdown；`package.json` 增加 `exports["./client"]` 与 `dsh.client`；loader 行必须是裸包名 `dsh-map`，否则浏览器半侧不加载。
+- 模型下载整块不渲染（留 G8/VLM）；四点标定留到下一轮。
+- 新增 `tests/host-admin.test.ts`、`tests/host-remote-contract.test.ts`、`tests/client-bundle.test.ts`；398 tests。
 
 ### 2026-11-12
 
@@ -170,8 +190,8 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 
 ## 10. 下一步
 
-1. 真实 DSH Web 全流程手工联调收尾。
-2. M6 收尾：`grid_fp` / `point_click` 视图。
-3. LOG 按天归档/摘要与保留策略（`rotate/compress` 已可用）。
-4. DYN 自动提升规则与归档。
-5. 跨地图门/传送。
+1. G8：模型下载与 VLM（本轮明确不做；设置页现在不渲染该模块）。
+2. 画布四点标定（导入向导的交互部分，本轮延后）。
+3. 版本快照存储，让回滚能真正恢复到旧版本（当前 BASE 不可原地修改且无快照）。
+4. 真实 DSH Web 全流程手工联调收尾。
+5. DYN 自动提升规则与归档。

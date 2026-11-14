@@ -1,13 +1,16 @@
 import type { Pos } from '../map/types.ts';
 
 /** Renderer-facing view ids. Canonical map coordinates stay unchanged. */
-export type RenderViewId =
-  | 'top_down'
-  | 'isometric'
-  | 'hex'
-  | 'side_view'
-  | 'grid_fp'
-  | 'point_click';
+export const RENDER_VIEW_IDS = [
+  'top_down',
+  'isometric',
+  'hex',
+  'side_view',
+  'grid_fp',
+  'point_click',
+] as const;
+
+export type RenderViewId = (typeof RENDER_VIEW_IDS)[number];
 
 export type FrameLayer =
   | 'terrain'

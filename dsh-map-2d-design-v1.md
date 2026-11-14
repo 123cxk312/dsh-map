@@ -5094,6 +5094,16 @@ Host dsh-map
 | 诊断 | 导出包可复现问题 |
 | 记忆包（后期） | 本期按钮禁用/提示“后期”；不崩溃 |
 
+### 6.10.8 当前落地状态（G7）
+
+已落地，与上表的差距都写在这里，避免以后按表误判：
+
+- **已实现**：`settings.section` 注册（id `dsh-map`，标题「地图」）+ 五个标签页（概览 / 地图 / 导入 / 冲突回滚 / 诊断）；地图列表、详情、只读 SVG 预览；CSV / JSON / TMX / LDtk / 截图目录导入（两段式：计划 → 确认写入）；DYN 冲突查看；冻结当前版本；现场 selfcheck（存储 / 文件 hash / HPA 导航 p95）。
+- **Backend 形状**：Host 侧 `mapAdmin` Typert Remote，走显式 strict 注册（`ctx.typert.register`），不是 `@Remote` 装饰器；描述符集中在 `src/host/admin-descriptors.ts`，Host 注册与浏览器 `$mount` 共用同一份。
+- **明确不做**：模型下载（整块不渲染，留给 G8 与 VLM）；画布四点标定（下一轮）；发布 BASE / 试跳校准 / 重算导航 / 清缓存 / 导出诊断 / 记忆包按钮。
+- **回滚的真实语义**：BASE 版本不可原地修改，且当前格式没有版本快照存储，所以目标哈希 ≠ 当前版本时 `rollback` 返回 `restored:false` 并给出原因；UI 以「冻结当前版本」作为真正可用的动作，不假装能恢复到不存在的快照。
+- **验证方式**：`tests/host-remote-contract.test.ts` 镜像 registry 的接收规则；`tests/host-admin.test.ts` 覆盖读写模型；`tests/client-bundle.test.ts` 断言 bundle 外壳、无 `node:*`、无模型下载模块。端到端在真实 `dsh --profile web` 里确认 `registered=11/11`、`claimed=11/11`、绑定四项校验通过。
+
 ## 6.11 模块化/按需依赖（打包延后，边界先定）
 
 > 用户确认：打包等插件彻底完成再说；但**现在必须划边界**，否则后期拆不动。

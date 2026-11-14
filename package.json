@@ -8,8 +8,10 @@
   },
   "description": "2D map database for DSH: BASE + VAR + DYN WorldSnapshot, append-only LOG, map/nav tools and mapforge CLI",
   "exports": {
-    ".": "./lib/index.js",
+    ".": "./lib/plugin.js",
+    "./library": "./lib/index.js",
     "./plugin": "./lib/plugin.js",
+    "./client": "./lib/client.js",
     "./plugin/locale/*.json": "./plugin/locale/*.json",
     "./plugin/icon": "./plugin/icon.svg",
     "./cli": "./lib/mapforge.js"
@@ -31,6 +33,14 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
     }
   },
   "peerDependencies": {

@@ -158,6 +158,17 @@
 - `PROJECT_OVERVIEW.md` 是项目总览与变更记录；`README.md` 是用户使用说明，插件安装、配置、`map` / `nav` 用法统一写在根目录 README 的“DSH Web 插件”章节，不要新增分散的插件说明文件。
 - 设计依据写在 `dsh-map-2d-design-v1.md`；插件使用说明不要写进设计文档。
 
+### DSH 插件半侧（易错点）
+
+- **loader 行必须是裸包名 `dsh-map`**。DSH 只对裸包名的 loader 行扫描 `dsh.client`；写成 `dsh-map/plugin` 时主机侧照常启动，但浏览器半侧静默不加载，设置页永远不出现。
+- **Remote 用 strict 显式注册**：`ctx.typert.register({package, face:'host', schemas, model, invocations})` + `ctx.remote.$mount({package, descriptors})`。不要用 `@Remote` 装饰器——TC39 装饰器语法，esbuild 和 Node 的类型剥离都会拒绝。
+- 端点描述符只有一份，放在 `src/host/admin-descriptors.ts`；Host 注册和浏览器 `$mount` 必须共用它，否则端点名/参数顺序/结果 codec 会静默漂移。
+- Gateway 每次派发都会校验 `typertRemote.service === instance`、`serviceKey`、`namespace`；`admin-remote.ts` 自己写绑定，不引入 `TypertRemoteService`。
+- 浏览器侧 Remote 方法返回 `RemoteResult<T>`（`{ok,value}` / `{ok,error}`），不是裸值；解包集中在一处（`settings-page.ts` 的 `unwrap`）。
+- 设置页是 DOM-only：React 仅作为宿主提供的组件外壳，不要为它引入 JSX 或 `@types/react`。
+- 源码里的 `src/client/*.d.ts` 是手写的 DSH 环境声明，只覆盖实际用到的 API；不要为了“完整”把它们扩成整个客户端栈。
+- 模型下载与画布四点标定不在 G7 范围：不要添加占位模块、禁用按钮或“后期开放”提示。
+
 ## 任务收尾协议
 
 每个任务结束前按顺序执行，**不要只依赖 opencode-mem 的 auto-capture**；auto-capture 是异步兜底，可能缺少 Verification/Next。

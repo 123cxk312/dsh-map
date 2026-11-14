@@ -7,6 +7,9 @@ import type { ApprovalBridge, ApprovalOutcome } from './security/index.ts';
 import { createSafeFs, resolveSecurityConfig } from './security/index.ts';
 import type { SecurityConfigInput } from './security/index.ts';
 import { MapStore } from './map/store.ts';
+import { buildContribution } from './host/admin-descriptors.ts';
+import { MAP_ADMIN_SERVICE_KEY } from './host/admin-descriptors.ts';
+import { createMapAdminService } from './host/admin-remote.ts';
 import { createMapDefinition } from './tool/map.ts';
 import { createNavDefinition } from './tool/nav.ts';
 import type { ToolConfig, ToolDefinition } from './tool/definitions.ts';
@@ -36,6 +39,17 @@ export interface PluginContext {
   };
   approval?: ApprovalServiceLike;
   get?(name: string): unknown;
+  effect?(callback: () => () => void): () => void;
+  /**
+   * Start a child plugin once the named services are available. Present on the
+   * real Cordis context; absent in tests and plain-Node hosts.
+   */
+  inject?(
+    inject: readonly string[],
+    callback: (ctx: PluginContext) => void | (() => void),
+  ): { dispose(): Promise<void> } | undefined;
+  /** Register a service for this plugin's lifetime (Cordis `ctx.provide`). */
+  provide?(name: string, value: unknown): () => void;
 }
 
 export const name = 'dsh-map';
@@ -120,6 +134,46 @@ function resolveApproval(ctx: PluginContext): ApprovalBridge | undefined {
   };
 }
 
+/**
+ * Publish the settings-page backend on `mapAdmin`.
+ *
+ * Two shapes are supported:
+ *
+ * - **DSH** — the host provides `ctx.inject` plus a `typert` registry. The
+ *   receiver is provided as a Cordis service and the endpoints are registered
+ *   on the registry, both owned by the injected child fiber.
+ * - **plain hosts / tests** — no registry, so no Remote and no settings page,
+ *   which is the honest behaviour when there is no browser.
+ *
+ * Nothing here is required for the map/nav tools, so a failure is reported and
+ * swallowed instead of taking the whole plugin down.
+ */
+function mountSettingsBackend(ctx: PluginContext, store: MapStore, root: string): void {
+  if (ctx.inject === undefined || ctx.provide === undefined) return;
+  const options = { rootLabel: root };
+  try {
+    ctx.inject(['typert'], (remoteCtx) => {
+      const admin = createMapAdminService(store, options);
+      const disposers: Array<() => void> = [];
+      disposers.push(remoteCtx.provide?.(MAP_ADMIN_SERVICE_KEY, admin) ?? (() => {}));
+      const typert = remoteCtx.get?.('typert') as
+        | { register(contribution: unknown): (() => void) | void }
+        | undefined;
+      const unregister = typert?.register(buildContribution());
+      if (typeof unregister === 'function') disposers.push(unregister);
+      return () => {
+        for (const dispose of disposers.reverse()) dispose();
+      };
+    });
+  } catch (error) {
+    console.warn(
+      `[dsh-map] settings backend skipped: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
 export function apply(ctx: PluginContext, config: MapPluginConfig = {}): () => void {
   const root = resolveRoot(config);
   const safeFs = createSafeFs(resolveSecurityConfig({ ...config.security, storeRoot: root }), {
@@ -132,6 +186,7 @@ export function apply(ctx: PluginContext, config: MapPluginConfig = {}): () => v
   try {
     disposers.push(ctx.tools.register(defineTool(createMapDefinition(store, toolConfig))));
     disposers.push(ctx.tools.register(defineTool(createNavDefinition(store, toolConfig))));
+    mountSettingsBackend(ctx, store, root);
     if (ctx.systemPrompt) {
       disposers.push(
         ctx.systemPrompt.section({

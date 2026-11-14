@@ -1,0 +1,255 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { MapAdmin } from '../src/host/admin.ts';
+import { MapAdminActions } from '../src/host/admin-actions.ts';
+import {
+  REMOTE_METHODS,
+  MAP_ADMIN_NAMESPACE,
+  MAP_ADMIN_SERVICE_KEY,
+  buildClientContribution,
+  buildContribution,
+} from '../src/host/admin-descriptors.ts';
+import { MapAdminService, createMapAdminService } from '../src/host/admin-remote.ts';
+import { MapAdminServiceBase } from '../src/host/admin-service.ts';
+import { MapStore } from '../src/map/store.ts';
+import { cleanup, fixture, tempDir } from './helpers.ts';
+
+async function seeded(): Promise<{ dir: string; store: MapStore }> {
+  const dir = await tempDir();
+  const store = new MapStore(dir);
+  const result = fixture('empty', { width: 8, height: 8, id: 'admin_map' });
+  await store.save(result.base, result);
+  return { dir, store };
+}
+
+test('admin overview and detail report store facts', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const admin = new MapAdmin(store, { rootLabel: 'test/maps', version: '9.9.9' });
+    const overview = await admin.overview();
+    assert.equal(overview.version, '9.9.9');
+    assert.equal(overview.root, 'test/maps');
+    assert.equal(overview.maps, 1);
+    assert.ok(overview.entities > 0);
+    assert.equal(overview.health.find((entry) => entry.id === 'store')?.ok, true);
+
+    const maps = await admin.maps();
+    assert.deepEqual(maps.map((map) => map.id), ['admin_map']);
+
+    const detail = await admin.detail('admin_map');
+    assert.equal(detail.id, 'admin_map');
+    assert.deepEqual(detail.size, [8, 8]);
+    assert.equal(detail.status, 'draft');
+    assert.match(detail.hash, /^sha256:/);
+    assert.equal(detail.dyn.present, false);
+    assert.ok(detail.validation.pass > 0);
+    assert.deepEqual(detail.conflicts, []);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('admin preview returns SVG without writing files', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const admin = new MapAdmin(store);
+    const preview = await admin.preview('admin_map', 'top_down');
+    assert.equal(preview.map_id, 'admin_map');
+    assert.equal(preview.view, 'top_down');
+    assert.ok(preview.width > 0);
+    assert.match(preview.svg, /^<svg /);
+    assert.ok(preview.primitives > 0);
+    // Unknown views fall back to the inferred default instead of throwing.
+    const fallback = await admin.preview('admin_map', 'not-a-view');
+    assert.ok(fallback.view.length > 0);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('import plan validates then commits exactly once', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const csv = join(dir, 'input.csv');
+    await writeFile(csv, '###\n#.#\n###\n');
+    const actions = new MapAdminActions(store);
+
+    const plan = await actions.planImport({
+      source: 'csv',
+      path: csv,
+      map_id: 'imported_map',
+      name: 'Imported',
+    });
+    assert.equal(plan.map_exists, false);
+    assert.ok(plan.steps.some((step) => step.step === 'parse-source'));
+    assert.ok(plan.steps.some((step) => step.detail.includes('parse-source') === false));
+
+    const result = await actions.commitImport(plan.plan_id);
+    assert.equal(result.map_id, 'imported_map');
+    assert.ok(result.entities >= 0);
+    const loaded = await store.load('imported_map');
+    assert.equal(loaded.base.id, 'imported_map');
+
+    await assert.rejects(
+      () => actions.commitImport(plan.plan_id),
+      /already used/,
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('import plan reports a bad source in its warnings', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const actions = new MapAdminActions(store);
+    const plan = await actions.planImport({
+      source: 'csv',
+      path: join(dir, 'missing.csv'),
+      map_id: 'nope',
+    });
+    assert.ok(plan.warnings.length > 0);
+    await assert.rejects(() => actions.commitImport(plan.plan_id));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('rollback reports honestly when no version snapshot exists', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const actions = new MapAdminActions(store);
+    const targets = await actions.rollbackTargets('admin_map');
+    assert.equal(targets.length, 1);
+    assert.equal(targets[0]?.note, 'current version');
+
+    const same = await actions.rollback('admin_map', targets[0]!.hash);
+    assert.equal(same.restored, false);
+    assert.equal(same.reason, 'already at this version');
+
+    const other = await actions.rollback('admin_map', `sha256:${'0'.repeat(64)}`);
+    assert.equal(other.restored, false);
+    assert.match(other.reason ?? '', /version history is not stored/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('freeze writes a freeze hash for the current version', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const actions = new MapAdminActions(store);
+    const frozen = await actions.freeze('admin_map', 'test');
+    assert.match(frozen.freeze_hash, /^sha256:/);
+    const loaded = await store.load('admin_map');
+    assert.equal(loaded.base.meta.status, 'completed');
+    assert.equal(loaded.base.meta.completed_by, 'test');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('selfcheck reports store and nav entries', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const admin = new MapAdmin(store);
+    const report = await admin.selfcheck();
+    assert.equal(report.ok, true);
+    assert.deepEqual(
+      report.entries.map((entry) => entry.id),
+      ['store', 'hash', 'nav'],
+    );
+    assert.ok(report.entries.every((entry) => entry.status !== 'fail'));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('remote descriptors cover the whole settings API', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const contribution = buildContribution();
+    assert.equal(contribution.face, 'host');
+    assert.equal(contribution.package, 'dsh-map');
+    assert.equal(contribution.invocations.length, REMOTE_METHODS.length);
+    assert.deepEqual(
+      contribution.invocations.map((entry) => entry.method).sort(),
+      [...REMOTE_METHODS].sort(),
+    );
+    for (const entry of contribution.invocations) {
+      assert.equal(entry.service, 'mapAdmin');
+      assert.equal(entry.namespace, 'mapAdmin');
+      assert.equal(entry.invocation.kind, 'direct');
+      assert.equal(entry.id, `dsh-map#mapAdmin/${entry.method}`);
+      assert.equal(entry.result.mode, 'strict');
+      // The registry validates every codec at registration time.
+      assert.equal(typeof entry.result.create().parse, 'function');
+      for (const parameter of entry.parameters) {
+        assert.equal(parameter.source, 'json');
+        assert.equal(parameter.wire, parameter.name);
+        assert.equal(typeof parameter.codec.create().parse, 'function');
+      }
+    }
+
+    const client = buildClientContribution();
+    assert.equal(client.package, contribution.package);
+    assert.deepEqual(client.descriptors.map((entry) => entry.method), [...REMOTE_METHODS]);
+
+    // Optional parameters must be declared, or the gateway rejects the call.
+    const card = contribution.invocations.find((entry) => entry.method === 'card');
+    assert.deepEqual(
+      card?.parameters.map((parameter) => [parameter.name, parameter.acceptsUndefined === true]),
+      [['mapId', false], ['scope', true]],
+    );
+
+    const service = new MapAdminServiceBase(store);
+    assert.equal((await service.overview()).maps, 1);
+    assert.match(await service.card('admin_map', 'brief'), /^\[MAP admin_map/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('remote receiver binds its own service key and namespace', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const service = createMapAdminService(store, { rootLabel: 'test/maps' });
+
+    // The binding is what the Gateway validates on every dispatch: `service`
+    // must be the live instance, and the key/namespace must match the
+    // descriptor registration.
+    assert.equal(service.typertRemote.service, service);
+    assert.equal(service.typertRemote.serviceKey, MAP_ADMIN_SERVICE_KEY);
+    assert.equal(service.typertRemote.namespace, MAP_ADMIN_NAMESPACE);
+    assert.equal(Object.isFrozen(service.typertRemote), true);
+
+    assert.equal((await service.overview()).maps, 1);
+    const listed = await service.maps();
+    assert.deepEqual(listed.map((map) => map.id), ['admin_map']);
+    assert.equal((await service.detail('admin_map')).id, 'admin_map');
+    assert.match(await service.card('admin_map'), /^\[MAP admin_map/);
+    assert.match((await service.preview('admin_map')).svg, /^<svg /);
+    assert.deepEqual((await service.rollbackTargets('admin_map')).length, 1);
+    assert.equal((await service.selfcheck()).ok, true);
+
+    // Every exposed method is an ordinary prototype method reachable from the
+    // receiver, which is what the Gateway's `Reflect.get` needs. They live on
+    // the shared base class, so walking the chain is the real contract.
+    const findMethod = (method: string): unknown => {
+      let proto: object | null = MapAdminService.prototype;
+      while (proto !== null) {
+        const descriptor = Object.getOwnPropertyDescriptor(proto, method);
+        if (descriptor !== undefined) return descriptor.value;
+        proto = Object.getPrototypeOf(proto) as object | null;
+      }
+      return undefined;
+    };
+    for (const method of REMOTE_METHODS) {
+      assert.equal(typeof findMethod(method), 'function', `${method} must be a prototype method`);
+    }
+  } finally {
+    await cleanup(dir);
+  }
+});
