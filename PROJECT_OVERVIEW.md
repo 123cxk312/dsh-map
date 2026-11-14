@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**398 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**405 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section` 五标签页；两段式导入；模型下载与四点标定明确不在本轮。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
 
@@ -66,7 +66,7 @@ src/
   card/             Map Card V2（VIEW 元数据 + 投影覆盖）
   image/            stitch、grid、calibrate、characters、build、render、errors
   host/             设置页后端：admin（只读）、admin-actions（写）、admin-descriptors（Remote 描述符）、admin-remote（Gateway 接收者）、admin-service
-  client/           浏览器半侧：设置页、DOM helpers、DSH 环境类型
+  client/           浏览器半侧：设置页、wiring（槽位接线）、locales、DOM helpers、DSH 环境类型
   tool/             map / nav 定义与 helpers
   security/         SafeFs、PathPolicy、approval、audit、limits
   cli/mapforge.ts   全部 CLI 子命令
@@ -103,6 +103,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 视角层只做 canonical → 屏幕投影，不改 BASE/VAR/DYN/LOG；`RenderFrame` 仅由快照与显式选项决定，四视图共用同一套路线/实体/DYN 叠加。
 - 外部服务必须懒解析：`apply()` 不固化 `approval`，每次请求实时 `ctx.get('approval')`，避免晚挂载导致 `FS_APPROVAL_UNAVAILABLE`；服务缺失仍 fail closed。
 - 设置页 Remote 走 **strict 显式注册**，不用 `@Remote` 装饰器（TC39 语法，esbuild 与 Node 类型剥离都不支持）。描述符集中在 `admin-descriptors.ts`，Host 注册和浏览器 `$mount` 共用同一份；接收者只在实例上写 `typertRemote` 绑定，不依赖 Typert 运行时。
+- 设置页接线必须经 `ctx.slots.inject`：槽位由 `sidebar.settings` factory 声明，直接 `register` 会抛错并让整条导航静默消失。接线放在 `src/client/wiring.ts`（无 React 依赖），与 Remote 挂载完全解耦。
 - 设置页是 DOM-only：React 只作为宿主提供的组件外壳（`useRef` + `useEffect` 挂载 DOM 树），页面本身不建 React 组件树。
 - loader 行必须是裸包名 `dsh-map`：DSH 只对裸包名扫描 `dsh.client`，写成 `dsh-map/plugin` 会让浏览器半侧静默不加载。
 - 回滚不假装：BASE 不可原地修改且目前无版本快照，目标哈希不等于当前版本时返回 `restored:false` 并给出原因，UI 用「冻结当前版本」。
@@ -121,6 +122,16 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 历史回放不能还原当时的 VAR 激活快照。
 
 ## 8. 变更记录
+
+### 2026-11-14（修复）
+
+- **设置页导航条目不出现**（真实 Bug，不是设计）：原实现把 `settings.section` 的注册包在 `ctx.inject(['remote.mapAdmin'], …)` 里，且漏掉了 `ctx.slots.inject`。DSH 的 `SlotCore.register` 在槽位未声明时抛 `slot "settings.section" is not declared`，异常发生在 `apply` 内，导致整个导航条目静默消失；`$mount` 只是让它更难复现。
+- 修复：`src/client/wiring.ts` 用 `ctx.slots.inject(SECTION_SLOT, …)` 等声明后再注册，**分区注册与 Remote 挂载解耦**；Remote 失败只让页面显示「地图服务未连接 + 原因 + 重新检测」，条目仍在。
+- 页面改为懒取 Remote，具备 connecting / failed / ready 三态，不再可能停在「加载中…」。
+- 补齐 copy 与外观：`src/client/locales.ts`（`zh`/`en`，页面文案 + 导航标签），`settings.section.icon` 复用 `plugin/icon.svg`，导航位置 `order: 20`。
+- 新增 `tests/client-page.test.ts`：用带声明校验的 stub context 跑真实接线路径，断言「槽位未声明时不注册」「Remote 失败条目仍在」「三态可见」；`tests/client-bundle.test.ts` 改为断言 bundle 里确实存在 `slots.inject`，而非只做字符串黑名单。
+- B-10 加载性能测量从三次取最优改为五次取最优：全量并发下三次可能全部落在 I/O 抖动窗口，导致 405 套件偶发 265ms 误报。
+- 405 tests。
 
 ### 2026-11-14
 

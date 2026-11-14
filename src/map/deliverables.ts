@@ -206,13 +206,18 @@ export async function writeMapReadme(
 }
 
 /**
- * Best-of-three load measurement. A single cold load includes OS cache misses
- * and (under parallel test runs) unrelated I/O stalls, which made B-10 flaky
- * without measuring map-load performance at all.
+ * Best-of-five load measurement.
+ *
+ * A single cold load includes OS cache misses and unrelated I/O stalls; under a
+ * parallel full-suite run all three samples of the previous best-of-three could
+ * land in a stall window, which made B-10 report ~265ms for a map that loads in
+ * ~40ms on its own. More samples make at least one of them representative
+ * without weakening what the check is about: can this store load a map inside
+ * the budget.
  */
 async function measureLoadMs(store: MapStore, id: string): Promise<number> {
   let best = Number.POSITIVE_INFINITY;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const started = performance.now();
     await store.load(id);
     const elapsed = performance.now() - started;

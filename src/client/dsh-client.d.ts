@@ -28,13 +28,18 @@ declare namespace DshClient {
 
   interface Slots {
     register(options: SlotRegistration, component: unknown): () => void;
+    /**
+     * Run the callback once the named slot is declared by its owner, and again
+     * if a new owner declares it. Registering before that throws, so every
+     * external contributor must wait here instead of calling `register` first.
+     */
+    inject(key: string, callback: () => (() => void) | void): () => void;
   }
 
   interface Locale {
     bind(namespace: string): (key: string) => string;
     register(namespace: string, dictionaries: Record<string, Record<string, string>>): () => void;
   }
-
   interface RemoteFailure {
     readonly code: string;
     readonly message: string;

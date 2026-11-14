@@ -27,19 +27,24 @@ import {
  * Settings page root.
  *
  * One mutable view state plus a single `render()`; every interaction mutates
- * state and re-renders. Remote calls resolve to `RemoteResult`, so the small
- * `call()` helper turns an error branch into a thrown error at one place
- * instead of at every call site.
+ * state and re-renders. Remote calls resolve to `RemoteResult`, so `unwrap()`
+ * turns an error branch into a thrown error at one place instead of at every
+ * call site.
+ *
+ * The page does not own the Remote: the plugin passes a getter because the
+ * namespace is mounted asynchronously and may never arrive. That yields three
+ * honest states — connecting, failed (with the Host's reason), ready — instead
+ * of a panel stuck on "loading" forever.
  */
 
 type TabId = 'overview' | 'maps' | 'import' | 'history' | 'diagnostics';
 
-const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
-  { id: 'overview', label: '概览' },
-  { id: 'maps', label: '地图' },
-  { id: 'import', label: '导入' },
-  { id: 'history', label: '冲突 / 回滚' },
-  { id: 'diagnostics', label: '诊断' },
+const TABS: ReadonlyArray<{ id: TabId; key: string }> = [
+  { id: 'overview', key: 'overview.title' },
+  { id: 'maps', key: 'maps.title' },
+  { id: 'import', key: 'import.title' },
+  { id: 'history', key: 'history.title' },
+  { id: 'diagnostics', key: 'diagnostics.title' },
 ];
 
 interface ViewState {
@@ -56,6 +61,29 @@ interface ViewState {
   busy: boolean;
 }
 
+/** Connection state of the Remote namespace backing this page. */
+type LinkState =
+  | { readonly kind: 'connecting' }
+  | { readonly kind: 'failed'; readonly reason: string }
+  | { readonly kind: 'ready'; readonly remote: DshClient.MapRemote };
+
+/**
+ * Translate one key in this plugin's namespace.
+ *
+ * DSH binds a namespace per contributor and hands the bound function to the
+ * section component as the `t` prop. The page keeps one module-level binding
+ * because every render path needs it; the entry point installs it once.
+ */
+let translate: (key: string) => string = (key) => key;
+
+export function setTranslator(fn: (key: string) => string): void {
+  translate = fn;
+}
+
+function t(key: string): string {
+  return translate(key);
+}
+
 /** Unwrap one Remote result, throwing the Host's error when it failed. */
 async function unwrap<T>(pending: Promise<DshClient.RemoteResult<T>>): Promise<T> {
   const result = await pending;
@@ -64,31 +92,80 @@ async function unwrap<T>(pending: Promise<DshClient.RemoteResult<T>>): Promise<T
 }
 
 export class MapSettingsPage {
-  private readonly remote: DshClient.MapRemote;
+  private readonly resolveRemote: () => DshClient.MapRemote | undefined;
   private readonly root: HTMLElement;
   private state: ViewState = { tab: 'overview', maps: [], busy: false };
   private importSource: ImportRequest['source'] = 'csv';
   private rollbackTargets: RollbackTarget[] | undefined;
+  private linkState: LinkState = { kind: 'connecting' };
+  private mounted = false;
 
-  constructor(remote: DshClient.MapRemote) {
-    this.remote = remote;
+  constructor(resolveRemote: () => DshClient.MapRemote | undefined) {
+    this.resolveRemote = resolveRemote;
     this.root = el('div', { className: 'dsh-map-root' });
   }
 
   mount(): HTMLElement {
     injectStyle();
-    void this.load();
+    this.mounted = true;
+    this.syncLinkState();
     return this.root;
   }
 
   dispose(): void {
+    this.mounted = false;
     disposeStyle();
+  }
+
+  /** The plugin calls this once `$mount` resolved; the namespace may now appear. */
+  notifyRemoteReady(): void {
+    if (this.linkState.kind === 'failed') return;
+    this.syncLinkState();
+  }
+
+  /** The plugin calls this when the contribution could not be mounted at all. */
+  notifyRemoteFailed(reason: string): void {
+    this.linkState = { kind: 'failed', reason };
+    this.render();
+  }
+
+  /**
+   * Re-read the namespace and render the matching state.
+   *
+   * `$mount` is what makes the namespace resolvable, so a miss immediately
+   * after mounting is transient: the next notification asks again rather than
+   * declaring failure.
+   */
+  private syncLinkState(): void {
+    if (this.linkState.kind === 'failed') return;
+    const remote = this.resolveRemote();
+    if (remote === undefined) {
+      this.linkState = { kind: 'connecting' };
+      this.render();
+      return;
+    }
+    const wasReady = this.linkState.kind === 'ready';
+    this.linkState = { kind: 'ready', remote };
+    this.render();
+    if (!wasReady) void this.load();
+  }
+
+  /** Resolve the namespace, or fail loudly: callers only run in the ready state. */
+  private requireRemote(): DshClient.MapRemote {
+    const remote = this.resolveRemote();
+    if (remote === undefined) {
+      const error = new Error(t('state.failed'));
+      this.linkState = { kind: 'failed', reason: error.message };
+      throw error;
+    }
+    return remote;
   }
 
   private async load(): Promise<void> {
     await this.withBusy(async () => {
-      this.state.overview = await unwrap(this.remote.overview());
-      this.state.maps = await unwrap(this.remote.maps());
+      const remote = this.requireRemote();
+      this.state.overview = await unwrap(remote.overview());
+      this.state.maps = await unwrap(remote.maps());
     });
   }
 
@@ -109,7 +186,22 @@ export class MapSettingsPage {
   }
 
   private render(): void {
+    if (!this.mounted) return;
     clear(this.root);
+
+    // The link state decides the whole body: a page that cannot reach the Host
+    // says so, rather than rendering tabs that silently do nothing.
+    if (this.linkState.kind === 'failed') {
+      this.root.append(this.renderLinkFailure(this.linkState.reason));
+      return;
+    }
+    if (this.linkState.kind === 'connecting') {
+      this.root.append(
+        section(t('state.connecting'), [el('p', { className: 'dsh-map-row-label', text: '…' })]),
+      );
+      return;
+    }
+
     this.root.append(this.renderTabs());
     if (this.state.error !== undefined) this.root.append(errorLine(this.state.error));
     if (this.state.notice !== undefined) this.root.append(notice(this.state.notice));
@@ -132,6 +224,20 @@ export class MapSettingsPage {
     }
   }
 
+  /** A failed link keeps the nav entry: the user must see why nothing works. */
+  private renderLinkFailure(reason: string): HTMLElement {
+    return section(t('state.failed'), [
+      errorLine(reason),
+      el('p', { className: 'dsh-map-notice', text: t('state.failedHint') }),
+      el('div', { className: 'dsh-map-actions' }, [
+        button(t('state.retry'), () => {
+          this.linkState = { kind: 'connecting' };
+          this.render();
+        }),
+      ]),
+    ]);
+  }
+
   private renderTabs(): HTMLElement {
     return el(
       'nav',
@@ -139,7 +245,7 @@ export class MapSettingsPage {
       TABS.map((tab) =>
         el('button', {
           className: 'dsh-map-tab',
-          text: tab.label,
+          text: t(tab.key),
           type: 'button',
           disabled: this.state.busy && this.state.tab !== tab.id,
           onClick: () => {
@@ -157,16 +263,18 @@ export class MapSettingsPage {
 
   private renderOverview(): HTMLElement {
     const overview = this.state.overview;
-    if (overview === undefined) return section('概览', [el('p', { text: '加载中…' })]);
-    return section('概览', [
-      row('插件版本', overview.version),
-      row('Schema', overview.schema),
-      row('地图目录', overview.root),
-      row('地图数', String(overview.maps)),
-      row('实体数', String(overview.entities)),
-      row('DYN actors', String(overview.dyn_actors)),
-      row('LOG events', String(overview.log_events)),
-      row('归档天数', String(overview.archived_days)),
+    if (overview === undefined) {
+      return section(t('overview.title'), [el('p', { text: t('common.loading') })]);
+    }
+    return section(t('overview.title'), [
+      row(t('overview.version'), overview.version),
+      row(t('overview.schema'), overview.schema),
+      row(t('overview.root'), overview.root),
+      row(t('overview.maps'), String(overview.maps)),
+      row(t('overview.entities'), String(overview.entities)),
+      row(t('overview.dynActors'), String(overview.dyn_actors)),
+      row(t('overview.logEvents'), String(overview.log_events)),
+      row(t('overview.archivedDays'), String(overview.archived_days)),
       el(
         'div',
         { className: 'dsh-map-actions' },
@@ -182,67 +290,66 @@ export class MapSettingsPage {
   }
 
   private renderMaps(): HTMLElement {
-    const list = el(
-      'div',
-      { className: 'dsh-map-list' },
-      this.state.maps.map((map) =>
-        el('div', {
-          className: 'dsh-map-list-item',
-          text: `${map.id} v${map.version} ${map.size[0]}x${map.size[1]} ${map.name}`,
-          title: `${map.game} · ${map.status}`,
-          onClick: () => {
-            void this.selectMap(map.id);
-          },
-        }),
-      ),
-    );
+    const list =
+      this.state.maps.length === 0
+        ? el('p', { text: t('maps.empty') })
+        : el(
+            'div',
+            { className: 'dsh-map-list' },
+            this.state.maps.map((map) =>
+              el('div', {
+                className: 'dsh-map-list-item',
+                text: `${map.id} v${map.version} ${map.size[0]}x${map.size[1]} ${map.name}`,
+                title: `${map.game} · ${map.status}`,
+                onClick: () => {
+                  void this.selectMap(map.id);
+                },
+              }),
+            ),
+          );
     const detail = this.state.detail;
     const children: Child[] = [list];
     if (detail !== undefined) {
       children.push(
         section(detail.id, [
-          row('名称', detail.name),
-          row('游戏', detail.game),
-          row('版本', `v${detail.version} ${detail.status}`),
-          row('尺寸', `${detail.size[0]}x${detail.size[1]}`),
-          row('实体', String(detail.entities)),
-          row('content hash', detail.hash),
-          row('freeze hash', detail.freeze_hash ?? 'none'),
+          row(t('detail.name'), detail.name),
+          row(t('detail.game'), detail.game),
+          row(t('detail.version'), `v${detail.version} ${detail.status}`),
+          row(t('detail.size'), `${detail.size[0]}x${detail.size[1]}`),
+          row(t('detail.entities'), String(detail.entities)),
+          row(t('detail.contentHash'), detail.hash),
+          row(t('detail.freezeHash'), detail.freeze_hash ?? 'none'),
           row(
-            'DYN',
+            t('detail.dyn'),
             detail.dyn.present
               ? `rev=${detail.dyn.rev} actors=${detail.dyn.actors}`
               : 'none',
           ),
           row(
-            'LOG',
+            t('detail.log'),
             detail.log.present ? `${detail.log.events} events, ${detail.log.days} days` : 'none',
           ),
           row(
-            '校验',
+            t('detail.validation'),
             `pass=${detail.validation.pass} fail=${detail.validation.fail} skip=${detail.validation.skipped}`,
           ),
           ...(detail.validation.failures.length === 0
             ? []
-            : [errorLine(`失败项: ${detail.validation.failures.join(', ')}`)]),
-          el(
-            'div',
-            { className: 'dsh-map-actions' },
-            [
-              button('预览', () => {
-                void this.loadPreview(detail.id);
-              }),
-              button('刷新', () => {
-                void this.selectMap(detail.id);
-              }),
-            ],
-          ),
+            : [errorLine(`${t('detail.failures')}: ${detail.validation.failures.join(', ')}`)]),
+          el('div', { className: 'dsh-map-actions' }, [
+            button(t('detail.preview'), () => {
+              void this.loadPreview(detail.id);
+            }),
+            button(t('detail.refresh'), () => {
+              void this.selectMap(detail.id);
+            }),
+          ]),
         ]),
       );
     }
     if (this.state.preview !== undefined) {
       children.push(
-        section(`预览 · ${this.state.preview.view}`, [
+        section(`${t('detail.previewTitle')} · ${this.state.preview.view}`, [
           el(
             'div',
             {
@@ -259,13 +366,13 @@ export class MapSettingsPage {
         ]),
       );
     }
-    return section('地图', children);
+    return section(t('maps.title'), children);
   }
 
   private async selectMap(mapId: string): Promise<void> {
     await this.withBusy(async () => {
       this.state.selected = mapId;
-      this.state.detail = await unwrap(this.remote.detail(mapId));
+      this.state.detail = await unwrap(this.requireRemote().detail(mapId));
       this.state.preview = undefined;
       this.state.importPlan = undefined;
       this.rollbackTargets = undefined;
@@ -274,7 +381,7 @@ export class MapSettingsPage {
 
   private async loadPreview(mapId: string): Promise<void> {
     await this.withBusy(async () => {
-      this.state.preview = await unwrap(this.remote.preview(mapId));
+      this.state.preview = await unwrap(this.requireRemote().preview(mapId));
     });
   }
 
@@ -293,7 +400,7 @@ export class MapSettingsPage {
     }
     const pathInput = el('input', {
       className: 'dsh-map-input',
-      placeholder: 'input/file.csv 或截图目录',
+      placeholder: t('import.pathPlaceholder'),
     });
     const idInput = el('input', {
       className: 'dsh-map-input',
@@ -301,79 +408,80 @@ export class MapSettingsPage {
     });
     const nameInput = el('input', {
       className: 'dsh-map-input',
-      placeholder: '显示名称（可选）',
+      placeholder: t('import.namePlaceholder'),
     });
 
     const plan = this.state.importPlan;
     const children: Child[] = [
+      el('p', { className: 'dsh-map-row-label', text: t('import.hint') }),
       el('div', { className: 'dsh-map-actions' }, [sourceInput, pathInput, idInput, nameInput]),
-      el(
-        'div',
-        { className: 'dsh-map-actions' },
-        [
-          button(
-            '校验并计划',
-            () => {
-              void this.planImport({
-                source: this.importSource,
-                path: pathInput.value,
-                map_id: idInput.value,
-                ...(nameInput.value.length === 0 ? {} : { name: nameInput.value }),
-              });
-            },
-            { disabled: this.state.busy },
-          ),
-        ],
-      ),
+      el('div', { className: 'dsh-map-actions' }, [
+        button(
+          t('import.plan'),
+          () => {
+            void this.planImport({
+              source: this.importSource,
+              path: pathInput.value,
+              map_id: idInput.value,
+              ...(nameInput.value.length === 0 ? {} : { name: nameInput.value }),
+            });
+          },
+          { disabled: this.state.busy },
+        ),
+      ]),
     ];
     if (plan !== undefined) {
       children.push(
-        section(`导入计划 ${plan.map_exists ? '（覆盖现有地图）' : '（新建地图）'}`, [
-          ...plan.steps.map((step) => row(step.step, step.detail)),
-          ...(plan.warnings.length === 0
-            ? []
-            : [notice(`警告: ${plan.warnings.join('; ')}`)]),
-          el('div', { className: 'dsh-map-actions' }, [
-            button('确认写入', () => {
-              void this.commitImport(plan.plan_id);
-            }),
-            button('取消', () => {
-              this.state = { ...this.state, importPlan: undefined };
-              this.render();
-            }),
-          ]),
-        ]),
+        section(
+          `${t('import.planTitle')} ${plan.map_exists ? t('import.overwrites') : t('import.creates')}`,
+          [
+            ...plan.steps.map((step) => row(step.step, step.detail)),
+            ...(plan.warnings.length === 0
+              ? []
+              : [notice(`${t('import.warnings')}: ${plan.warnings.join('; ')}`)]),
+            el('div', { className: 'dsh-map-actions' }, [
+              button(t('import.commit'), () => {
+                void this.commitImport(plan.plan_id);
+              }),
+              button(t('import.cancel'), () => {
+                this.state = { ...this.state, importPlan: undefined };
+                this.render();
+              }),
+            ]),
+          ],
+        ),
       );
     }
-    return section('导入', children);
+    return section(t('import.title'), children);
   }
 
   private async planImport(request: ImportRequest): Promise<void> {
     await this.withBusy(async () => {
-      this.state.importPlan = await unwrap(this.remote.planImport(request));
+      this.state.importPlan = await unwrap(this.requireRemote().planImport(request));
     });
   }
 
   private async commitImport(planId: string): Promise<void> {
     await this.withBusy(async () => {
-      const result: ImportResult = await unwrap(this.remote.commitImport(planId));
+      const remote = this.requireRemote();
+      const result: ImportResult = await unwrap(remote.commitImport(planId));
       this.state.importPlan = undefined;
-      this.state.notice = `已写入 ${result.map_id} v${result.version}（${result.entities} 实体）`;
-      this.state.maps = await unwrap(this.remote.maps());
-      this.state.overview = await unwrap(this.remote.overview());
+      this.state.notice = `${result.map_id} v${result.version} · ${result.entities} ${t('import.entities')}`;
+      this.state.maps = await unwrap(remote.maps());
+      this.state.overview = await unwrap(remote.overview());
     });
   }
 
   private renderHistory(): HTMLElement {
     const detail = this.state.detail;
     if (detail === undefined) {
-      return section('冲突 / 回滚', [el('p', { text: '先在“地图”页选择一张地图。' })]);
+      return section(t('history.title'), [el('p', { text: t('history.pickMap') })]);
     }
     const children: Child[] = [];
     children.push(
-      section(`DYN 冲突 · ${detail.id}`, [
+      section(`${t('history.conflicts')} · ${detail.id}`, [
         ...(detail.conflicts.length === 0
-          ? [el('p', { text: '没有记录到冲突。' })]
+          ? [el('p', { text: t('history.noConflicts') })]
           : detail.conflicts.map((conflict) =>
               row(
                 `${conflict.actor_id ?? '*'} @${conflict.created_at.toFixed(0)}`,
@@ -383,15 +491,13 @@ export class MapSettingsPage {
       ]),
     );
     children.push(
-      section('版本与回滚', [
-        el('p', {
-          text: 'BASE 版本一旦 completed 即不可原地修改。当前格式只保存当前版本；只有存在版本快照时才能回滚。',
-        }),
+      section(t('history.versions'), [
+        el('p', { className: 'dsh-map-row-label', text: t('history.immutable') }),
         el('div', { className: 'dsh-map-actions' }, [
-          button('查看可回滚版本', () => {
+          button(t('history.targets'), () => {
             void this.loadRollbackTargets(detail.id);
           }),
-          button('冻结当前版本', () => {
+          button(t('history.freeze'), () => {
             void this.freeze(detail.id);
           }),
         ]),
@@ -400,13 +506,13 @@ export class MapSettingsPage {
     const targets = this.rollbackTargets;
     if (targets !== undefined) {
       children.push(
-        section('可回滚目标', [
+        section(t('history.targetsTitle'), [
           ...targets.map((target) =>
             el('div', { className: 'dsh-map-list-item' }, [
               el('span', {
                 text: `v${target.version} ${target.status} ${target.hash.slice(0, 19)}…`,
               }),
-              button('回滚到此版本', () => {
+              button(t('history.rollbackTo'), () => {
                 void this.rollback(detail.id, target.hash);
               }),
             ]),
@@ -414,47 +520,49 @@ export class MapSettingsPage {
         ]),
       );
     }
-    return section('冲突 / 回滚', children);
+    return section(t('history.title'), children);
   }
 
   private async loadRollbackTargets(mapId: string): Promise<void> {
     await this.withBusy(async () => {
-      this.rollbackTargets = await unwrap(this.remote.rollbackTargets(mapId));
+      this.rollbackTargets = await unwrap(this.requireRemote().rollbackTargets(mapId));
     });
   }
 
   private async rollback(mapId: string, hash: string): Promise<void> {
     await this.withBusy(async () => {
-      const result: RollbackResult = await unwrap(this.remote.rollback(mapId, hash));
+      const remote = this.requireRemote();
+      const result: RollbackResult = await unwrap(remote.rollback(mapId, hash));
       this.state.notice = result.restored
-        ? `已回滚到 v${result.to_version}`
-        : `未回滚: ${result.reason ?? 'unknown'}`;
-      this.state.detail = await unwrap(this.remote.detail(mapId));
+        ? `${t('history.rolledBack')} v${result.to_version}`
+        : `${t('history.notRestored')} ${result.reason ?? 'unknown'}`;
+      this.state.detail = await unwrap(remote.detail(mapId));
     });
   }
 
   private async freeze(mapId: string): Promise<void> {
     await this.withBusy(async () => {
-      const result = await unwrap(this.remote.freeze(mapId, 'settings'));
-      this.state.notice = `已冻结 ${result.map_id} freeze=${result.freeze_hash.slice(0, 19)}…`;
-      this.state.detail = await unwrap(this.remote.detail(mapId));
+      const remote = this.requireRemote();
+      const result = await unwrap(remote.freeze(mapId, 'settings'));
+      this.state.notice = `${t('history.frozen')} ${result.map_id} freeze=${result.freeze_hash.slice(0, 19)}…`;
+      this.state.detail = await unwrap(remote.detail(mapId));
     });
   }
 
   private async runSelfCheck(): Promise<void> {
     await this.withBusy(async () => {
-      this.state.selfcheck = await unwrap(this.remote.selfcheck());
+      this.state.selfcheck = await unwrap(this.requireRemote().selfcheck());
     });
   }
 
   private renderDiagnostics(): HTMLElement {
     const report = this.state.selfcheck;
     if (report === undefined) {
-      return section('诊断', [
-        el('p', { text: '运行 selfcheck 检查存储、哈希与导航性能。' }),
+      return section(t('diagnostics.title'), [
+        el('p', { className: 'dsh-map-row-label', text: t('diagnostics.hint') }),
         el('div', { className: 'dsh-map-actions' }, [
           button(
-            '运行 selfcheck',
+            t('diagnostics.run'),
             () => {
               void this.runSelfCheck();
             },
@@ -463,8 +571,8 @@ export class MapSettingsPage {
         ]),
       ]);
     }
-    return section('诊断', [
-      row('结果', report.ok ? 'ok' : 'fail'),
+    return section(t('diagnostics.title'), [
+      row(t('diagnostics.result'), report.ok ? 'ok' : 'fail'),
       ...report.entries.map((entry) =>
         el('div', { className: 'dsh-map-row' }, [
           el('span', { className: 'dsh-map-row-label', text: entry.id }),
@@ -479,7 +587,7 @@ export class MapSettingsPage {
       ),
       el('div', { className: 'dsh-map-actions' }, [
         button(
-          '重新运行',
+          t('diagnostics.rerun'),
           () => {
             void this.runSelfCheck();
           },

@@ -531,7 +531,6 @@ dsh web --no-open
 ```
 
 > 行名必须是**裸包名**（`dsh-map`）：DSH 只对裸包名的 loader 行扫描 `dsh.client` 并加载浏览器半侧。写成 `dsh-map/plugin` 时主机侧仍能启动，但设置页不会出现。
-
 配置还支持 `security`，可覆盖 `mode`、`roots`、`deny`、`limits`、`audit` 等安全字段。默认读取需要 DSH approval；缺少 approval 时 fail closed，不会静默放宽权限。
 
 ### 设置页（G7）
@@ -553,6 +552,8 @@ Host 侧暴露为 Typert Remote 命名空间 `mapAdmin`，走**显式 strict 注
 - 描述符集中在 `src/host/admin-descriptors.ts`，Host 注册与浏览器 `$mount` 共用同一份，端点名、参数顺序、结果 codec 不会漂移。
 - `src/host/admin-remote.ts` 的 `MapAdminService` 在实例上带 `typertRemote` 绑定；Gateway 每次派发都会校验 `service === instance`、`serviceKey`、`namespace`。
 - 浏览器侧方法返回 `RemoteResult<T>`（`{ok,value}` / `{ok,error}`），页面在一处解包。
+
+注册顺序有一条硬规则：**必须用 `ctx.slots.inject('settings.section', …)` 等槽位被声明**，直接 `ctx.slots.register` 会抛 `slot "settings.section" is not declared`，而该异常发生在 `apply` 内，会让整个导航条目静默消失。接线逻辑因此独立在 `src/client/wiring.ts`（不依赖 React，可在 Node 里测），并且分区注册与 Remote 挂载**互不依赖**——Remote 失败只让页面显示「地图服务未连接」，不影响条目存在。
 
 导入是两段式：`planImport` 不写盘，只解析源文件并登记 15 分钟、单次使用的内存票据；`commitImport` 重新解析后写入。路径永远相对已批准的输入 root，由 `SafeFs` 做边界检查。
 
@@ -677,11 +678,12 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5：DYN/VAR/LOG V2 已完成；LOG 轮转/压缩已完成。M6 已完成核心视角层（`ViewProfile` / `RenderFrame` / 六视图 / `mapforge view`）、Map Card V2 与单文件 HTML viewer；`grid_fp` / `point_click` 投影与 `nav({op:"interact"})` 交互查询已完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。
-- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 398 tests。
-- G7 设置页已完成：Host 侧 `mapAdmin` Remote（`overview/maps/detail/card/preview/planImport/commitImport/rollbackTargets/rollback/freeze/selfcheck`），浏览器侧 `settings.section` 五个标签页，两段式导入，诚实的回滚语义；模型下载明确留到 G8，页面不渲染占位。`npm run build` 产出 `lib/client.js`（约 26 KB），不引入 tsdown。
+- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 405 tests。
+- G7 设置页已完成：Host 侧 `mapAdmin` Remote（`overview/maps/detail/card/preview/planImport/commitImport/rollbackTargets/rollback/freeze/selfcheck`），浏览器侧 `settings.section` 五个标签页，两段式导入，诚实的回滚语义；模型下载明确留到 G8，页面不渲染占位。`npm run build` 产出 `lib/client.js`（约 36 KB），不引入 tsdown。
+- 修复设置页导航条目不出现：`settings.section` 必须经 `ctx.slots.inject` 等槽位声明后再注册，否则 `SlotCore.register` 抛错并让整个条目静默消失；同时把分区注册与 Remote 挂载解耦，Remote 失败只让页面显示「地图服务未连接」。接线逻辑独立到 `src/client/wiring.ts`，并新增 `tests/client-page.test.ts` 用带声明校验的 stub context 跑真实接线路径。导航位置 `order: 20`，补齐 `settings.section.icon` 与 `zh`/`en` 文案。
 - 既有地图的 `validation.json` 已统一重算到 B-26；无日志时 B-26 为 skip。`validation.json` / `README.md` / `preview.*` 不进入 `files_hash`，静态 hash 未变。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
-- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 398 tests。
+- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 405 tests。
 
 ## 安全 / 文件访问（Security / file access）
 

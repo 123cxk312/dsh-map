@@ -161,8 +161,11 @@
 ### DSH 插件半侧（易错点）
 
 - **loader 行必须是裸包名 `dsh-map`**。DSH 只对裸包名的 loader 行扫描 `dsh.client`；写成 `dsh-map/plugin` 时主机侧照常启动，但浏览器半侧静默不加载，设置页永远不出现。
+- **注册槽位前必须 `ctx.slots.inject(key, …)`**。槽位由 owner factory 的 `children` 表声明，`SlotCore.register` 在未声明时抛 `slot "…" is not declared`；异常发生在 `apply` 内会让整条导航**静默消失**。已踩过一次（`settings.section`），接线逻辑现在独立在 `src/client/wiring.ts`。
 - **Remote 用 strict 显式注册**：`ctx.typert.register({package, face:'host', schemas, model, invocations})` + `ctx.remote.$mount({package, descriptors})`。不要用 `@Remote` 装饰器——TC39 装饰器语法，esbuild 和 Node 的类型剥离都会拒绝。
 - 端点描述符只有一份，放在 `src/host/admin-descriptors.ts`；Host 注册和浏览器 `$mount` 必须共用它，否则端点名/参数顺序/结果 codec 会静默漂移。
+- **分区注册不得依赖 Remote**。Remote 是否可用是运行时条件，只能决定页面内容（三态：connecting / failed / ready），不能决定导航条目是否存在。
+- 浏览器半侧的字符串一律走 `src/client/locales.ts`；漏 key 会渲染出裸 key（例如导航显示 `nav`）。`tests/client-page.test.ts` 会检查每个用到的 key 在 `zh`/`en` 都存在。
 - Gateway 每次派发都会校验 `typertRemote.service === instance`、`serviceKey`、`namespace`；`admin-remote.ts` 自己写绑定，不引入 `TypertRemoteService`。
 - 浏览器侧 Remote 方法返回 `RemoteResult<T>`（`{ok,value}` / `{ok,error}`），不是裸值；解包集中在一处（`settings-page.ts` 的 `unwrap`）。
 - 设置页是 DOM-only：React 仅作为宿主提供的组件外壳，不要为它引入 JSX 或 `@types/react`。
