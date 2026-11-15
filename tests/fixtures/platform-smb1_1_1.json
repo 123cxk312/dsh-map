@@ -1,0 +1,7263 @@
+{
+  "note": "Extracted from maps/smb1_1_1/base.json so the platform reference route can be asserted without a generated map library. Regenerate with: node tools/extract-platform-fixture.mjs",
+  "id": "smb1_1_1",
+  "size": [
+    191,
+    15
+  ],
+  "profile": {
+    "perspective": "side_view",
+    "movement": "platformer",
+    "gravity": true,
+    "abilities": [
+      "jump",
+      "run"
+    ],
+    "interaction": "proximity",
+    "view": "side_view",
+    "canonical": "world2d"
+  },
+  "rules": {
+    "movement": "platformer",
+    "gravity": true,
+    "corner_cutting": false,
+    "abilities": [
+      "jump",
+      "run"
+    ]
+  },
+  "spawns": [
+    {
+      "id": "S1",
+      "pos": [
+        2,
+        12
+      ],
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    }
+  ],
+  "objectives": [
+    {
+      "id": "G1",
+      "pos": [
+        184,
+        12
+      ],
+      "kind": "goal",
+      "name": "flagpole",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    }
+  ],
+  "platforms": [
+    {
+      "id": "PLAT_1",
+      "pos": [
+        0,
+        13
+      ],
+      "size": [
+        15,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_2",
+      "pos": [
+        3,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_3",
+      "pos": [
+        7,
+        9
+      ],
+      "size": [
+        5,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_4",
+      "pos": [
+        9,
+        5
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_5",
+      "pos": [
+        15,
+        11
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_6",
+      "pos": [
+        17,
+        13
+      ],
+      "size": [
+        8,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_7",
+      "pos": [
+        25,
+        10
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_8",
+      "pos": [
+        27,
+        13
+      ],
+      "size": [
+        6,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_9",
+      "pos": [
+        33,
+        9
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_10",
+      "pos": [
+        35,
+        13
+      ],
+      "size": [
+        9,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_11",
+      "pos": [
+        44,
+        9
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_12",
+      "pos": [
+        46,
+        13
+      ],
+      "size": [
+        10,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_13",
+      "pos": [
+        51,
+        8
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_14",
+      "pos": [
+        58,
+        13
+      ],
+      "size": [
+        13,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_15",
+      "pos": [
+        63,
+        9
+      ],
+      "size": [
+        3,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_16",
+      "pos": [
+        66,
+        5
+      ],
+      "size": [
+        7,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_17",
+      "pos": [
+        74,
+        13
+      ],
+      "size": [
+        45,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_18",
+      "pos": [
+        76,
+        5
+      ],
+      "size": [
+        4,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_19",
+      "pos": [
+        79,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_20",
+      "pos": [
+        85,
+        9
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_21",
+      "pos": [
+        91,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_22",
+      "pos": [
+        94,
+        5
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_23",
+      "pos": [
+        94,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_24",
+      "pos": [
+        97,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_25",
+      "pos": [
+        103,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_26",
+      "pos": [
+        106,
+        5
+      ],
+      "size": [
+        3,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_27",
+      "pos": [
+        113,
+        5
+      ],
+      "size": [
+        4,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_28",
+      "pos": [
+        114,
+        9
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_29",
+      "pos": [
+        119,
+        12
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_30",
+      "pos": [
+        120,
+        11
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_31",
+      "pos": [
+        121,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_32",
+      "pos": [
+        122,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_33",
+      "pos": [
+        123,
+        13
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_34",
+      "pos": [
+        125,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_35",
+      "pos": [
+        126,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_36",
+      "pos": [
+        127,
+        11
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_37",
+      "pos": [
+        128,
+        12
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_38",
+      "pos": [
+        129,
+        13
+      ],
+      "size": [
+        4,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_39",
+      "pos": [
+        133,
+        12
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_40",
+      "pos": [
+        134,
+        11
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_41",
+      "pos": [
+        135,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_42",
+      "pos": [
+        136,
+        9
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_43",
+      "pos": [
+        140,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_44",
+      "pos": [
+        141,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_45",
+      "pos": [
+        142,
+        11
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_46",
+      "pos": [
+        143,
+        12
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_47",
+      "pos": [
+        144,
+        13
+      ],
+      "size": [
+        4,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_48",
+      "pos": [
+        148,
+        11
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_49",
+      "pos": [
+        150,
+        13
+      ],
+      "size": [
+        14,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_50",
+      "pos": [
+        153,
+        9
+      ],
+      "size": [
+        4,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_51",
+      "pos": [
+        164,
+        11
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_52",
+      "pos": [
+        166,
+        12
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_53",
+      "pos": [
+        167,
+        11
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_54",
+      "pos": [
+        168,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_55",
+      "pos": [
+        169,
+        9
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_56",
+      "pos": [
+        170,
+        8
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_57",
+      "pos": [
+        171,
+        7
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_58",
+      "pos": [
+        172,
+        6
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_59",
+      "pos": [
+        173,
+        5
+      ],
+      "size": [
+        2,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_60",
+      "pos": [
+        175,
+        13
+      ],
+      "size": [
+        8,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_61",
+      "pos": [
+        183,
+        12
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_62",
+      "pos": [
+        184,
+        13
+      ],
+      "size": [
+        3,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_63",
+      "pos": [
+        187,
+        10
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_64",
+      "pos": [
+        188,
+        8
+      ],
+      "size": [
+        3,
+        1
+      ],
+      "kind": "platform",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "id": "PLAT_65",
+      "pos": [
+        189,
+        13
+      ],
+      "size": [
+        1,
+        1
+      ],
+      "kind": "ground",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.9857101118055241,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    }
+  ],
+  "jumpLinks": [
+    {
+      "from": "PLAT_1",
+      "to": "PLAT_5",
+      "type": "jump",
+      "dx": 1,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_1",
+      "to": "PLAT_6",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_2",
+      "to": "PLAT_1",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_2",
+      "to": "PLAT_3",
+      "type": "jump",
+      "dx": 4,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_3",
+      "to": "PLAT_1",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_3",
+      "to": "PLAT_2",
+      "type": "jump",
+      "dx": 4,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_3",
+      "to": "PLAT_5",
+      "type": "drop",
+      "dx": 4,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_4",
+      "to": "PLAT_1",
+      "type": "drop",
+      "dx": 0,
+      "dy": -8,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_4",
+      "to": "PLAT_3",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_5",
+      "to": "PLAT_1",
+      "type": "drop",
+      "dx": 1,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_5",
+      "to": "PLAT_3",
+      "type": "jump",
+      "dx": 4,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_5",
+      "to": "PLAT_6",
+      "type": "drop",
+      "dx": 1,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_6",
+      "to": "PLAT_1",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_6",
+      "to": "PLAT_5",
+      "type": "jump",
+      "dx": 1,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_6",
+      "to": "PLAT_7",
+      "type": "jump",
+      "dx": 1,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_7",
+      "to": "PLAT_6",
+      "type": "drop",
+      "dx": 1,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_7",
+      "to": "PLAT_8",
+      "type": "drop",
+      "dx": 1,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_8",
+      "to": "PLAT_7",
+      "type": "jump",
+      "dx": 1,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_8",
+      "to": "PLAT_9",
+      "type": "jump",
+      "dx": 1,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_9",
+      "to": "PLAT_8",
+      "type": "drop",
+      "dx": 1,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_9",
+      "to": "PLAT_10",
+      "type": "drop",
+      "dx": 1,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_10",
+      "to": "PLAT_9",
+      "type": "jump",
+      "dx": 1,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_10",
+      "to": "PLAT_11",
+      "type": "jump",
+      "dx": 1,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_11",
+      "to": "PLAT_10",
+      "type": "drop",
+      "dx": 1,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_11",
+      "to": "PLAT_12",
+      "type": "drop",
+      "dx": 1,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_12",
+      "to": "PLAT_11",
+      "type": "jump",
+      "dx": 1,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_12",
+      "to": "PLAT_14",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_13",
+      "to": "PLAT_12",
+      "type": "drop",
+      "dx": 0,
+      "dy": -5,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_14",
+      "to": "PLAT_12",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_14",
+      "to": "PLAT_17",
+      "type": "jump",
+      "dx": 4,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_15",
+      "to": "PLAT_14",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_15",
+      "to": "PLAT_16",
+      "type": "jump",
+      "dx": 1,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_16",
+      "to": "PLAT_14",
+      "type": "drop",
+      "dx": 0,
+      "dy": -8,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_16",
+      "to": "PLAT_15",
+      "type": "drop",
+      "dx": 1,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_16",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 2,
+      "dy": -8,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_16",
+      "to": "PLAT_18",
+      "type": "jump",
+      "dx": 4,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_17",
+      "to": "PLAT_14",
+      "type": "jump",
+      "dx": 4,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_17",
+      "to": "PLAT_29",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_17",
+      "to": "PLAT_30",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_17",
+      "to": "PLAT_31",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_17",
+      "to": "PLAT_32",
+      "type": "jump",
+      "dx": 4,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_18",
+      "to": "PLAT_16",
+      "type": "jump",
+      "dx": 4,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_18",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -8,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_18",
+      "to": "PLAT_19",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_19",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_20",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_20",
+      "to": "PLAT_21",
+      "type": "jump",
+      "dx": 5,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_21",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_21",
+      "to": "PLAT_20",
+      "type": "jump",
+      "dx": 5,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_21",
+      "to": "PLAT_22",
+      "type": "jump",
+      "dx": 3,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_21",
+      "to": "PLAT_23",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_22",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -8,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_22",
+      "to": "PLAT_21",
+      "type": "drop",
+      "dx": 3,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_22",
+      "to": "PLAT_23",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_22",
+      "to": "PLAT_24",
+      "type": "drop",
+      "dx": 3,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_23",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_23",
+      "to": "PLAT_21",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_23",
+      "to": "PLAT_24",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_24",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_24",
+      "to": "PLAT_22",
+      "type": "jump",
+      "dx": 3,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_24",
+      "to": "PLAT_23",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_25",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_25",
+      "to": "PLAT_26",
+      "type": "jump",
+      "dx": 3,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_26",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -8,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_26",
+      "to": "PLAT_25",
+      "type": "drop",
+      "dx": 3,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_26",
+      "to": "PLAT_27",
+      "type": "jump",
+      "dx": 5,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_27",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -8,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_27",
+      "to": "PLAT_26",
+      "type": "jump",
+      "dx": 5,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_27",
+      "to": "PLAT_28",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_27",
+      "to": "PLAT_29",
+      "type": "drop",
+      "dx": 3,
+      "dy": -7,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_27",
+      "to": "PLAT_30",
+      "type": "drop",
+      "dx": 4,
+      "dy": -6,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_27",
+      "to": "PLAT_31",
+      "type": "drop",
+      "dx": 5,
+      "dy": -5,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_28",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_28",
+      "to": "PLAT_29",
+      "type": "drop",
+      "dx": 4,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_28",
+      "to": "PLAT_30",
+      "type": "drop",
+      "dx": 5,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_29",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_29",
+      "to": "PLAT_28",
+      "type": "jump",
+      "dx": 4,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_29",
+      "to": "PLAT_30",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_29",
+      "to": "PLAT_31",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_29",
+      "to": "PLAT_32",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_30",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_30",
+      "to": "PLAT_28",
+      "type": "jump",
+      "dx": 5,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_30",
+      "to": "PLAT_29",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_30",
+      "to": "PLAT_31",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_30",
+      "to": "PLAT_32",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_30",
+      "to": "PLAT_34",
+      "type": "jump",
+      "dx": 5,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_31",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_31",
+      "to": "PLAT_29",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_31",
+      "to": "PLAT_30",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_31",
+      "to": "PLAT_32",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_31",
+      "to": "PLAT_34",
+      "type": "jump",
+      "dx": 4,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_31",
+      "to": "PLAT_35",
+      "type": "jump",
+      "dx": 5,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_32",
+      "to": "PLAT_17",
+      "type": "drop",
+      "dx": 4,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_32",
+      "to": "PLAT_29",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_32",
+      "to": "PLAT_30",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_32",
+      "to": "PLAT_31",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_32",
+      "to": "PLAT_33",
+      "type": "drop",
+      "dx": 1,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_32",
+      "to": "PLAT_34",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_32",
+      "to": "PLAT_35",
+      "type": "drop",
+      "dx": 4,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_32",
+      "to": "PLAT_36",
+      "type": "drop",
+      "dx": 5,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_33",
+      "to": "PLAT_32",
+      "type": "jump",
+      "dx": 1,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_33",
+      "to": "PLAT_34",
+      "type": "jump",
+      "dx": 1,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_34",
+      "to": "PLAT_30",
+      "type": "drop",
+      "dx": 5,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_34",
+      "to": "PLAT_31",
+      "type": "drop",
+      "dx": 4,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_34",
+      "to": "PLAT_32",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_34",
+      "to": "PLAT_33",
+      "type": "drop",
+      "dx": 1,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_34",
+      "to": "PLAT_35",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_34",
+      "to": "PLAT_36",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_34",
+      "to": "PLAT_37",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_34",
+      "to": "PLAT_38",
+      "type": "drop",
+      "dx": 4,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_35",
+      "to": "PLAT_31",
+      "type": "jump",
+      "dx": 5,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_35",
+      "to": "PLAT_32",
+      "type": "jump",
+      "dx": 4,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_35",
+      "to": "PLAT_34",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_35",
+      "to": "PLAT_36",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_35",
+      "to": "PLAT_37",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_35",
+      "to": "PLAT_38",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_36",
+      "to": "PLAT_32",
+      "type": "jump",
+      "dx": 5,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_36",
+      "to": "PLAT_34",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_36",
+      "to": "PLAT_35",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_36",
+      "to": "PLAT_37",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_36",
+      "to": "PLAT_38",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_37",
+      "to": "PLAT_34",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_37",
+      "to": "PLAT_35",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_37",
+      "to": "PLAT_36",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_37",
+      "to": "PLAT_38",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_37",
+      "to": "PLAT_39",
+      "type": "jump",
+      "dx": 5,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_38",
+      "to": "PLAT_34",
+      "type": "jump",
+      "dx": 4,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_38",
+      "to": "PLAT_35",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_38",
+      "to": "PLAT_36",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_38",
+      "to": "PLAT_37",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_38",
+      "to": "PLAT_39",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_38",
+      "to": "PLAT_40",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_38",
+      "to": "PLAT_41",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_38",
+      "to": "PLAT_42",
+      "type": "jump",
+      "dx": 4,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_39",
+      "to": "PLAT_37",
+      "type": "jump",
+      "dx": 5,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_39",
+      "to": "PLAT_38",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_39",
+      "to": "PLAT_40",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_39",
+      "to": "PLAT_41",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_39",
+      "to": "PLAT_42",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_40",
+      "to": "PLAT_38",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_40",
+      "to": "PLAT_39",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_40",
+      "to": "PLAT_41",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_40",
+      "to": "PLAT_42",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_41",
+      "to": "PLAT_38",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_41",
+      "to": "PLAT_39",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_41",
+      "to": "PLAT_40",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_41",
+      "to": "PLAT_42",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_41",
+      "to": "PLAT_43",
+      "type": "jump",
+      "dx": 5,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_42",
+      "to": "PLAT_38",
+      "type": "drop",
+      "dx": 4,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_42",
+      "to": "PLAT_39",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_42",
+      "to": "PLAT_40",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_42",
+      "to": "PLAT_41",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_42",
+      "to": "PLAT_43",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_42",
+      "to": "PLAT_44",
+      "type": "drop",
+      "dx": 4,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_42",
+      "to": "PLAT_45",
+      "type": "drop",
+      "dx": 5,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_43",
+      "to": "PLAT_41",
+      "type": "drop",
+      "dx": 5,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_43",
+      "to": "PLAT_42",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_43",
+      "to": "PLAT_44",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_43",
+      "to": "PLAT_45",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_43",
+      "to": "PLAT_46",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_43",
+      "to": "PLAT_47",
+      "type": "drop",
+      "dx": 4,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_44",
+      "to": "PLAT_42",
+      "type": "jump",
+      "dx": 4,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_44",
+      "to": "PLAT_43",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_44",
+      "to": "PLAT_45",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_44",
+      "to": "PLAT_46",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_44",
+      "to": "PLAT_47",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_45",
+      "to": "PLAT_42",
+      "type": "jump",
+      "dx": 5,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_45",
+      "to": "PLAT_43",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_45",
+      "to": "PLAT_44",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_45",
+      "to": "PLAT_46",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_45",
+      "to": "PLAT_47",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_46",
+      "to": "PLAT_43",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_46",
+      "to": "PLAT_44",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_46",
+      "to": "PLAT_45",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_46",
+      "to": "PLAT_47",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_46",
+      "to": "PLAT_48",
+      "type": "jump",
+      "dx": 5,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_47",
+      "to": "PLAT_43",
+      "type": "jump",
+      "dx": 4,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_47",
+      "to": "PLAT_44",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_47",
+      "to": "PLAT_45",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_47",
+      "to": "PLAT_46",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_47",
+      "to": "PLAT_48",
+      "type": "jump",
+      "dx": 1,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_47",
+      "to": "PLAT_49",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_48",
+      "to": "PLAT_46",
+      "type": "drop",
+      "dx": 5,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_48",
+      "to": "PLAT_47",
+      "type": "drop",
+      "dx": 1,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_48",
+      "to": "PLAT_49",
+      "type": "drop",
+      "dx": 1,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_48",
+      "to": "PLAT_50",
+      "type": "jump",
+      "dx": 4,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_49",
+      "to": "PLAT_47",
+      "type": "jump",
+      "dx": 3,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_49",
+      "to": "PLAT_48",
+      "type": "jump",
+      "dx": 1,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_49",
+      "to": "PLAT_51",
+      "type": "jump",
+      "dx": 1,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_49",
+      "to": "PLAT_52",
+      "type": "jump",
+      "dx": 3,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_49",
+      "to": "PLAT_53",
+      "type": "jump",
+      "dx": 4,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_49",
+      "to": "PLAT_54",
+      "type": "jump",
+      "dx": 5,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_50",
+      "to": "PLAT_48",
+      "type": "drop",
+      "dx": 4,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_50",
+      "to": "PLAT_49",
+      "type": "drop",
+      "dx": 0,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_51",
+      "to": "PLAT_49",
+      "type": "drop",
+      "dx": 1,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_51",
+      "to": "PLAT_52",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_51",
+      "to": "PLAT_53",
+      "type": "jump",
+      "dx": 2,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_51",
+      "to": "PLAT_54",
+      "type": "jump",
+      "dx": 3,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_51",
+      "to": "PLAT_55",
+      "type": "jump",
+      "dx": 4,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_51",
+      "to": "PLAT_56",
+      "type": "jump",
+      "dx": 5,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_52",
+      "to": "PLAT_49",
+      "type": "drop",
+      "dx": 3,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_52",
+      "to": "PLAT_51",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_52",
+      "to": "PLAT_53",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_52",
+      "to": "PLAT_54",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_52",
+      "to": "PLAT_55",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_52",
+      "to": "PLAT_56",
+      "type": "jump",
+      "dx": 4,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_53",
+      "to": "PLAT_49",
+      "type": "drop",
+      "dx": 4,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_53",
+      "to": "PLAT_51",
+      "type": "jump",
+      "dx": 2,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_53",
+      "to": "PLAT_52",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_53",
+      "to": "PLAT_54",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_53",
+      "to": "PLAT_55",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_53",
+      "to": "PLAT_56",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_53",
+      "to": "PLAT_57",
+      "type": "jump",
+      "dx": 4,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_54",
+      "to": "PLAT_49",
+      "type": "drop",
+      "dx": 5,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_54",
+      "to": "PLAT_51",
+      "type": "drop",
+      "dx": 3,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_54",
+      "to": "PLAT_52",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_54",
+      "to": "PLAT_53",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_54",
+      "to": "PLAT_55",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_54",
+      "to": "PLAT_56",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_54",
+      "to": "PLAT_57",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_54",
+      "to": "PLAT_58",
+      "type": "jump",
+      "dx": 4,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_55",
+      "to": "PLAT_51",
+      "type": "drop",
+      "dx": 4,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_55",
+      "to": "PLAT_52",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_55",
+      "to": "PLAT_53",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_55",
+      "to": "PLAT_54",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_55",
+      "to": "PLAT_56",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_55",
+      "to": "PLAT_57",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_55",
+      "to": "PLAT_58",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_55",
+      "to": "PLAT_59",
+      "type": "jump",
+      "dx": 4,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_56",
+      "to": "PLAT_51",
+      "type": "drop",
+      "dx": 5,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_56",
+      "to": "PLAT_52",
+      "type": "drop",
+      "dx": 4,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_56",
+      "to": "PLAT_53",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_56",
+      "to": "PLAT_54",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_56",
+      "to": "PLAT_55",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_56",
+      "to": "PLAT_57",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_56",
+      "to": "PLAT_58",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_56",
+      "to": "PLAT_59",
+      "type": "jump",
+      "dx": 3,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_57",
+      "to": "PLAT_52",
+      "type": "drop",
+      "dx": 5,
+      "dy": -5,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_57",
+      "to": "PLAT_53",
+      "type": "drop",
+      "dx": 4,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_57",
+      "to": "PLAT_54",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_57",
+      "to": "PLAT_55",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_57",
+      "to": "PLAT_56",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_57",
+      "to": "PLAT_58",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_57",
+      "to": "PLAT_59",
+      "type": "jump",
+      "dx": 2,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_58",
+      "to": "PLAT_53",
+      "type": "drop",
+      "dx": 5,
+      "dy": -5,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_58",
+      "to": "PLAT_54",
+      "type": "drop",
+      "dx": 4,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_58",
+      "to": "PLAT_55",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_58",
+      "to": "PLAT_56",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_58",
+      "to": "PLAT_57",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_58",
+      "to": "PLAT_59",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_59",
+      "to": "PLAT_54",
+      "type": "drop",
+      "dx": 5,
+      "dy": -5,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_59",
+      "to": "PLAT_55",
+      "type": "drop",
+      "dx": 4,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_59",
+      "to": "PLAT_56",
+      "type": "drop",
+      "dx": 3,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_59",
+      "to": "PLAT_57",
+      "type": "drop",
+      "dx": 2,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_59",
+      "to": "PLAT_58",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_59",
+      "to": "PLAT_60",
+      "type": "drop",
+      "dx": 1,
+      "dy": -8,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_60",
+      "to": "PLAT_61",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_60",
+      "to": "PLAT_62",
+      "type": "jump",
+      "dx": 2,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_60",
+      "to": "PLAT_63",
+      "type": "jump",
+      "dx": 5,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_61",
+      "to": "PLAT_60",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_61",
+      "to": "PLAT_62",
+      "type": "drop",
+      "dx": 1,
+      "dy": -1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_61",
+      "to": "PLAT_63",
+      "type": "jump",
+      "dx": 4,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_61",
+      "to": "PLAT_64",
+      "type": "jump",
+      "dx": 5,
+      "dy": 4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_62",
+      "to": "PLAT_60",
+      "type": "jump",
+      "dx": 2,
+      "dy": 0,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_62",
+      "to": "PLAT_61",
+      "type": "jump",
+      "dx": 1,
+      "dy": 1,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_62",
+      "to": "PLAT_63",
+      "type": "jump",
+      "dx": 1,
+      "dy": 3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_63",
+      "to": "PLAT_60",
+      "type": "drop",
+      "dx": 5,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_63",
+      "to": "PLAT_61",
+      "type": "drop",
+      "dx": 4,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_63",
+      "to": "PLAT_62",
+      "type": "drop",
+      "dx": 1,
+      "dy": -3,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_63",
+      "to": "PLAT_64",
+      "type": "jump",
+      "dx": 1,
+      "dy": 2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.6,
+      "clearance": 1,
+      "requires": [
+        "jump"
+      ],
+      "one_way": false,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_64",
+      "to": "PLAT_61",
+      "type": "drop",
+      "dx": 5,
+      "dy": -4,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_64",
+      "to": "PLAT_62",
+      "type": "drop",
+      "dx": 2,
+      "dy": -5,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_64",
+      "to": "PLAT_63",
+      "type": "drop",
+      "dx": 1,
+      "dy": -2,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    },
+    {
+      "from": "PLAT_64",
+      "to": "PLAT_65",
+      "type": "drop",
+      "dx": 0,
+      "dy": -5,
+      "maxJumpHeight": 4,
+      "maxJumpDistance": 5,
+      "duration": 0.3,
+      "clearance": 1,
+      "requires": [],
+      "one_way": true,
+      "confidence": 0.6,
+      "source": "vision_model",
+      "audit": {
+        "source": "vision",
+        "confidence": 0.6,
+        "version": 4,
+        "evidence": "migrate-layout"
+      }
+    }
+  ]
+}
