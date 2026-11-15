@@ -115,6 +115,26 @@ export type {
   ReflexResult,
   ReflexStatus,
 } from './vision/adapters.ts';
+export { ANNOTATION_CONFIDENCE, annotationVerdict } from './vision/adapters.ts';
+export type {
+  AnnotationVerdict,
+  BlockerObservation,
+  CaptureAnnotation,
+  LadderObservation,
+  PixelBox,
+} from './vision/adapters.ts';
+export {
+  LADDER_AUTO_CONFIDENCE,
+  applyLadderTiles,
+  projectBox,
+  projectLadderAnnotation,
+} from './vision/ladder-projection.ts';
+export type {
+  DroppedLadderTile,
+  LadderProjection,
+  LadderProjectionOptions,
+  LadderTile,
+} from './vision/ladder-projection.ts';
 export { astar, dijkstra } from './nav/astar.ts';
 export type { PathOptions, PathResult } from './nav/astar.ts';
 export { astarHpa, clearHpaCache } from './nav/hpa.ts';

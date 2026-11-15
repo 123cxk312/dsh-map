@@ -169,3 +169,15 @@ export type {
   AnnotationVerdict,
 } from './adapters.ts';
 export { ANNOTATION_CONFIDENCE, annotationVerdict } from './adapters.ts';
+export type {
+  LadderTile,
+  DroppedLadderTile,
+  LadderProjection,
+  LadderProjectionOptions,
+} from './ladder-projection.ts';
+export {
+  projectBox,
+  projectLadderAnnotation,
+  applyLadderTiles,
+  LADDER_AUTO_CONFIDENCE,
+} from './ladder-projection.ts';
