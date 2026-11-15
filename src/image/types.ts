@@ -209,6 +209,15 @@ export interface BuildImageResult {
   warnings: string[];
   /** False when `dryRun` was set: nothing was written, the files are candidates. */
   persisted: boolean;
+  /**
+   * What `base.hash` covers.
+   *
+   * A candidate hash is the content hash of a *fresh* map with these layers. It
+   * matches what `commitImport` writes for a new map id. It does not describe the
+   * version of an existing map that a re-import would produce, because that map's
+   * version number changes while its content hash depends only on content.
+   */
+  hash_scope: 'fresh-map-only';
 }
 
 export interface RawVisualBinary {

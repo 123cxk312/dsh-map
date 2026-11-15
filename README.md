@@ -567,7 +567,9 @@ Host 侧暴露为 Typert Remote 命名空间 `mapAdmin`，走**显式 strict 注
 
 插件配置在 `src/config.ts` 校验：未知字段、非字符串 root、空 root、非法 `defaultMap`、未知 `mode` 一律抛 `ConfigError` 并指出字段，不静默降级。
 
-导入是两段式：`planImport` 不写盘，只解析源文件并登记 15 分钟、单次使用的内存票据；`commitImport` 重新解析后写入。路径永远相对已批准的输入 root，由 `SafeFs` 做边界检查。
+导入是两段式：`planImport` 只解析源文件、在内存里构建候选地图并登记 15 分钟、单次使用的票据，**不写地图目录**（截图的网格、校准、hash 都是内存中的候选）；`commitImport` 重新解析后写入。路径永远相对已批准的输入 root，由 `SafeFs` 做边界检查。
+
+计划里给出的 hash 是**新图**的 content hash（与 `commitImport` 写入的 draft 一致）；它不是「覆盖已有地图后的版本号」——重新导入已存在的 `map_id` 会创建新版本，版本号递增而 content hash 只取决于内容。
 
 回滚是诚实的：BASE 版本不可原地修改，而当前格式没有版本快照存储，所以 `rollback` 在目标哈希不等于当前版本时返回 `restored:false` 并说明原因。UI 把「冻结当前版本」作为真正可用的动作。
 

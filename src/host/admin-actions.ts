@@ -78,7 +78,13 @@ export class MapAdminActions {
         });
         warnings.push(...built.warnings);
         if (!built.persisted) {
-          steps.push({ step: 'dry-run', detail: 'plan built in memory; no files written' });
+          steps.push({
+            step: 'dry-run',
+            detail:
+              'plan built in memory; no map files written. ' +
+              `hash ${built.base.hash.slice(0, 20)}… is the content hash of a fresh map ` +
+              '(a re-import of an existing id creates a new version; its hash depends on content only)',
+          });
         }
       } else {
         const imported = await importFile(

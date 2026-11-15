@@ -633,5 +633,6 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     timings,
     warnings,
     persisted: options.dryRun !== true,
+    hash_scope: 'fresh-map-only',
   };
 }

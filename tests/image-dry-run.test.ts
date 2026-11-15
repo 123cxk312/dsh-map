@@ -87,6 +87,10 @@ test('a dry-run build writes nothing and reports persisted: false', async () => 
     });
 
     assert.equal(result.persisted, false);
+    // The hash covers a *fresh* map; a re-import of an existing id would create a
+    // new version whose hash depends only on content. Saying which is what keeps
+    // the plan text honest.
+    assert.equal(result.hash_scope, 'fresh-map-only');
     // The candidate result is still complete: the plan needs the real grid,
     // calibration, and hashes to describe what will happen.
     assert.deepEqual(result.base.coord.size, [4, 4]);
@@ -119,6 +123,7 @@ test('a real build still writes and reports persisted: true', async () => {
     });
 
     assert.equal(result.persisted, true);
+    assert.equal(result.hash_scope, 'fresh-map-only');
     await stat(join(dir, 'real_shot', 'base.json'));
     await stat(join(dir, 'real_shot', 'preview.png'));
     assert.ok(result.visualBin.length > 0);

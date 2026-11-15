@@ -133,6 +133,10 @@ test('a screenshot plan writes nothing until it is committed', async () => {
       plan.steps.some((step) => step.step === 'dry-run'),
       JSON.stringify(plan.steps),
     );
+    // The plan text has to say what the hash covers, or a reader will compare it
+    // against an existing map's version and think the import is inconsistent.
+    const dryRun = plan.steps.find((step) => step.step === 'dry-run');
+    assert.match(dryRun?.detail ?? '', /content hash of a fresh map/);
     // Nothing may exist under the probe name after planning.
     assert.equal(await store.exists('probe_shot_map'), false);
     assert.equal(await store.exists('shot_map'), false);
