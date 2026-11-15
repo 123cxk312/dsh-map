@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { attachBinaryLayers, createBase } from '../src/import/common.ts';
 import { writeExperience } from '../src/map/experience-store.ts';
 import { MapStore } from '../src/map/store.ts';
@@ -94,8 +96,7 @@ test('with no learned graph the route is a plain planner answer', async () => {
     );
     assert.equal(result.meta.found, true);
     assert.equal(result.meta.cache, 'miss');
-    // No graph on disk: the field is present and says why it was not used,
-    // rather than being null and hiding that a graph was looked for.
+    // The graph was actually loaded and is empty, so NO_GRAPH is a fact here.
     const experience = result.meta.experience as { used: boolean; reason: string | null };
     assert.equal(experience.used, false);
     assert.equal(experience.reason, 'NO_GRAPH');
@@ -107,6 +108,51 @@ test('with no learned graph the route is a plain planner answer', async () => {
     );
     assert.equal(hit.meta.cache, 'hit');
     assert.equal(hit.text, result.text);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('an unreachable target does not claim there is no graph', async () => {
+  // With a graph on disk but no route, the earlier shape reported
+  // `{used:false, reason:"NO_GRAPH"}` — which said the graph was missing when the
+  // truth was that the route did not exist. The reason must distinguish them.
+  defaultRouteCache.clear();
+  const { store, dir } = await storeWithGraph({ learn: true });
+  try {
+    const result = await handleNav(
+      { op: 'route', map_id: 'exp_route', from: 'S1', to: '6,2' },
+      store,
+    );
+    // (6,2) is inside the wall column (only the y=6 gap is open), so the planner
+    // finds no path at all.
+    assert.equal(result.meta.found, false);
+    const experience = result.meta.experience as { used: boolean; reason: string | null };
+    assert.notEqual(experience.reason, 'NO_GRAPH', 'a graph exists, so NO_GRAPH is false');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('an unreadable experience graph is reported, not silently ignored', async () => {
+  defaultRouteCache.clear();
+  const { store, dir } = await storeWithGraph();
+  try {
+    const navDir = join(dir, 'exp_route', 'nav');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(navDir, { recursive: true });
+    await writeFile(join(navDir, 'experience.json'), '{broken');
+
+    const result = await handleNav(
+      { op: 'route', map_id: 'exp_route', from: 'S1', to: 'P1' },
+      store,
+    );
+    // Routing still succeeds: learning data is optional. But the reason says the
+    // look-up failed rather than pretending nothing was tried.
+    assert.equal(result.meta.found, true);
+    const experience = result.meta.experience as { used: boolean; reason: string | null };
+    assert.equal(experience.used, false);
+    assert.equal(experience.reason, 'GRAPH_UNREADABLE');
   } finally {
     await cleanup(dir);
   }

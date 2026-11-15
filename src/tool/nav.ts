@@ -227,6 +227,9 @@ async function route(
       jps,
     });
 
+  // The experience branch may run, so the initial verdict must not claim a cause
+  // yet. `NO_GRAPH` is only set after actually loading the graph and finding it
+  // empty; before that the honest value is "not attempted".
   const experienceMeta: null | {
     used: boolean;
     reason: string | null;
@@ -238,9 +241,10 @@ async function route(
       ? null
       : {
           used: false,
-          // Say which of the two reasons applies: the caller asked for a
-          // specific landmark count (a different answer), or no graph is stored.
-          reason: explicitLandmarks === undefined ? 'NO_GRAPH' : 'LANDMARKS_REQUESTED',
+          // Distinguish "the caller asked for a different answer" from "nothing
+          // was tried". Reporting NO_GRAPH before the graph is read told the
+          // reader there was no graph when the truth was that nothing looked.
+          reason: explicitLandmarks === undefined ? null : 'LANDMARKS_REQUESTED',
           nodes: 0,
           edges: 0,
           cost: null,
@@ -320,9 +324,27 @@ async function route(
             },
           };
         }
+      } else {
+        // The graph was loaded and is unusable: now `NO_GRAPH` is a fact rather
+        // than a guess made before anything was read.
+        meta.experience = {
+          used: false,
+          reason: 'NO_GRAPH',
+          nodes: graph.nodes.length,
+          edges: graph.edges.length,
+          cost: null,
+        };
       }
     } catch {
-      // Learning data is optional; a broken graph must never break routing.
+      // Learning data is optional; a broken graph must never break routing, but
+      // the reason must not read as "never tried".
+      meta.experience = {
+        used: false,
+        reason: 'GRAPH_UNREADABLE',
+        nodes: 0,
+        edges: 0,
+        cost: null,
+      };
     }
   }
 
