@@ -18,6 +18,7 @@
 
 import { join } from 'node:path';
 import type { SafeFs } from '../security/safe-fs.ts';
+import { enqueueAppend } from './append-queue.ts';
 
 /** What produced the answer. */
 export type TokenSurface = 'map' | 'nav';
@@ -123,15 +124,22 @@ export async function appendTokenRecord(
   record: TokenRecord,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
+    // Resolving the path can itself fail (an invalid map id), and the caller
+    // treats any failure as "record skipped", so it stays inside the guard.
     const dir = join(store.dirFor(mapId), 'log');
-    // The store's policy confines writes to its own subtree, so the directory
-    // has to exist — same sequence the LOG writer uses.
-    await store.safeFs.mkdir({ path: dir, mode: 'write', purpose: 'map' });
-    await store.safeFs.appendFile(
-      { path: join(dir, 'tokens.jsonl'), mode: 'write', purpose: 'map' },
-      `${JSON.stringify(record)}\n`,
-    );
-    return { ok: true };
+    // Serialized per map: concurrent tool calls must not interleave two JSON
+    // lines into one torn record. The queue is in-process; the store's
+    // single-writer rule still excludes a second process on the same root.
+    return await enqueueAppend(`token:${dir}`, async () => {
+      // The store's policy confines writes to its own subtree, so the directory
+      // has to exist — same sequence the LOG writer uses.
+      await store.safeFs.mkdir({ path: dir, mode: 'write', purpose: 'map' });
+      await store.safeFs.appendFile(
+        { path: join(dir, 'tokens.jsonl'), mode: 'write', purpose: 'map' },
+        `${JSON.stringify(record)}\n`,
+      );
+      return { ok: true } as const;
+    });
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) };
   }

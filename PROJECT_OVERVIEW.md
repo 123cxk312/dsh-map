@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**484 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**493 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
@@ -78,7 +78,7 @@ plugin/             icon.svg、locale
 config/             安全与插件配置说明
 progress.md         当前进度快照：验证结果、代码区块状态、G0–G8 打勾、缺口与下一步
 maps/               地图库（12 张 + mapset.json）
-tests/              484 条测试
+tests/              493 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 .opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
 ```
@@ -125,6 +125,8 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - **瓦片级单向未接入寻路**：`layers.one_way` 在 schema 和类型里都有字段，但网格 A*/JPS/HPA 只读 `walkable`。当前 12 张地图均未声明，属于「能力缺失但尚未触发」；schema 会对此报警告。
 - **梯子层已实现**（S1）：`layers.ladders` 是位图，梯子格同时必须是 `walkable`（store 读写、`validateBase`、VAR 合并三处都强制），因此普通网格寻路天然能走梯子，不需要改 planner。`ladders` 已加入哈希前置内容——它决定哪些路线存在，所以地图要为其形状背书；无梯子层的地图哈希完全不变。所有哈希/写入面（load/save、freeze、rehash、migrate-layout、verify、MapSet manifest、validation-report、独立 verifier、hash-acceptance）统一走 `layersOf()` / `HASH_LAYER_ORDER`，不再手写三层。边界 seam hash 仍只看 `walkable/solid/terrain`：梯子是边界内部路线语义，可通行性由 walkable 决定。仅支持**双向**梯子；单向需要每格方向 + planner 读取，均未实现。
 - **视觉标注对接契约**：`CaptureAnnotation` 报告屏幕像素 bbox + 置信度。S2 已实现投影侧：`projectLadderAnnotation()` 用 `coord.calibration` 把 bbox 投成格子、按置信度分档、丢弃越界/非走格/孤立梯子；`applyLadderTiles()` 同时写 `ladders` 与 `walkable`。像素空间必须等于 `coord.screen`，帧尺寸不符时整条标注拒绝（无缩放/偏移可依据）。视觉模块尚未产出该结构，故尚无真实截图链路。
+- **token 遥测是唯一的查询写入**：每次 `map`/`nav` 调用向 `maps/<id>/log/tokens.jsonl` 追加一行（op/字符/估算 token/耗时/cache/algorithm），同进程内按地图串行；它不是 `log/events.jsonl`，不设门禁、失败只 warn。跨进程不承诺，仍遵循单写者。
+- **selfcheck 是 smoke**：设置页自检跑 96²、1 条路线的 HPA，报告带 `scope:'smoke'`；G2 的 1024² p95≤20ms 门禁只在 `npm run bench:nav`，面板不会假装测过。
 - **`one_way` 有三处同名字段，含义不同**（已核实，勿混为一谈）：`platform.one_way`（平台自身，12 张图 0 条使用）、`jump_link.one_way`（跳跃链接，`smb1_1_1` 有 137 条）、`layers.one_way`（瓦片层，未使用）。平台图**已经正确表达方向**——`jump_links` 是有向边（`from`→`to`），`computePlatformRoute` 逐条建成单向边；数据也自洽（274 条中 242 条成对互逆＝双向，32 条单向且 `one_way` 全为 true）。因此平台寻路不读 `link.one_way` 并不产生错误路线。
 - 沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
 - 导航已实现 A* / Dijkstra / JPS / Theta* / D* Lite / Flow Field / HPA*（缓存抽象图 + 门户链）/ 平台图 / 经验图 / CBS 多单位 / ORCA 局部避让 / 跨图传送路线 / 车道图；1024×1024 HPA p95 门禁由 `npm run bench:nav` 覆盖。CBS 超过 8 单位或扩展上限会自动降级为优先级规划。
@@ -172,6 +174,35 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - `hashSpec()` / 地图 README / AGENTS / README 的层说明补 ladders，并明确 seam hash 不含 ladders。
 - 新增 `tests/layer-surface.test.ts`（10 条）：save→load、freeze→load、rehash、migrate-layout、MapSet、validation-report、两处篡改、VAR 合并拒绝、独立 verifier 常量防漂移。5 条结构变异（freeze/verify/layersOf/validateBase/manifest 各退回三层）全部被测试抓到。
 - 484 tests；`verify --all` 12/12；`verify-map`/`hash-acceptance`/`manifest verify` 通过；12 张图哈希未变。
+
+**缓存：命中必须返回与 miss 相同的答案**
+
+- 根因是缓存只存 `{path, cost}`：命中时 `steps` 用 `path.length`（多一步）、地标置空、算法写死 `astar`、失败原因写死 `NO_PATH`。
+- entry 改为存完整语义结果（found/path/cost/steps/landmarkIds/algorithm/theta/reason）；命中时按当前 index 解析地标 id，解析不到即按 miss 重算并覆盖。
+- key 增加 `theta`/`hpa`/`jps`/`landmarkLimit`，并使用**有效** `corner_cutting`（`input ?? map rule`），与传给 planner 的值一致。此前省参时 key 说 false、planner 用地图规则，显式 `corner_cutting:false` 会误命中地图规则为 true 的答案。
+- `routeText()` 由 miss 与 hit 共用；`meta.reason`/`meta.algorithm` 不再走默认值。
+- 测试：default/theta/JPS/landmarks 四组各 miss→hit，除 `cache` 外 text+meta 全等；另测「地图规则 true 时隐式与显式 false 不碰撞」。6 条变异全部被抓到。
+
+**DYN 主角交互**
+
+- `resolveInteraction` 内部重建静态 `MapIndex`，丢了 DYN facts，导致默认 `at`（世界主角 C1）报 `UNKNOWN_ID`。
+- 增加可选 `{ index }`，`nav` 传入已构建的 DYN-aware index；`pickHotspot` 本来已支持注入。
+- 新增 `tests/interact-dyn.test.ts`（默认 C1 / 显式 C1 / 静态 S1）。
+
+**DYN 健康三态与 selfcheck 口径**
+
+- `probeDynState()` 区分 `missing | ok | error`。overview 的 dyn 健康项在损坏时 `ok:false` 并给出首个错误；detail 增加 `dyn.error`，设置页显示「读取失败: …」而不是 `none`；B-25 在 `dynError` 时 fail 并带真实原因，不再 skip 成「no dyn/state.json」。
+- LOG 健康项同样计入 `loadLogEvents().issues`，不再在有解析问题时显示 ok。
+- selfcheck 报告与 nav entry 增加 `scope:'smoke'`，detail 明写「96² smoke；G2 1024² p95≤20ms 未测，跑 `npm run bench:nav`」；设置页诊断页显示同一句话。HTTP 自检不跑 1024²。
+- 测试：坏 `dyn/state.json` → health fail + detail error + B-25 fail；scope/detail 断言；4 条变异全部被抓到。
+
+**token 串行、文档与卫生**
+
+- 新增 `src/map/append-queue.ts`，LOG 与 token 追加共用同一个 per-key 队列；并发追加不再可能交错成半行。`token-accounting` 的注释改成「await 是为了面板立即可见，失败只 warn」，不再声称不延迟。
+- README 的只读措辞改为「不修改 BASE/VAR/DYN 及 `log/events.jsonl`；仅向 `log/tokens.jsonl` 追加遥测」；删除两处硬编码测试数；补全 `map`/`nav` 的 op 表、未实现 op 说明、单向平台/梯子/移动平台说明。
+- 设计文档 §7.10 按实际实现改为「原始观测 per-call，turn 聚合由读取侧完成」。
+- `test-resources/` 的 10 张已跟踪图片取消跟踪（本地保留），`.gitignore` 只放行说明文件；新增 `test-resources/README.md`。`progress.md` 仍未跟踪，未处理。
+- 493 tests；`verify --all` 12/12；静态哈希未变。
 
 ### 2026-11-14
 
@@ -301,6 +332,7 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 4. **画布四点标定**（导入向导的交互部分，本轮延后）。
 5. **版本快照存储**，让回滚能真正恢复到旧版本（当前 BASE 不可原地修改且无快照，`rollback` 只能诚实降级）。
 6. **VLM**：全库零实现（`vlm`/`onnx`/`transformers` 均无命中），需引入模型依赖与离线分发策略，建议**单独排期**而非与其他项混做。
+7. **移动平台**：设计 §1.14.3 的时间窗图，当前零实现（`moving_platforms` 尚未进入代码/schema，12 张图也未使用）。实现前不要顺手给 `layers.one_way` 加消费方——那需要第二轮哈希/存储/校验改造，不能混在缓存或文档修复里。
 
 ## 11. 项目级 OpenCode subagent
 

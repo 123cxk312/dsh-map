@@ -595,6 +595,7 @@ BASE + 可选 VAR + DYN
 | `near` | 查询指定坐标/实体附近的对象 |
 | `search` | 按 id、name、kind 搜索 |
 | `where` | 解析实体或坐标所在位置 |
+| `build` | 从截图/拼接图生成地图（离线建图，见下节） |
 
 示例：
 
@@ -612,10 +613,16 @@ map({op:"where", map_id:"rpg_dungeon_2", at:"C1"})
 
 | op | 用途 |
 |---|---|
-| `route` | 计算路线并返回地标、代价、步骤 |
+| `route` | 计算路线并返回地标、代价、步骤；可选 `theta`、`corner_cutting`、`landmarks` |
 | `reach` | 判断两点是否可达 |
 | `nearest` | 找最近实体 |
 | `why` | 输出路线解释 |
+| `interact` | 交互查询：`proximity` / `raycast` / `mouse` / `graph` |
+| `field` | Dijkstra/flow field 路径场 |
+| `lane` | 车道/样条路线 |
+| `cross` | 跨图传送路线 |
+
+`route` 的缓存键包含地图/VAR/DYN hash、移动模型、有效 `corner_cutting`、`theta`/`hpa`/`jps`、地标数量和端点；命中时返回与 miss 相同的步骤、地标、算法与失败原因。改任何一个选项都会重新计算。
 
 示例：
 
@@ -625,6 +632,10 @@ nav({op:"reach", map_id:"rpg_dungeon_2", from:"S1", to:"C2"})
 nav({op:"nearest", map_id:"rpg_dungeon_2", at:"C1", kinds:["npc"]})
 nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 ```
+
+> **当前落地的工具面**：设计文档 §8.4.1 的 `update` / `mark` / `delta` / `verify` / `selfcheck` / `import` / `export` 尚未做成模型工具。写操作走 CLI（`mapforge`）或设置页导入；`selfcheck` 在设置页「诊断」；`interact` 在 `nav({op:"interact"})`。这里按现状写，避免把「设计目标」误读成「已实现」。
+
+**单向与梯子**：横版单向平台的方向由有向 `jump_link`（`from`→`to`）表达，平台路网已按此建边；`platform.one_way` 与 `layers.one_way` 是预留字段，网格 A*/JPS/HPA 不读 `layers.one_way`。梯子已实现为 `layers.ladders` 位图，且梯子格同时并入 `walkable`（store、`validateBase`、VAR 合并三处校验），因此普通网格寻路无需特殊处理即可走梯子；当前只支持双向梯子。移动平台尚未实现（没有时间窗图）。
 
 ### `map({op:"build"})`：截图建图
 
@@ -666,15 +677,15 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 
 ### 只读与安全边界
 
-- `map` / `nav` 只读，不修改 BASE、VAR、DYN 或 LOG；可以并发读取同一 `DSH_MAP_ROOT`。
-- LOG 事件由 CLI（以及 DYN CLI 写入）产生；`map` / `nav` 查询不会写 LOG。
+- `map` / `nav` 不修改 BASE、VAR、DYN 或 `log/events.jsonl`；仅向 `maps/<id>/log/tokens.jsonl` 追加一行 token 遥测（只记录、不设门禁、失败只 warn）。可以并发读取同一 `DSH_MAP_ROOT`；同进程内对同一地图的追加按队列串行。
+- `log/events.jsonl` 只由 CLI、DYN 写入和显式 `log append` 产生；查询本身不写事件日志。token 遥测是独立文件，不是事件日志。
 - `map({op:"build"})` 会写地图目录，属于离线建图操作；同一 `map_id` 只能有一个 writer。
 - 所有文件访问经 SafeFs；路径越界、凭据文件、`.audit/` 目录和系统文件会被拒绝。
 - 常见错误：`MAP_NOT_FOUND`、`UNKNOWN_ID`、`OUT_OF_BOUNDS`、`BAD_REQUEST`、`FS_APPROVAL_UNAVAILABLE`。
 
 ## 并发与多 Agent
 
-- `map` / `nav` 只读，可并发读取同一 `DSH_MAP_ROOT`。
+- `map` / `nav` 查询不修改地图数据；token 遥测是唯一写入，按地图串行追加。
 - 同一 `map_id` 只能有一个 writer；不要并发运行 `vision` / `build-image` / `freeze`。
 - `MapStore` 同一 `map_id` 的 `load/save/freeze` 串行；跨进程仍遵循单写者。
 - 视觉建图是离线一次性操作，不进入运行时每帧循环。
@@ -690,12 +701,12 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5：DYN/VAR/LOG V2 已完成；LOG 轮转/压缩已完成。M6 已完成核心视角层（`ViewProfile` / `RenderFrame` / 六视图 / `mapforge view`）、Map Card V2 与单文件 HTML viewer；`grid_fp` / `point_click` 投影与 `nav({op:"interact"})` 交互查询已完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。
-- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。当前 405 tests。
+- LOG V2 支持 `log/events.jsonl` append-only、seq 连续性、事件 schema 校验、`log append/list/tail/verify/replay/metrics`、冲突事件与 B-26；replay 为纯内存只读。新增 `log rotate/compress/segments`：按段切分、跨段 seq 连续、zstd 压缩（无 zstd 回退 gzip）并逐字节校验。测试数量以 `npm test` 输出为准。
 - G7 设置页已完成：Host 侧 `mapAdmin` Remote（`overview/maps/detail/card/preview/planImport/commitImport/rollbackTargets/rollback/freeze/selfcheck`），浏览器侧 `settings.section` 五个标签页，两段式导入，诚实的回滚语义；模型下载明确留到 G8，页面不渲染占位。`npm run build` 产出 `lib/client.js`（约 36 KB），不引入 tsdown。
 - 修复设置页导航条目不出现：`settings.section` 必须经 `ctx.slots.inject` 等槽位声明后再注册，否则 `SlotCore.register` 抛错并让整个条目静默消失；同时把分区注册与 Remote 挂载解耦，Remote 失败只让页面显示「地图服务未连接」。接线逻辑独立到 `src/client/wiring.ts`，并新增 `tests/client-page.test.ts` 用带声明校验的 stub context 跑真实接线路径。导航位置 `order: 20`，补齐 `settings.section.icon` 与 `zh`/`en` 文案。
 - 既有地图的 `validation.json` 已统一重算到 B-26；无日志时 B-26 为 skip。`validation.json` / `README.md` / `preview.*` 不进入 `files_hash`，静态 hash 未变。
 - VAR 第一版支持 `quest/save`、`all/any/not`、chunk/entity/portal/region diff、`var_set_hash`、只读合并快照与 B-24；示例见 `maps/rpg_dungeon_2/var/q12_done.json`。
-- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；当前 405 tests。
+- 插件审批服务改为懒解析：`apply()` 不再固化 `approval`，晚挂载的服务在每次审批时实时获取，修复 `FS_APPROVAL_UNAVAILABLE`；服务始终缺失时仍 fail closed。新增 3 条时序回归测试；测试数量以 `npm test` 输出为准。
 
 ## 安全 / 文件访问（Security / file access）
 

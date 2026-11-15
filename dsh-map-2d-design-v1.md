@@ -5577,7 +5577,7 @@ Black  >100%：记录；行为不变（除非用户显式开启“软限制”�
 
 - 插件自己计数 `text` 字符/token 估算。
 - 有 `ctx.tokenMeter` 时用真实测量。
-- 每 10 轮记录一次 `tokens/turn`、`cache_hit`、`budget_state`。
+- 原始观测按每次工具调用记录（`op`、字符数、估算 token、耗时、`cache`、`algorithm`），追加到 `maps/<id>/log/tokens.jsonl`；工具层看不到“轮”，turn 级聚合由读取侧/设置页完成。
 - 报告用于优化，不作为发布门禁。
 
 ## 7.11 实验设计（A/B）

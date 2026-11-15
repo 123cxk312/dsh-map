@@ -74,8 +74,9 @@ export function withTokenAccounting(
       const answer = await definition.execute(args, exec);
       const elapsed = performance.now() - started;
 
-      // Accounting is observation-only: never await it into the caller's path in
-      // a way that could fail or delay the answer.
+      // Accounting is observation-only: the append is awaited so the settings
+      // page reflects this call immediately, but its failure is logged and never
+      // changes or fails the answer.
       try {
         const meta = answerMeta(answer);
         const mapId = answerMap(answer, args);

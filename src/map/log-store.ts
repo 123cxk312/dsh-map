@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import * as zlib from 'node:zlib';
+import { enqueueAppend } from './append-queue.ts';
 import {
   LOG_DIR,
   LOG_FILE,
@@ -65,7 +66,6 @@ export interface LogCompressReport {
   readonly skipped: readonly string[];
 }
 
-const appendQueues = new Map<string, Promise<void>>();
 const PART_PATTERN = /^part-(\d{6})\.jsonl(?:\.(zst|gz))?$/;
 
 interface ZstdApi {
@@ -76,16 +76,7 @@ interface ZstdApi {
 const zstd = zlib as unknown as ZstdApi;
 
 function enqueue<T>(key: string, run: () => Promise<T>): Promise<T> {
-  const previous = appendQueues.get(key) ?? Promise.resolve();
-  const task = previous.then(run, run);
-  const tail = task.then(
-    () => undefined,
-    () => undefined,
-  );
-  appendQueues.set(key, tail);
-  return task.finally(() => {
-    if (appendQueues.get(key) === tail) appendQueues.delete(key);
-  });
+  return enqueueAppend(key, run);
 }
 
 export function logDir(store: MapStore, mapId: string): string {

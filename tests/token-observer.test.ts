@@ -10,6 +10,7 @@ import {
   tokenRecord,
 } from '../src/map/token-observer.ts';
 import { withTokenAccounting } from '../src/tool/token-accounting.ts';
+import { enqueueAppend } from '../src/map/append-queue.ts';
 import type { ToolDefinition, ToolExec } from '../src/tool/definitions.ts';
 import { MapStore } from '../src/map/store.ts';
 import { cleanup, fixture, tempDir } from './helpers.ts';
@@ -116,6 +117,79 @@ test('a record appends as one JSON line under the map', async () => {
   } finally {
     await cleanup(dir);
   }
+});
+
+test('concurrent appends are serialized per map', async () => {
+  // A torn JSONL line would make the whole file unreadable, so appends to one
+  // destination must not overlap. Use a fake SafeFs that records overlap instead
+  // of relying on the OS to make a small append atomic.
+  let active = 0;
+  let maxActive = 0;
+  const lines: string[] = [];
+  const fakeFs = {
+    mkdir: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    },
+    appendFile: async (_request: unknown, data: string) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      lines.push(data);
+      active -= 1;
+    },
+  } as unknown as import('../src/security/safe-fs.ts').SafeFs;
+  const target = { safeFs: fakeFs, dirFor: () => 'fake' };
+
+  const outcomes = await Promise.all(
+    Array.from({ length: 12 }, (_, index) =>
+      appendTokenRecord(target, 'fake', {
+        at: index,
+        surface: index % 2 === 0 ? 'map' : 'nav',
+        op: `op${index}`,
+        chars: index,
+        tokens: index,
+        ms: 0,
+      }),
+    ),
+  );
+
+  assert.ok(outcomes.every((outcome) => outcome.ok));
+  assert.equal(maxActive, 1, 'two appends overlapped');
+  assert.equal(lines.length, 12);
+  assert.equal(
+    new Set(lines.map((line) => (JSON.parse(line) as { op: string }).op)).size,
+    12,
+  );
+});
+
+test('the append queue runs one task at a time and survives failures', async () => {
+  let active = 0;
+  let maxActive = 0;
+  const run = async (value: number): Promise<number> => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    active -= 1;
+    return value;
+  };
+
+  const results = await Promise.all([
+    enqueueAppend('queue-test', () => run(1)),
+    enqueueAppend('queue-test', () => run(2)),
+    enqueueAppend('queue-test', () => run(3)),
+  ]);
+  assert.deepEqual(results, [1, 2, 3]);
+  assert.equal(maxActive, 1, 'tasks from one key overlapped');
+
+  await assert.rejects(
+    () =>
+      enqueueAppend('queue-test', async () => {
+        throw new Error('boom');
+      }),
+    /boom/,
+  );
+  // A rejected task must release the chain, not wedge it.
+  assert.equal(await enqueueAppend('queue-test', async () => 4), 4);
 });
 
 test('accounting never changes or fails the answer', async () => {
