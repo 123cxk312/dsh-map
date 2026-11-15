@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**515 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**528 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
@@ -77,8 +77,8 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              515 条测试
-tools/              verify-map、verify-mapset、hash-acceptance、showcase
+tests/              528 条测试
+tools/              verify-map、verify-mapset、hash-acceptance、showcase、extract-platform-fixture
 .opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
 ```
 
@@ -214,6 +214,17 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - **7.7 bench 口径**：无预算项输出 `INFO` 而不是 `PASS`（JPS 1024² 约 5 秒也会显示 PASS）；退出码只看有预算的 HPA。
 - 新增 `tests/host-freeze-hash.test.ts`、`tests/image-dry-run.test.ts`、`tests/nav-experience-integration.test.ts`、`tests/platform-reference.test.ts`，扩展 `platform`/`host-admin`/`nav-bench` 测试。
 - 515 tests；`verify --all` 12/12；`verify-map`/`hash-acceptance`/`manifest verify` 通过；12 张图哈希未变。
+
+**批次 8：语义修正与测试真实性**
+
+- **8.1 abilities 默认值**：`options.abilities ?? rules.abilities ?? []` 在 `rules.abilities`（可选）缺省时落到空集，把 `requires:['jump']` 的边全判死，合法地图整图失去路线。`resolveAbilities()` 改为 `override → rules → profile`，并区分「未声明」（`undefined`，不判 `requires`）与「声明为空」（`[]`，fail-closed）。
+- **8.2 LOG 三态**：`LogBundle.status` 为 `missing|ok|error` 并带 `error`；新增 `probeLogEvents()`，抛错不再被 `.catch(()=>undefined)` 吞成「没有」。`detail.log` 按 `status` 渲染；B-26 在 `logError` 时 fail 而不是 skip。`present` 不从 `status` 推导——列出目录就抛错时文件存在但无可读内容。
+- **8.3 经验原因**：`NO_GRAPH` 原本在读取之前就写入，导致「有图但目标不可达」也报「没有图」。改为读取前为 `null`/`LANDMARKS_REQUESTED`，读到空图才 `NO_GRAPH`（带真实 nodes/edges），解析失败为 `GRAPH_UNREADABLE`。
+- **8.4 rejected 体积**：成功路径返回 `rejectedSummary:{count,reasons}`，失败路径保留全量逐条——成功时逐条列表会随 274 条边一起进答案并计 token。
+- **8.6 回归测试真实性**：`platform-reference.test.ts` 原本加载 gitignored 的 `maps/`，在干净 checkout 静默 return（假绿）。改为提交 `tests/fixtures/platform-smb1_1_1.json`（65 平台 / 274 边），新增 `tools/extract-platform-fixture.mjs` 可再生；已在无 `maps/` 的目录验证 3/3 执行通过。并加 fixture 自检（尺寸/边数/每条边都带三项约束），防 fixture 漂移削弱断言。
+- **8.5 dry-run 措辞**：README 改为「不写地图目录」并说明计划里的 hash 是**新图** content hash；`BuildImageResult.hash_scope: 'fresh-map-only'`；计划文本打印 hash 前缀与适用范围。实测 dry-run 不产生 `.audit/` 事件（审计只在写入/审批时触发），故无需「审计日志除外」的例外。
+- 新增 `tests/log-health.test.ts`；扩展 `platform`/`nav-experience-integration`/`image-dry-run`/`host-admin` 测试。
+- 528 tests；`verify --all` 12/12；`verify-map`/`hash-acceptance`/`manifest verify` 通过；12 张图哈希未变。
 
 ### 2026-11-14
 
