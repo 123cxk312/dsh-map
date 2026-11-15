@@ -60,7 +60,16 @@ export interface LogIssue {
 
 export interface LogBundle {
   readonly map_id: string;
+  /**
+   * Three states, matching DYN: "no log yet", "log read cleanly", and "log files
+   * exist but could not be trusted". Reporting all non-empty cases as `present`
+   * made a corrupt log look healthier than an empty one.
+   */
+  readonly status: 'missing' | 'ok' | 'error';
+  /** Kept for existing callers: true for both `ok` and `error`. */
   readonly present: boolean;
+  /** First problem, when `status` is `error`. */
+  readonly error?: string;
   readonly events: readonly LogEvent[];
   readonly issues: readonly LogIssue[];
 }

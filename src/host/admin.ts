@@ -12,7 +12,7 @@ import type { MapSummary } from '../map/types.ts';
 import { join } from 'node:path';
 import { probeDynState } from '../map/dyn-store.ts';
 import { listSqliteDynConflicts, type DynConflictRecord } from '../map/dyn-sqlite.ts';
-import { loadLogEvents } from '../map/log-store.ts';
+import { probeLogEvents } from '../map/log-probe.ts';
 import { listDaySummaries, summariseMetrics } from '../map/log-archive.ts';
 import { runValidationReport } from '../map/validation-report.ts';
 import { renderCard } from '../card/index.ts';
@@ -75,7 +75,10 @@ export interface MapDetailSummary {
     readonly error: string | null;
   };
   readonly log: {
+    /** Mirrors `dyn.status`: a corrupt log is not the same as no log. */
+    readonly status: 'missing' | 'ok' | 'error';
     readonly present: boolean;
+    readonly error: string | null;
     readonly events: number;
     readonly days: number;
   };
@@ -277,9 +280,10 @@ export class MapAdmin {
     }
     let entities = 0;
     let dynActors = 0;
-    let dynErrors: string[] = [];
+    const dynErrors: string[] = [];
     let logEvents = 0;
     let logErrors = 0;
+    const logFailures: string[] = [];
     let days = 0;
     for (const summary of listed.maps) {
       const loaded = await this.store.load(summary.id).catch(() => undefined);
@@ -287,9 +291,10 @@ export class MapAdmin {
       const dyn = await probeDynState(this.store, summary.id);
       if (dyn.status === 'ok') dynActors += dyn.bundle.state.actors.length;
       else if (dyn.status === 'error') dynErrors.push(`${summary.id}: ${dyn.error}`);
-      const log = await loadLogEvents(this.store, summary.id).catch(() => undefined);
-      logEvents += log?.events.length ?? 0;
-      logErrors += log?.issues.length ?? 0;
+      const log = await probeLogEvents(this.store, summary.id);
+      if (log.status === 'error') logFailures.push(`${summary.id}: ${log.error}`);
+      logEvents += log.events;
+      logErrors += log.issues;
       const summaries = await listDaySummaries(this.store, summary.id).catch(() => []);
       days += summaries.length;
     }
@@ -316,8 +321,14 @@ export class MapAdmin {
         },
         {
           id: 'log',
-          ok: logErrors === 0,
-          detail: logErrors === 0 ? `${logEvents} events` : `${logEvents} events, ${logErrors} issue(s)`,
+          // A log that threw while loading is a failure, not an event count.
+          ok: logFailures.length === 0 && logErrors === 0,
+          detail:
+            logFailures.length > 0
+              ? `${logFailures.length} map(s) unreadable: ${logFailures[0]}`
+              : logErrors === 0
+                ? `${logEvents} events`
+                : `${logEvents} events, ${logErrors} issue(s)`,
         },
       ],
       tokens: { records: tokens.records, mean: tokens.meanTokens, max: tokens.maxTokens },
@@ -333,7 +344,7 @@ export class MapAdmin {
     const loaded = await this.store.load(mapId);
     const base = loaded.base;
     const dyn = await probeDynState(this.store, mapId);
-    const log = await loadLogEvents(this.store, mapId).catch(() => undefined);
+    const log = await probeLogEvents(this.store, mapId);
     const days = await listDaySummaries(this.store, mapId).catch(() => []);
     // The deliverables own these two files: `mapforge finalize` writes them next
     // to the map and passes their paths into the same report. Omitting them made
@@ -345,7 +356,8 @@ export class MapAdmin {
       readmePath: join(dir, 'README.md'),
       ...(dyn.status === 'ok' ? { dyn: dyn.bundle } : {}),
       ...(dyn.status === 'error' ? { dynError: dyn.error } : {}),
-      ...(log === undefined || !log.present ? {} : { log }),
+      ...(log.bundle === undefined ? {} : { log: log.bundle }),
+      ...(log.error === undefined ? {} : { logError: log.error }),
     });
     const conflicts = await listSqliteDynConflicts(this.store, mapId, 20).catch(() => []);
     const counts = {
@@ -372,8 +384,13 @@ export class MapAdmin {
         error: dyn.status === 'error' ? dyn.error : null,
       },
       log: {
-        present: log?.present ?? false,
-        events: log?.events.length ?? 0,
+        status: log.status,
+        // `present` means "readable content exists". A log that threw while being
+        // listed has files but nothing readable, so it is not present; that is
+        // why `status` and `present` are not derived from each other.
+        present: log.status === 'ok' || (log.status === 'error' && log.bundle !== undefined),
+        error: log.error ?? null,
+        events: log.events,
         days: days.length,
       },
       validation: {

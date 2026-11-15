@@ -60,6 +60,8 @@ export interface ValidationOptions {
   dynError?: string;
   varSet?: VarSet;
   log?: LogBundle;
+  /** Present when LOG files exist but could not be read; makes B-26 fail. */
+  logError?: string;
 }
 
 function check(
@@ -595,10 +597,16 @@ export async function runValidationReport(
     check(
       'B-26',
       'LOG integrity',
-      options.log === undefined ? 'skip' : logIssues.length === 0 ? 'pass' : 'fail',
+      options.log === undefined
+        ? options.logError === undefined
+          ? 'skip'
+          : 'fail'
+        : logIssues.length === 0
+          ? 'pass'
+          : 'fail',
       {
         ...(options.log === undefined
-          ? { details: 'no log/events.jsonl' }
+          ? { details: options.logError ?? 'no log/events.jsonl' }
           : {
               metric: `events=${options.log.events.length} seq=${options.log.events[0]?.seq ?? 'none'}..${options.log.events.at(-1)?.seq ?? 'none'} issues=${logIssues.length}`,
               ...(logIssues.length === 0

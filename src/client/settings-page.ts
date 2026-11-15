@@ -580,7 +580,13 @@ export class MapSettingsPage {
           ),
           row(
             t('detail.log'),
-            detail.log.present ? `${detail.log.events} events, ${detail.log.days} days` : 'none',
+            // Same three-way split as DYN: an unreadable log must not render as
+            // "none", which is the healthiest possible reading.
+            detail.log.status === 'error'
+              ? `${t('detail.logError')}: ${detail.log.error ?? '?'}`
+              : detail.log.status === 'ok'
+                ? `${detail.log.events} events, ${detail.log.days} days`
+                : 'none',
           ),
           row(
             t('detail.validation'),

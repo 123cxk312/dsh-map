@@ -237,7 +237,7 @@ export async function loadLogEvents(
       ? all
       : all.filter((segment) => segment.rel === options.segment);
   if (segments.length === 0) {
-    return { map_id: mapId, present: false, events: [], issues: [] };
+    return { map_id: mapId, status: 'missing', present: false, events: [], issues: [] };
   }
   const events: LogEvent[] = [];
   const issues: LogIssue[] = [];
@@ -278,7 +278,20 @@ export async function loadLogEvents(
       }
     }
   }
-  return { map_id: mapId, present: true, events, issues };
+  // A log that parsed into nothing while files exist is not healthy: it means
+  // every line failed. `present: true, events: 0` used to look like an empty but
+  // fine log, which is the opposite of what happened.
+  const status = issues.length === 0 ? 'ok' : 'error';
+  return {
+    map_id: mapId,
+    status,
+    present: true,
+    ...(status === 'error'
+      ? { error: `${issues[0]!.code} ${issues[0]!.path}: ${issues[0]!.message}` }
+      : {}),
+    events,
+    issues,
+  };
 }
 
 export async function appendLog(
