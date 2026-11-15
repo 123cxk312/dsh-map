@@ -185,6 +185,16 @@ export interface BuildImageOptions {
   safeFs?: SafeFs;
   context?: AccessContext;
   maxImagePixels?: number;
+  /**
+   * Build entirely in memory and write nothing.
+   *
+   * `planImport` needs the real grid and tile size to describe the plan, but a
+   * plan must not change the map directory: writing it twice — once when the
+   * plan is made, once when it is confirmed — also means a plan that is never
+   * confirmed leaves a half-built map behind. With `dryRun`, the result carries
+   * the candidate base and artifacts and `persisted: false`.
+   */
+  dryRun?: boolean;
 }
 
 export interface BuildImageResult {
@@ -197,6 +207,8 @@ export interface BuildImageResult {
   dyn?: DynState;
   timings: Record<string, number>;
   warnings: string[];
+  /** False when `dryRun` was set: nothing was written, the files are candidates. */
+  persisted: boolean;
 }
 
 export interface RawVisualBinary {

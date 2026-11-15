@@ -6,6 +6,7 @@ import { affineCalibration, unproject } from '../map/coord.ts';
 import { finalizeMap } from '../map/deliverables.ts';
 import { applyDerived, deriveMap, loadRegionOverrides } from '../map/derive.ts';
 import { defaultProfile } from '../map/profile.ts';
+import { contentHash, HASH_PROFILE } from '../map/hash.ts';
 import { MapStore } from '../map/store.ts';
 import { writeDynState } from '../map/dyn-store.ts';
 import type { BaseMap, CoordSpec, Pos } from '../map/types.ts';
@@ -533,12 +534,27 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   );
   timings.render = roundMs(performance.now() - renderStart);
 
-  const saved = await store.save(base, {
-    walkable: terrain.walkable,
-    terrain: Uint8Array.from(terrain.kinds),
-  });
+  const saved = options.dryRun === true
+    ? // Same hash the store would compute, without touching the directory. A
+      // plan that writes its own candidate map cannot be undone by declining the
+      // plan, and a second attempt would then collide with the leftovers.
+      {
+        ...base,
+        hash: contentHash(
+          base,
+          {
+            walkable: terrain.walkable,
+            terrain: Uint8Array.from(terrain.kinds),
+          },
+          { profile: HASH_PROFILE },
+        ),
+      }
+    : await store.save(base, {
+        walkable: terrain.walkable,
+        terrain: Uint8Array.from(terrain.kinds),
+      });
   let dyn: DynState | undefined;
-  if (characters.player !== null) {
+  if (characters.player !== null && options.dryRun !== true) {
     const dynStart = performance.now();
     const playerPng = await encodePng(
       characters.player.rgba.data,
@@ -581,24 +597,30 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   visualManifest.timings = timings;
   visualManifest.warnings = warnings;
   const writeStart = performance.now();
-  await writeVisualArtifacts(
-    store,
-    saved.id,
-    {
-      manifest: visualManifest,
-      visualBin,
-      visualPng,
-      charactersPng,
-    },
-    safeFs,
-  );
+  if (options.dryRun !== true) {
+    await writeVisualArtifacts(
+      store,
+      saved.id,
+      {
+        manifest: visualManifest,
+        visualBin,
+        visualPng,
+        charactersPng,
+      },
+      safeFs,
+    );
+  }
   timings.write = roundMs(performance.now() - writeStart);
   const finalizeStart = performance.now();
-  await finalizeMap(store, saved.id);
+  if (options.dryRun !== true) {
+    await finalizeMap(store, saved.id);
+  }
   timings.finalize = roundMs(performance.now() - finalizeStart);
   timings.total = roundMs(performance.now() - totalStart);
   visualManifest.timings = timings;
-  await updateVisualManifest(store, saved.id, visualManifest, safeFs);
+  if (options.dryRun !== true) {
+    await updateVisualManifest(store, saved.id, visualManifest, safeFs);
+  }
 
   return {
     base: saved,
@@ -610,5 +632,6 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
     ...(dyn === undefined ? {} : { dyn }),
     timings,
     warnings,
+    persisted: options.dryRun !== true,
   };
 }

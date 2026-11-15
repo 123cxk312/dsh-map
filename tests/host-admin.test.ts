@@ -90,6 +90,58 @@ test('admin preview returns SVG without writing files', async () => {
   }
 });
 
+test('a screenshot plan writes nothing until it is committed', async () => {
+  // The screenshot path used to save a `probe_<id>` map while merely planning.
+  // Declining the plan then left a half-built map, and committing rewrote it.
+  const { dir, store } = await seeded();
+  try {
+    const shots = join(dir, 'shots');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(shots, { recursive: true });
+    const sharp = (await import('sharp')).default;
+    const tile = 64;
+    const size = tile * 4;
+    const data = Buffer.alloc(size * size * 3);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const offset = (y * size + x) * 3;
+        const wall = x >= tile * 3 || y < tile;
+        data[offset] = wall ? 45 : 178;
+        data[offset + 1] = wall ? 78 : 154;
+        data[offset + 2] = wall ? 120 : 112;
+      }
+    }
+    // `planImport` takes a directory of captures, so each screenshot of one map
+    // is a file inside it.
+    await sharp(data, { raw: { width: size, height: size, channels: 3 } })
+      .png()
+      .toFile(join(shots, 'shot.png'));
+
+    const actions = new MapAdminActions(store);
+    const plan = await actions.planImport({
+      source: 'screenshots',
+      path: shots,
+      map_id: 'shot_map',
+      name: 'Shot map',
+    });
+
+    assert.ok(
+      plan.steps.some((step) => step.step === 'dry-run'),
+      JSON.stringify(plan.steps),
+    );
+    // Nothing may exist under the probe name after planning.
+    assert.equal(await store.exists('probe_shot_map'), false);
+    assert.equal(await store.exists('shot_map'), false);
+
+    const result = await actions.commitImport(plan.plan_id);
+    assert.equal(result.map_id, 'shot_map');
+    const loaded = await store.load('shot_map');
+    assert.equal(loaded.base.id, 'shot_map');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('import plan validates then commits exactly once', async () => {
   const { dir, store } = await seeded();
   try {

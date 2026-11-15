@@ -58,7 +58,9 @@ export class MapAdminActions {
       detail: exists ? `map ${request.map_id} exists; import will create a new version` : `create map ${request.map_id}`,
     });
 
-    // Validate the source by actually parsing it; nothing is written.
+    // Validate the source by actually parsing it, entirely in memory. The plan
+    // must not write: a plan that is never confirmed would otherwise leave a
+    // half-built `probe_<id>` map behind, and confirming would then rewrite it.
     const probeId = `probe_${request.map_id}`;
     try {
       if (request.source === 'screenshots') {
@@ -68,12 +70,16 @@ export class MapAdminActions {
           characters: false,
           safeFs: this.store.safeFs,
           outDir: this.store.root,
+          dryRun: true,
         });
         steps.push({
           step: 'parse-source',
           detail: `screenshots: ${built.base.coord.size[0]}x${built.base.coord.size[1]} @ tile ${built.manifest.tileSize}`,
         });
         warnings.push(...built.warnings);
+        if (!built.persisted) {
+          steps.push({ step: 'dry-run', detail: 'plan built in memory; no files written' });
+        }
       } else {
         const imported = await importFile(
           request.path,
