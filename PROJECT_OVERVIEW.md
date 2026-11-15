@@ -2,7 +2,7 @@
 
 最后更新：2026-11-14
 适用范围：`D:\opencode\MAP`
-维护规则：功能、接口、目录结构变化后同步本文档；用户文档见 `README.md`，硬规则见 `AGENTS.md`，当前进度与缺口见 `progress.md`。
+维护规则：功能、接口、目录结构变化后同步本文档；用户文档见 `README.md`，硬规则见 `AGENTS.md`。本文档与 §8 变更记录是唯一的进度来源。
 
 ## 1. 项目定位
 
@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**494 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**515 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
@@ -76,9 +76,8 @@ src/
   plugin.ts         DSH 插件入口（apply / approval / systemPrompt / 设置页挂载）
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
-progress.md         当前进度快照：验证结果、代码区块状态、G0–G8 打勾、缺口与下一步
 maps/               地图库（12 张 + mapset.json）
-tests/              494 条测试
+tests/              515 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 .opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
 ```
@@ -201,8 +200,20 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 新增 `src/map/append-queue.ts`，LOG 与 token 追加共用同一个 per-key 队列；并发追加不再可能交错成半行。`token-accounting` 的注释改成「await 是为了面板立即可见，失败只 warn」，不再声称不延迟。
 - README 的只读措辞改为「不修改 BASE/VAR/DYN 及 `log/events.jsonl`；仅向 `log/tokens.jsonl` 追加遥测」；删除两处硬编码测试数；补全 `map`/`nav` 的 op 表、未实现 op 说明、单向平台/梯子/移动平台说明。
 - 设计文档 §7.10 按实际实现改为「原始观测 per-call，turn 聚合由读取侧完成」。
-- `test-resources/` 的 10 张已跟踪图片取消跟踪（本地保留），`.gitignore` 只放行说明文件；新增 `test-resources/README.md`。`progress.md` 仍未跟踪，未处理。
+- `test-resources/` 的 10 张已跟踪图片取消跟踪（本地保留），`.gitignore` 只放行说明文件；新增 `test-resources/README.md`。`progress.md` 已按决策删除。
 - 493 tests；`verify --all` 12/12；静态哈希未变。
+
+**批次 7：审计发现的 P1/P3 修复**
+
+- **7.1 Host freeze 返回值**：`MapAdminActions.freeze` 原本用 `content + dyn_hash` 重算冻结哈希，而 store 写入的是 `content + visual`（无 visual 时等于 content）。面板显示的值既不是文件里的，也不是文档定义的，DYN 演员移动还会让它变。改为返回 `frozen.meta.freeze_hash ?? frozen.hash`，并删除不再需要的 `freezeHash`/`loadDynState` 引用。
+- **7.2 截图计划写盘**：`planImport` 的截图分支调用 `buildImageMap`，会写出 `probe_<id>` 的 13 个文件。新增 `BuildImageOptions.dryRun` + `BuildImageResult.persisted`；dry-run 只算 content hash，跳过 `save`/`writeDynState`/`writeVisualArtifacts`/`finalizeMap`/`updateVisualManifest`。`map({op:"build"})` 不传该参数，行为不变。
+- **7.3 经验路线**：分支判断用的是已默认成 4 的 `landmarkLimit`，永远为假，导致有经验图也从不使用、`meta.experience` 永远 `null`。拆出 `explicitLandmarks`（请求语义）与 `landmarkLimit`（planner 参数）；经验分支在缓存命中时仍执行，经验答案不写缓存（图不在 key 里）；`meta.experience` 用 `NO_GRAPH` / `LANDMARKS_REQUESTED` 区分未使用原因。
+- **7.4 平台 fail-closed**：`linkUsability()` 在搜索前剔除 `requires` 不满足、`dy > maxJumpHeight`、`|dx| > maxJumpDistance` 的边，结果带 `rejected:[{from,to,reason,detail}]`；`nav` 支持 `abilities` 覆盖。`clearance` 不参与判定（单个数字无法判定弧线是否穿地形），README 写明。真实 `smb1_1_1` 仍是 S1→G1 35.4t / 21 jumps，零拒绝，并新增回归断言防过度过滤。
+- **7.5** 删除 `progress.md`。
+- **7.6 DYN 三态**：`detail.dyn.status` 为 `missing|ok|error`，`present` 仅在 `ok` 时为 true；设置页按 `status` 分支，坏后端显示真实错误而不是 `none`。
+- **7.7 bench 口径**：无预算项输出 `INFO` 而不是 `PASS`（JPS 1024² 约 5 秒也会显示 PASS）；退出码只看有预算的 HPA。
+- 新增 `tests/host-freeze-hash.test.ts`、`tests/image-dry-run.test.ts`、`tests/nav-experience-integration.test.ts`、`tests/platform-reference.test.ts`，扩展 `platform`/`host-admin`/`nav-bench` 测试。
+- 515 tests；`verify --all` 12/12；`verify-map`/`hash-acceptance`/`manifest verify` 通过；12 张图哈希未变。
 
 ### 2026-11-14
 
