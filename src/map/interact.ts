@@ -142,8 +142,12 @@ export function resolveInteraction(
   loaded: LoadedMap,
   mode: InteractionMode,
   query: InteractQuery,
+  options: { index?: MapIndex } = {},
 ): InteractResult {
-  const index = new MapIndex(loaded);
+  // The caller may already hold a DYN-aware index (a moving player, for
+  // example). Rebuilding a static one here would make `at:"C1"` — the default
+  // actor — an unknown id even though the snapshot resolved it a moment ago.
+  const index = options.index ?? new MapIndex(loaded);
   const from = index.resolve(query.at).pos;
   const facing = normalizeFacing(query.facing);
   if (mode === 'raycast' || mode === 'graph') {

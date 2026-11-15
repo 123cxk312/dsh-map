@@ -634,13 +634,18 @@ async function interact(
   const target = pointArg(input.target);
   const verb = stringArg(input.verb);
   const range = numberArg(input.range);
-  const result = resolveInteraction(loaded.index.map, requested as InteractionMode, {
-    at,
-    ...(facing === undefined ? {} : { facing }),
-    ...(target === undefined ? {} : { target }),
-    ...(verb === undefined ? {} : { verb }),
-    ...(range === undefined ? {} : { range }),
-  });
+  const result = resolveInteraction(
+    loaded.index.map,
+    requested as InteractionMode,
+    {
+      at,
+      ...(facing === undefined ? {} : { facing }),
+      ...(target === undefined ? {} : { target }),
+      ...(verb === undefined ? {} : { verb }),
+      ...(range === undefined ? {} : { range }),
+    },
+    { index: loaded.index },
+  );
   const base = loaded.index.map.base;
   const meta = {
     map_id: base.id,
