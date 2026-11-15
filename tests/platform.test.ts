@@ -190,6 +190,52 @@ test('explicit abilities change which links are usable', () => {
   assert.equal(withAbility.jumps, 1);
 });
 
+test('a successful route summarizes rejections instead of listing them', () => {
+  // A map can record hundreds of links; the full rejection list would travel in
+  // every successful answer and be billed as tokens. Success needs the count and
+  // the reasons, not each entry.
+  const loaded = platformMap();
+  loaded.base.rules.abilities = ['jump'];
+  loaded.base.entities.jump_links = [
+    // A usable path exists...
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 3, dy: 0 },
+    // ...alongside many impossible ones.
+    ...Array.from({ length: 40 }, (_, index) => ({
+      from: 'PLAT_1',
+      to: `PLAT_DEAD_${String(index)}`,
+      type: 'jump' as const,
+      dx: 3,
+      dy: 0,
+      requires: ['double_jump'],
+    })),
+  ];
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, true);
+  assert.equal(route.rejected, undefined, 'the success path must not carry the full list');
+  assert.deepEqual(route.rejectedSummary, { count: 40, reasons: ['MISSING_ABILITY'] });
+});
+
+test('a failed route still lists every rejected link', () => {
+  // On failure the individual links *are* the explanation, so nothing is trimmed.
+  const loaded = platformMap();
+  loaded.base.rules.abilities = ['jump'];
+  loaded.base.entities.jump_links = Array.from({ length: 5 }, (_, index) => ({
+    from: 'PLAT_1',
+    to: 'PLAT_2',
+    type: 'jump' as const,
+    dx: 3,
+    dy: 0,
+    requires: ['double_jump'],
+    ...(index === 0 ? {} : {}),
+  }));
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, false);
+  assert.equal(route.rejected?.length, 5);
+  assert.equal(route.rejectedSummary, undefined);
+});
+
 test('platform route reports missing links', () => {
   const index = new MapIndex(platformMap(false));
   const route = computePlatformRoute(index, 'S1', 'G1');

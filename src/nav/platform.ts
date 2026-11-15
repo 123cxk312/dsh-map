@@ -27,6 +27,19 @@ export interface RejectedLink {
   readonly detail: string;
 }
 
+/**
+ * A compact rejection summary.
+ *
+ * A successful route only needs to say that some links were skipped and why; the
+ * full list can be hundreds of entries on a map with 274 links, and it travels in
+ * the tool answer where every byte is billed. A failed search keeps the full list,
+ * because there the individual links are the explanation.
+ */
+export interface RejectedSummary {
+  readonly count: number;
+  readonly reasons: readonly LinkRejection[];
+}
+
 export interface PlatformRouteResult {
   found: boolean;
   from: ResolvedPoint;
@@ -37,8 +50,10 @@ export interface PlatformRouteResult {
   jumps: number;
   text: string;
   reason?: string;
-  /** Links that were discarded before the search, with the reason. */
+  /** Full list on failure: the individual links are the explanation. */
   rejected?: readonly RejectedLink[];
+  /** Compact count on success, so a 274-link map does not bloat the answer. */
+  rejectedSummary?: RejectedSummary;
 }
 
 interface Edge {
@@ -290,6 +305,13 @@ export function computePlatformRoute(
     cost,
     jumps: links.length,
     text: `R ${from.label} -> ${to.label} via ${via} | ${cost.toFixed(1)}t | ${links.length} jumps`,
-    ...(rejected.length === 0 ? {} : { rejected }),
+    ...(rejected.length === 0
+      ? {}
+      : {
+          rejectedSummary: {
+            count: rejected.length,
+            reasons: [...new Set(rejected.map((item) => item.reason))],
+          },
+        }),
   };
 }

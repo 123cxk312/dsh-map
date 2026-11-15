@@ -140,6 +140,7 @@ async function platformRoute(
     platforms: result.platforms,
     links: result.links,
     ...(result.rejected === undefined ? {} : { rejected: result.rejected }),
+    ...(result.rejectedSummary === undefined ? {} : { rejected_summary: result.rejectedSummary }),
     var_set_hash: loaded.snapshot.var_set_hash ?? null,
     dyn_hash: loaded.snapshot.dyn_hash,
     snapshot_hash: loaded.snapshot.snapshot_hash,
@@ -415,6 +416,7 @@ async function reach(
         jumps: result.jumps,
         reason: result.reason ?? null,
         ...(result.rejected === undefined ? {} : { rejected: result.rejected }),
+        ...(result.rejectedSummary === undefined ? {} : { rejected_summary: result.rejectedSummary }),
         ...(result.found ? {} : { code: result.reason ?? 'NO_PATH' }),
       },
     };
