@@ -99,6 +99,10 @@ export function boundaryCells(input: BoundaryInput): BoundaryCell[] {
         fail(`edge ${input.map_id} ${side.side} exceeds map bounds`);
       }
       const index = y * width + x;
+      // Seam identity is physical passability only: walkable/solid/terrain.
+      // Ladders are deliberately excluded — they describe an internal route, not
+      // whether a character can cross the boundary; a border ladder still needs
+      // walkable=1 to appear in this cell.
       cells.push({
         x,
         y,

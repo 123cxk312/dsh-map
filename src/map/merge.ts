@@ -188,7 +188,11 @@ export function mergeVarSet(loaded: LoadedMap, varSet: VarSet): VarMergedMap {
   applyDerived(base, derived);
 
   const issues = errorsOnly(
-    validateBase(base, { walkable, solid, terrain }, { checkReachability: false, skipFreezeCheck: true }),
+    validateBase(
+      base,
+      { walkable, solid, terrain, ...(loaded.ladders === undefined ? {} : { ladders: loaded.ladders }) },
+      { checkReachability: false, skipFreezeCheck: true },
+    ),
   );
   if (issues.length > 0) {
     throw new VarError('ERR_VAR_TARGET', 'merged', formatIssues(issues));

@@ -17,6 +17,8 @@ import { varSetHash, type VarSet } from './var.ts';
 import type { FileIssue, MapStore } from './store.ts';
 import type { BaseMap, LoadedMap, Pos } from './types.ts';
 import { errorsOnly, validateBase } from './validate.ts';
+import { layersOf } from './layers.ts';
+import { HASH_LAYER_ORDER } from '../core/hash/index.ts';
 
 export type CheckStatus = 'pass' | 'fail' | 'skip';
 
@@ -283,25 +285,21 @@ export async function runValidationReport(
   const auditMissing = missingAuditCount(base);
   const previewExists = await exists(options.previewPath, safeFs);
   const readmeExists = await exists(options.readmePath, safeFs);
+  const layers = layersOf(loaded);
+  // Drive every layer-derived metric from the hash order, so a new layer cannot
+  // be missing from memory accounting or the chunk-locality check while still
+  // participating in the content hash.
   const memoryBytes =
-    (loaded.walkable?.byteLength ?? 0) +
-    (loaded.solid?.byteLength ?? 0) +
-    (loaded.terrain?.byteLength ?? 0) +
+    HASH_LAYER_ORDER.reduce((sum, name) => sum + (layers[name]?.byteLength ?? 0), 0) +
     Buffer.byteLength(JSON.stringify(base));
-  const chunkedLayers = [
-    base.layers.walkable,
-    base.layers.solid,
-    base.layers.terrain,
-  ].filter((layer) => layer !== null && layer !== undefined);
+  const chunkedLayers = HASH_LAYER_ORDER.map((name) => base.layers[name]).filter(
+    (layer) => layer !== null && layer !== undefined,
+  );
   const chunked = chunkedLayers.every(
     (layer) => layer.chunked === true && layer.path === 'chunks',
   );
   const profile = loaded.hash_profile ?? hashProfileOf(base);
-  const content = contentHash(
-    base,
-    { walkable: loaded.walkable, solid: loaded.solid, terrain: loaded.terrain },
-    { profile },
-  );
+  const content = contentHash(base, layers, { profile });
   const visual = loaded.visual_hash ?? null;
   const visualPresent = visual !== null || base.ext?.visual !== undefined;
   const fileIssues = options.fileIssues ?? [];

@@ -26,6 +26,7 @@ import {
   type HashString,
 } from '../core/hash/index.ts';
 import { filesHash } from './hash.ts';
+import { layersOf } from './layers.ts';
 import { MapSetError, assetRootPath, loadMapSetManifest, loadMapSetSpec, writeMapSetManifest } from './manifest-store.ts';
 import type { MapStore } from './store.ts';
 import type { BinaryLayers } from './types.ts';
@@ -223,11 +224,7 @@ export async function buildMapSetManifest(
   const loadedById = new Map<string, LoadedEntry>();
   for (const id of uniqueIds) {
     const loaded = await store.load(id, { verifyFiles: 'all' });
-    const layers: BinaryLayers = {
-      walkable: loaded.walkable,
-      solid: loaded.solid,
-      terrain: loaded.terrain,
-    };
+    const layers: BinaryLayers = layersOf(loaded);
     const base = hashBase(loaded.base, layers);
     const geometry = hashGeometry(loaded.base, layers);
     const visual = (loaded.visual_hash ?? null) as HashString | null;

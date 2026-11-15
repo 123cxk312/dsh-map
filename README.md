@@ -104,7 +104,8 @@ maps/<map_id>/
 ├─ chunks/<cx>_<cy>/
 │  ├─ walkable.bin     64×64 可走位图，stride=8
 │  ├─ solid.bin        64×64 横版实心位图，stride=8
-│  └─ terrain.rle      64×64 语义地形（void/floor/wall）
+│  ├─ terrain.rle      64×64 语义地形（void/floor/wall）
+│  ├─ ladders.bin      64×64 梯子位图，stride=8（梯子格同时必须可走）
 ├─ visual.json / visual.bin / visual.png / map.characters.png
 ├─ preview.png
 ├─ preview.svg
@@ -144,7 +145,7 @@ maps/<map_id>/
 
 ### 哈希与冻结
 
-- `hash`（content hash，profile `dsh-map/hash/2`）：`sha256(规范化 base + 解码后的 walkable/solid/terrain)`。
+- `hash`（content hash，profile `dsh-map/hash/2`）：`sha256(规范化 base + 解码后的 walkable/solid/terrain/ladders)`。
 - 参与 content hash 前，必须从 `base.json` **物理删除** 以下键（不是设为 `null`）：
   - 顶层：`hash`、`meta`、`version`、`name`、`ext`、`dependencies`、`assets`
   - `meta` 内 5 个易变键：`status`、`verified_at`、`completed_at`、`completed_by`、`freeze_hash`
@@ -152,7 +153,7 @@ maps/<map_id>/
 - `geometry_hash`（`dsh-map/geometry/1`）：在 content hash 基础上再删除 `id`、`game`，用于跨地图/跨游戏去重；物理层、坐标、profile、实体一致即视为同一 geometry。
 - `meta` 整体不参与 content hash；`confidence/source/author` 不产生内容噪声。
 - Canonical JSON：递归按键名 UTF-16 code unit 升序；无空白；数组保持顺序；对象 `undefined` 键删除；数字用 ECMAScript `JSON.stringify` 语义（拒绝 NaN/Infinity）；输出 UTF-8。
-- 层顺序固定 `walkable`、`solid`、`terrain`；每层 `width*height`、行优先；walkable/solid 为 `0/1`，terrain 为 `0=void/1=floor/2=wall`。v2 追加 `name\0byteLength\0` 帧；hash 使用解码后的每格 1 字节，不依赖 bitboard 的 LSB-first 位序、字节序或 chunk padding。
+- 层顺序固定 `walkable`、`solid`、`terrain`、`ladders`；每层 `width*height`、行优先；walkable/solid/ladders 为 `0/1`，terrain 为 `0=void/1=floor/2=wall`。梯子格必须同时是 walkable（store 读写两侧与 `validateBase` 都校验），因此网格 A*/JPS/HPA 无需特殊处理即可走梯子。v2 追加 `name\0byteLength\0` 帧；hash 使用解码后的每格 1 字节，不依赖 bitboard 的 LSB-first 位序、字节序或 chunk padding。
 - `visual_hash`（profile `dsh-map/visual-hash/2`）：对 `visual.json`（`dsh-map/visual/3`）+ `visual.bin` 做语义投影（tileSize/origin/grid/screen/calibration、每格纹理 hash、按 id 排序的**静态 NPC** 及 sprite hash）；排除 timings/warnings/atlas 索引/PNG 字节。`visual.bin` 的 terrain 与 NPC 记录因此被冻结覆盖。
 - **静态/动态边界**：`base` 与 `visual` 中禁止出现 player。主角只存在于 `dyn/state.json` 和 `dyn/player.png`；`base.entities.spawns` 只保留出生点。发现 `base.entities.pois[].kind="player"` 返回 `ERR_PLAYER_IN_BASE`；`visual.json` / `visual.bin` 中出现 player 返回 `ERR_PLAYER_IN_VISUAL`。
 - 权责（方案 A 分层实现）：`visual.bin` 的 terrain/角色语义进入 `visual_hash` 并参与 `freeze_hash`；`visual.png` / `map.characters.png` 仍是派生物，由 `meta.files` 校验字节一致性。`dyn/**`、`var/**`、`log/**` 不进入 `meta.files` / `files_hash`。
@@ -171,7 +172,7 @@ maps/<map_id>/
 - `effective_hash = sha256("dsh-map/effective/1\\n" + base + "\\n" + (visual ?? "-") + "\\n" + (deps ?? "-"))`；无 visual/deps 时等于 `base_hash`。
 - `set_hash` 覆盖排序后的 `{map_id,effective_hash}` + `{edge_id,seam_hash}` + `{asset_id,asset_hash}`；不包含 `files_hash`、version、name、时间戳。
 - `manifest_hash` 覆盖完整 `mapset.json`，用于文件完整性。
-- 边界只校验物理层 `walkable/solid/terrain`；视觉纹理变化交给 `visual_hash`。
+- 边界只校验物理层 `walkable/solid/terrain`；梯子（`ladders`）不进入 seam hash —— 边界可通行性由 walkable 决定，梯子是边界内部的路线语义；视觉纹理变化交给 `visual_hash`。
 - `kind='map' && mode='effective'` 的依赖环直接抛 `ERR_CYCLIC_DEPENDENCY`；`base`/`visual` 弱依赖允许成环。
 - 单 set：`maps/mapset.json`；多 set：`maps/<set_id>/mapset.json`。`mapset.json` 是本地产物，不进入 `meta.files` / `package.json files`。
 

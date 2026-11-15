@@ -14,8 +14,9 @@ import { cleanup, fixture, tempDir } from './helpers.ts';
  *
  * Two properties matter and are easy to break later:
  *
- * 1. Adding ladders must not change the content hash, or every map that gains a
- *    ladder would look modified to `verify`.
+ * 1. Ladders are part of the content hash: a ladder changes which routes exist,
+ *    so a map commits to its shape. A map without the layer hashes exactly as
+ *    before, because an absent layer contributes no bytes.
  * 2. A ladder tile that is not walkable is a contradiction — the map claims a
  *    tile is climbable while no route can enter it — and must be rejected.
  */

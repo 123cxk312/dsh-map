@@ -42,6 +42,7 @@ import {
   verifyLog,
 } from '../map/log-store.ts';
 import { computeLogMetrics } from '../map/log-metrics.ts';
+import { layersOf } from '../map/layers.ts';
 import { replayLog } from '../map/log-replay.ts';
 import {
   applyLogRetention,
@@ -2423,11 +2424,7 @@ async function main(): Promise<void> {
     const loaded = await store.load(id);
     const issues = validateBase(
       loaded.base,
-      {
-        walkable: loaded.walkable,
-        solid: loaded.solid,
-        terrain: loaded.terrain,
-      },
+      layersOf(loaded),
       { visualHash: loaded.visual_hash ?? null },
     );
     console.log(formatIssues(issues));

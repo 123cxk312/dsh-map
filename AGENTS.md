@@ -62,7 +62,7 @@
 - 交付前运行 `mapforge verify <id> --files` 或 `node tools/verify-map.mjs maps/<id>`；`meta.files` 必须与实际文件一致。
 - 截图建图默认裁掉外圈黑边，`coord.size == visual.grid`，`visual.origin == [0,0]`；不要用截图窗口尺寸当地图尺寸。
 - tile 尺度必须记录证据：rpg 截图为 2x 缩放，64 截图像素 = 32 原生像素 = 1 逻辑 tile；不要直接把原生 32px 当成截图网格。
-- 二进制层只写 `chunks/<cx>_<cy>/`，固定 64×64、`stride=8`；不再读根目录 `walkable.bin` / `solid.bin` / `terrain.rle`。
+- 二进制层只写 `chunks/<cx>_<cy>/`，固定 64×64、`stride=8`；不再读根目录 `walkable.bin` / `solid.bin` / `terrain.rle`。梯子层写 `ladders.bin`，且梯子格必须同时是 `walkable`（store 与 `validateBase` 双检）。
 - `game` 必须是稳定小写 ID；`rpg_dungeon_2` 固定 `rpg_maker_vxace_dungeon`。
 - 每个实体/区域/choke/route 必须有 `audit: {source, confidence, version}`。
 - 必须生成 regions/chokes/derived routes、`validation.json`（B-01..B-26）、`preview.png`、`preview.svg`、地图级 `README.md`。

@@ -11,12 +11,32 @@ export interface ValidateOptions {
   skipFreezeCheck?: boolean;
 }
 
-function binariesOf(layers: BinaryLayers): { walkable?: Uint8Array; solid?: Uint8Array; terrain?: Uint8Array } {
-  return {
-    ...(layers.walkable === undefined ? {} : { walkable: layers.walkable }),
-    ...(layers.solid === undefined ? {} : { solid: layers.solid }),
-    ...(layers.terrain === undefined ? {} : { terrain: layers.terrain }),
-  };
+/**
+ * The first way a ladder layer contradicts the walkable layer, if any.
+ *
+ * A ladder tile must also be walkable — that is what lets ordinary grid
+ * pathfinding climb it without a planner change. The rule lives here so every
+ * consumer checks the same thing: `MapStore` on load/save, `validateBase` for
+ * merged VAR snapshots and tool reports, and any future reader of a
+ * `LoadedMap`.
+ */
+export type LadderViolation =
+  | { readonly kind: 'no-walkable' }
+  | { readonly kind: 'size'; readonly ladders: number; readonly walkable: number }
+  | { readonly kind: 'tile'; readonly index: number };
+
+export function ladderViolation(layers: BinaryLayers): LadderViolation | undefined {
+  const ladders = layers.ladders;
+  if (ladders === undefined) return undefined;
+  const walkable = layers.walkable;
+  if (walkable === undefined) return { kind: 'no-walkable' };
+  if (ladders.length !== walkable.length) {
+    return { kind: 'size', ladders: ladders.length, walkable: walkable.length };
+  }
+  for (let index = 0; index < ladders.length; index++) {
+    if (ladders[index] !== 0 && walkable[index] === 0) return { kind: 'tile', index };
+  }
+  return undefined;
 }
 
 function anchorPoints(base: BaseMap): Array<{ id: string; pos: Pos }> {
@@ -40,6 +60,31 @@ export function validateBase(base: BaseMap, layers: BinaryLayers = {}, options: 
   }
   if (layers.solid) {
     issues.push(...validateSolidLayer(base, layers.solid));
+  }
+  // Ladders are a *subset* of walkable, not an independent surface. Checking
+  // here as well as in the store means a merged VAR snapshot cannot quietly
+  // produce a ladder tile nobody can reach.
+  const ladderProblem = ladderViolation(layers);
+  if (ladderProblem !== undefined) {
+    if (ladderProblem.kind === 'no-walkable') {
+      issues.push({
+        path: 'layers.ladders',
+        message: 'a ladders layer requires a walkable layer to sit on',
+        level: 'error',
+      });
+    } else if (ladderProblem.kind === 'size') {
+      issues.push({
+        path: 'layers.ladders',
+        message: `ladders length ${ladderProblem.ladders} does not match walkable ${ladderProblem.walkable}`,
+        level: 'error',
+      });
+    } else {
+      issues.push({
+        path: `layers.ladders[${String(ladderProblem.index)}]`,
+        message: 'ladder tile is not walkable',
+        level: 'error',
+      });
+    }
   }
 
   const calibration = base.coord.calibration;
@@ -172,7 +217,7 @@ export function validateBase(base: BaseMap, layers: BinaryLayers = {}, options: 
       });
     } else {
       const profile = hashProfileOf(base);
-      const actual = contentHash(base, binariesOf(layers), { profile });
+      const actual = contentHash(base, layers, { profile });
       const expected =
         profile === HASH_PROFILE
           ? freezeHash(actual, options.visualHash ?? null)

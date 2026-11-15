@@ -15,7 +15,8 @@ import {
 import { decodeRle, encodeRle } from './rle.ts';
 import { validateSchema } from './schema.ts';
 import { assertNoPlayerInBase } from './static-boundary.ts';
-import { errorsOnly, formatIssues, validateBase } from './validate.ts';
+import { errorsOnly, formatIssues, ladderViolation, validateBase } from './validate.ts';
+import { layersOf } from './layers.ts';
 import { visualHashFromBuffers } from './visual-hash.ts';
 import type { VisualManifest } from '../image/types.ts';
 import type { BaseMap, BinaryLayers, Issue, LoadedMap, MapSummary } from './types.ts';
@@ -47,7 +48,7 @@ export interface MapListResult {
 
 export interface FileIssue {
   path: string;
-  code: 'FILE_MISSING' | 'FILES_HASH_MISMATCH';
+  code: 'FILE_MISSING' | 'FILES_HASH_MISMATCH' | 'MAP_INVALID';
   expected?: string;
   actual?: string;
 }
@@ -265,28 +266,26 @@ export class MapStore {
     walkable: Uint8Array | undefined,
     ladders: Uint8Array | undefined,
   ): void {
-    if (ladders === undefined) return;
-    if (walkable === undefined) {
+    // The rule itself lives in `ladderViolation` so merged snapshots and the
+    // store cannot disagree; only the error code/message is store-specific.
+    const violation = ladderViolation({ walkable, ladders });
+    if (violation === undefined) return;
+    if (violation.kind === 'no-walkable') {
       throw new MapStoreError(
         'MAP_INVALID',
         `map ${id} declares a ladders layer but no walkable layer to place it on`,
       );
     }
-    if (ladders.length !== walkable.length) {
+    if (violation.kind === 'size') {
       throw new MapStoreError(
         'MAP_INVALID',
-        `map ${id} ladders length ${ladders.length} does not match walkable ${walkable.length}`,
+        `map ${id} ladders length ${violation.ladders} does not match walkable ${violation.walkable}`,
       );
     }
-    for (let index = 0; index < ladders.length; index++) {
-      if (ladders[index] === 0) continue;
-      if (walkable[index] === 0) {
-        throw new MapStoreError(
-          'MAP_INVALID',
-          `map ${id} has a ladder at tile ${String(index)} that is not walkable`,
-        );
-      }
-    }
+    throw new MapStoreError(
+      'MAP_INVALID',
+      `map ${id} has a ladder at tile ${String(violation.index)} that is not walkable`,
+    );
   }
 
   async exists(id: string): Promise<boolean> {
@@ -367,7 +366,7 @@ export class MapStore {
       errorsOnly(
         validateBase(
           base,
-          { walkable, solid, terrain },
+          { walkable, solid, terrain, ladders },
           { checkReachability: false, visualHash },
         ),
       ),
@@ -521,7 +520,7 @@ export class MapStore {
     // Ladders are hashed: they change which routes exist, so a map commits to
     // their shape rather than letting the tile layout drift undetected.
     next.hash = contentHash(next, { walkable, solid, terrain, ladders }, { profile: HASH_PROFILE });
-    const issues = errorsOnly(validateBase(next, { walkable, solid, terrain }));
+    const issues = errorsOnly(validateBase(next, { walkable, solid, terrain, ladders }));
     if (issues.length > 0) {
       throw new MapStoreError('MAP_INVALID', formatIssues(issues));
     }
@@ -545,35 +544,21 @@ export class MapStore {
     base.meta.status = 'completed';
     base.meta.completed_at = new Date().toISOString();
     base.meta.completed_by = by;
-    const content = contentHash(
-      base,
-      { walkable: loaded.walkable, solid: loaded.solid, terrain: loaded.terrain },
-      { profile: HASH_PROFILE },
-    );
+    // One layer bundle for hash, validation, and the files written to disk.
+    // Listing layers by hand here is what let `freeze` drop `ladders.bin` and
+    // compute a freeze hash that `load` immediately rejected.
+    const layers = layersOf(loaded);
+    const content = contentHash(base, layers, { profile: HASH_PROFILE });
     const visualHash = loaded.visual_hash ?? null;
     base.hash = content;
     base.meta.visual_hash = visualHash;
     base.meta.freeze_hash = freezeHash(content, visualHash);
 
-    const issues = errorsOnly(
-      validateBase(
-        base,
-        {
-          walkable: loaded.walkable,
-          solid: loaded.solid,
-          terrain: loaded.terrain,
-        },
-        { visualHash },
-      ),
-    );
+    const issues = errorsOnly(validateBase(base, layers, { visualHash }));
     if (issues.length > 0) {
       throw new MapStoreError('MAP_INVALID', formatIssues(issues));
     }
-    await this.writeFiles(base, this.dirFor(id), {
-      walkable: loaded.walkable,
-      solid: loaded.solid,
-      terrain: loaded.terrain,
-    });
+    await this.writeFiles(base, this.dirFor(id), layers);
     return base;
   }
 
@@ -886,26 +871,15 @@ export class MapStore {
       const base = loaded.base;
       base.meta.hash_profile = HASH_PROFILE;
       delete base.meta.visual_hash;
-      base.hash = contentHash(
-        base,
-        { walkable: loaded.walkable, solid: loaded.solid, terrain: loaded.terrain },
-        { profile: HASH_PROFILE },
-      );
+      const layers = layersOf(loaded);
+      base.hash = contentHash(base, layers, { profile: HASH_PROFILE });
       const issues = errorsOnly(
-        validateBase(
-          base,
-          { walkable: loaded.walkable, solid: loaded.solid, terrain: loaded.terrain },
-          { visualHash: loaded.visual_hash ?? null },
-        ),
+        validateBase(base, layers, { visualHash: loaded.visual_hash ?? null }),
       );
       if (issues.length > 0) {
         throw new MapStoreError('MAP_INVALID', formatIssues(issues));
       }
-      await this.writeFiles(base, this.dirFor(mapId), {
-        walkable: loaded.walkable,
-        solid: loaded.solid,
-        terrain: loaded.terrain,
-      });
+      await this.writeFiles(base, this.dirFor(mapId), layers);
       return base;
     });
   }
@@ -930,12 +904,11 @@ export class MapStore {
       const walkable = await this.readWalkable(base, dir);
       const solid = await this.readSolid(base, dir);
       const terrain = await this.readTerrain(base, dir);
+      const ladders = await this.readLadders(base, dir);
       const profile = hashProfileOf(base);
-      const content = contentHash(
-        base,
-        { walkable, solid, terrain },
-        { profile },
-      );
+      const content = contentHash(base, layersOf({ walkable, solid, terrain, ladders }), {
+        profile,
+      });
       const visual = await this.readVisualArtifacts(dir, base.ext?.visual !== undefined);
       const visualHash = visual?.hash ?? null;
       const files = manifest?.files ?? {};
@@ -949,6 +922,24 @@ export class MapStore {
       const issues = await this.verifyManifestFiles(dir, manifest, 'all');
       if (manifest === undefined) {
         issues.push({ path: 'meta.json', code: 'FILE_MISSING' });
+      }
+      // A contradictory ladder layer is a map-integrity problem, not a missing
+      // file. Report it instead of throwing so `verify --all` keeps checking the
+      // rest of the map and the JSON report stays usable.
+      const ladderProblem = ladderViolation({ walkable, ladders });
+      if (ladderProblem !== undefined) {
+        const actual =
+          ladderProblem.kind === 'no-walkable'
+            ? 'no walkable layer'
+            : ladderProblem.kind === 'size'
+              ? `ladders=${ladderProblem.ladders} walkable=${ladderProblem.walkable}`
+              : `tile ${ladderProblem.index} is not walkable`;
+        issues.push({
+          path: 'layers.ladders',
+          code: 'MAP_INVALID',
+          expected: 'ladders are a walkable subset',
+          actual,
+        });
       }
       if (base.hash !== content) {
         issues.push({
@@ -1235,6 +1226,11 @@ export class MapStore {
             decodeRle(buffer, w * h),
           )
         : undefined;
+      const ladders = base.layers.ladders
+        ? await readLayer(base.layers.ladders, 'ladders.bin', 'ladders', (buffer, w, h) =>
+            decodeWalkable(buffer, w, h),
+          )
+        : undefined;
 
       const oldGameName = typeof base.game === 'string' ? base.game : undefined;
       if (options.game !== undefined) {
@@ -1276,6 +1272,15 @@ export class MapStore {
           chunked: true,
         };
       }
+      if (base.layers.ladders) {
+        base.layers.ladders = {
+          ...base.layers.ladders,
+          format: 'bitboard',
+          path: CHUNK_DIR,
+          chunked: true,
+          stride: bitboardStride(base.chunk.size[0]),
+        };
+      }
       base.version = Math.max(1, base.version + 1);
       base.meta.hash_profile = HASH_PROFILE;
       base.meta.verified_at = new Date().toISOString();
@@ -1283,12 +1288,13 @@ export class MapStore {
         version: base.version,
         evidence: options.evidence ?? 'migrate-layout',
       });
-      base.hash = contentHash(base, { walkable, solid, terrain }, { profile: HASH_PROFILE });
-      const issues = errorsOnly(validateBase(base, { walkable, solid, terrain }));
+      const layers = layersOf({ walkable, solid, terrain, ladders });
+      base.hash = contentHash(base, layers, { profile: HASH_PROFILE });
+      const issues = errorsOnly(validateBase(base, layers));
       if (issues.length > 0) {
         throw new MapStoreError('MAP_INVALID', formatIssues(issues));
       }
-      await this.writeFiles(base, dir, { walkable, solid, terrain });
+      await this.writeFiles(base, dir, layers);
       return base;
     });
   }

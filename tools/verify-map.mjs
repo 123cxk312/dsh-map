@@ -23,7 +23,7 @@ const LEGACY_META_DELETE = [
   'completed_by',
   'freeze_hash',
 ];
-const LAYER_ORDER = ['walkable', 'solid', 'terrain'];
+const LAYER_ORDER = ['walkable', 'solid', 'terrain', 'ladders'];
 const FILES_EXCLUDED = new Set([
   'meta.json',
   'validation.json',
@@ -229,7 +229,7 @@ function visualProjection(manifest, binary) {
   }
   characters.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return {
-    schema: 'dsh-map/visual-hash/1',
+    schema: 'dsh-map/visual-hash/2',
     tileSize: binary.tileSize,
     origin: binary.origin,
     grid: [binary.cols, binary.rows],
@@ -320,6 +320,7 @@ async function main() {
     walkable: await readLayer(base, dir, 'walkable'),
     solid: await readLayer(base, dir, 'solid'),
     terrain: await readLayer(base, dir, 'terrain'),
+    ladders: await readLayer(base, dir, 'ladders'),
   };
   const content = contentHash(base, layers, profile);
   let visual = null;

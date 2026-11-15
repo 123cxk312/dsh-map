@@ -20,6 +20,7 @@ async function main() {
     walkable: loaded.walkable,
     solid: loaded.solid,
     terrain: loaded.terrain,
+    ladders: loaded.ladders,
   };
   const base = loaded.base;
   assert(base.meta.hash_profile === HASH_PROFILE, `hash profile is ${String(base.meta.hash_profile)}`);
@@ -55,6 +56,20 @@ async function main() {
     assert(
       contentHash(base, { ...layers, walkable: changed }) !== baseline,
       'walkable change did not alter content hash',
+    );
+  }
+
+  if (layers.ladders !== undefined) {
+    // Removing one ladder tile must move the hash: ladders decide which routes
+    // exist, so a map commits to their shape. A map with no ladder tiles still
+    // carries the layer, and adding one is the mutation that matters.
+    const changed = new Uint8Array(layers.ladders);
+    const setIndex = changed.findIndex((value) => value !== 0);
+    if (setIndex >= 0) changed[setIndex] = 0;
+    else changed[0] = 1;
+    assert(
+      contentHash(base, { ...layers, ladders: changed }) !== baseline,
+      'ladder change did not alter content hash',
     );
   }
 

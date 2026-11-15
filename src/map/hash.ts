@@ -204,6 +204,8 @@ export function hashSpec(): Record<string, unknown> {
       walkable: 'width*height bytes, row-major, 0=blocked, 1=walkable',
       solid: 'width*height bytes, row-major, 0=empty, 1=solid',
       terrain: 'width*height bytes, row-major, 0=void, 1=floor, 2=wall',
+      ladders:
+        'width*height bytes, row-major, 0=not a ladder, 1=ladder; every ladder tile is also walkable=1',
       bit_order:
         'hash consumes decoded per-tile bytes; raw bitboard LSB-first packing (bit = x & 7) and chunk padding are storage-only',
     },
