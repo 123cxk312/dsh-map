@@ -67,13 +67,40 @@ function linkCost(link: JumpLink): number {
 }
 
 /**
+ * Which abilities the character has, or `undefined` when the map never said.
+ *
+ * Three sources in order of authority: an explicit caller override, what the map
+ * declares in `rules`, then the profile default that every map carries. The
+ * distinction that matters is *undeclared* versus *declared empty*:
+ *
+ * - `undefined` (a legacy map with no profile abilities) means "the map never
+ *   stated a capability set", so `requires` cannot be judged and links are left
+ *   alone.
+ * - `[]` means "this character can do nothing", so every `requires` link really
+ *   is impossible and is rejected.
+ *
+ * Falling through to `[]` for the undeclared case — which is what a bare
+ * `?? []` did — turned every `requires: ["jump"]` link on such a map into an
+ * impossible jump, and the map lost its entire route.
+ */
+function resolveAbilities(
+  base: MapIndex['map']['base'],
+  override: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (override !== undefined) return override;
+  if (base.rules.abilities !== undefined) return base.rules.abilities;
+  return base.profile.abilities;
+}
+
+/**
  * Can this link be taken at all?
  *
  * Fail-closed on purpose: a link the character provably cannot use is removed
  * rather than given a higher cost, because a route through it is a route no one
  * can play. Only the three constraints that are fully recorded are checked:
  *
- * - `requires` against the character's abilities,
+ * - `requires` against the character's abilities (skipped when the map never
+ *   declared them),
  * - recorded `dy` against a recorded `maxJumpHeight`,
  * - recorded `dx` against a recorded `maxJumpDistance`.
  *
@@ -83,20 +110,22 @@ function linkCost(link: JumpLink): number {
  * recorded for the visual layer.
  *
  * @param link - the candidate jump.
- * @param abilities - what the character can do.
+ * @param abilities - what the character can do, or `undefined` when undeclared.
  * @returns ok, or the reason the link is impossible.
  */
 export function linkUsability(
   link: JumpLink,
-  abilities: readonly string[],
+  abilities: readonly string[] | undefined,
 ): { ok: true } | { ok: false; reason: LinkRejection; detail: string } {
-  for (const required of link.requires ?? []) {
-    if (!abilities.includes(required)) {
-      return {
-        ok: false,
-        reason: 'MISSING_ABILITY',
-        detail: `requires ${required}`,
-      };
+  if (abilities !== undefined) {
+    for (const required of link.requires ?? []) {
+      if (!abilities.includes(required)) {
+        return {
+          ok: false,
+          reason: 'MISSING_ABILITY',
+          detail: `requires ${required}`,
+        };
+      }
     }
   }
   if (link.maxJumpHeight !== undefined && link.dy > link.maxJumpHeight) {
@@ -169,7 +198,7 @@ export function computePlatformRoute(
 
   const edges = new Map<string, Edge[]>();
   for (const platform of platforms) edges.set(platform.id, []);
-  const abilities = options.abilities ?? index.map.base.rules.abilities ?? [];
+  const abilities = resolveAbilities(index.map.base, options.abilities);
   const rejected: RejectedLink[] = [];
   for (const link of index.map.base.entities.jump_links ?? []) {
     const list = edges.get(link.from);

@@ -59,6 +59,67 @@ test('platform route can walk within one platform', () => {
   assert.match(route.text, /walk$/);
 });
 
+test('a map without rules.abilities falls back to the profile abilities', () => {
+  // `rules.abilities` is optional; `profile.abilities` is required. A map that
+  // only carries the profile still knows its capabilities, so `requires` must be
+  // judged against the profile set rather than an empty one.
+  const loaded = platformMap();
+  delete loaded.base.rules.abilities;
+  loaded.base.profile.abilities = ['jump'];
+  loaded.base.entities.jump_links = [
+    // Satisfiable from the profile.
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 3, dy: 0, requires: ['jump'] },
+  ];
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, true, 'a legal map must keep its route');
+  assert.equal(route.jumps, 1);
+  assert.equal(route.rejected, undefined);
+
+  // And not satisfiable from the profile: this is what proves the profile set
+  // was actually consulted, rather than `requires` being skipped entirely.
+  const stricter = platformMap();
+  delete stricter.base.rules.abilities;
+  stricter.base.profile.abilities = ['jump'];
+  stricter.base.entities.jump_links = [
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 3, dy: 0, requires: ['double_jump'] },
+  ];
+  const rejected = computePlatformRoute(new MapIndex(stricter), 'S1', 'G1');
+  assert.equal(rejected.found, false);
+  assert.equal(rejected.rejected?.[0]?.reason, 'MISSING_ABILITY');
+});
+
+test('a map that never declares abilities does not judge requires at all', () => {
+  // Legacy maps can predate both fields. `requires` cannot be evaluated without
+  // a capability set, and inventing an empty one would delete their routes, so
+  // the check is skipped. This is the distinction from "declared empty".
+  const loaded = platformMap();
+  delete loaded.base.rules.abilities;
+  delete (loaded.base.profile as { abilities?: string[] }).abilities;
+  loaded.base.entities.jump_links = [
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 3, dy: 0, requires: ['double_jump'] },
+  ];
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, true, 'an undeclared map must not lose its route');
+  assert.equal(route.rejected, undefined);
+});
+
+test('an explicitly empty ability set does reject requires links', () => {
+  // Declared-empty is a fact: this character can do nothing. It must be treated
+  // differently from "the map never said", or the fallback above would silently
+  // disable the check for everyone.
+  const loaded = platformMap();
+  loaded.base.rules.abilities = [];
+  loaded.base.entities.jump_links = [
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 3, dy: 0, requires: ['jump'] },
+  ];
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, false);
+  assert.equal(route.rejected?.[0]?.reason, 'MISSING_ABILITY');
+});
+
 test('a link that requires an ability the character lacks is rejected', () => {
   const loaded = platformMap();
   loaded.base.rules.abilities = ['jump'];
