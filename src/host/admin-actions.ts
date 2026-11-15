@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { MapStore } from '../map/store.ts';
 import { importFile } from '../import/index.ts';
 import { buildImageMap } from '../image/build.ts';
-import { freezeHash as computeFreezeHash } from '../map/hash.ts';
-import { loadDynState } from '../map/dyn-store.ts';
 import type { BaseMap } from '../map/types.ts';
 import type { ImportPlan, ImportPlanStep, ImportRequest, RollbackTarget } from './admin.ts';
 
@@ -242,15 +240,20 @@ export class MapAdminActions {
     ];
   }
 
-  /** Re-freeze a draft so a reviewed map becomes immutable again. */
+  /**
+   * Re-freeze a draft so a reviewed map becomes immutable again.
+   *
+   * The freeze hash is `content + visual` — DYN is deliberately absent, because
+   * actors move without the map changing. `MapStore.freeze` already computed and
+   * stored that value; recomputing it here from the DYN hash returned a number
+   * that equalled neither the stored one nor the documented recipe.
+   */
   async freeze(mapId: string, by = 'settings'): Promise<{ map_id: string; hash: string; freeze_hash: string }> {
     const frozen = await this.store.freeze(mapId, by);
-    const dyn = await loadDynState(this.store, mapId).catch(() => undefined);
-    const freeze = computeFreezeHash(frozen.hash, dyn?.state.dyn_hash ?? null);
     return {
       map_id: mapId,
       hash: frozen.hash,
-      freeze_hash: String(freeze),
+      freeze_hash: frozen.meta.freeze_hash ?? frozen.hash,
     };
   }
 
