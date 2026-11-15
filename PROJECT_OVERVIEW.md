@@ -78,6 +78,7 @@ config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
 tests/              444 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
+.opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
 ```
 
 浏览器半侧构建产物是 `lib/client.js`（`window.__ModuleLoader__.load` IIFE，约 26 KB，React 由宿主提供）。
@@ -262,3 +263,26 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 4. **画布四点标定**（导入向导的交互部分，本轮延后）。
 5. **版本快照存储**，让回滚能真正恢复到旧版本（当前 BASE 不可原地修改且无快照，`rollback` 只能诚实降级）。
 6. **VLM**：全库零实现（`vlm`/`onnx`/`transformers` 均无命中），需引入模型依赖与离线分发策略，建议**单独排期**而非与其他项混做。
+
+## 11. 项目级 OpenCode subagent
+
+`.opencode/opencode.jsonc` 定义 6 个 subagent，用于把独立任务并行分派。**它们靠权限 glob 隔离写入范围**，不是靠约定。
+
+| agent | 可写范围 | 职责 |
+|---|---|---|
+| `map-nav` | `src/nav/*`、`tests/nav*` | A*/JPS/HPA*/Theta*/D* Lite/flow/CBS/ORCA/跨图/车道 |
+| `map-client` | `src/client/*`、`src/host/*`、`src/config.ts`、`src/plugin.ts`、`src/tool/*` + 对应测试 | 设置页、Remote、工具面、插件入口 |
+| `map-core` | `src/{map,core,query,card,view,image,import,vision,security,cli,fixtures,types}/*`，`tests/*` 扣除已被占用前缀 | 数据层主体 |
+| `map-package` | `package.json`、`build.mjs`、`tools/*`、`LICENSE`/`NOTICE`/`CHANGELOG.md`/`PARAMS.md` | 发布物料 |
+| `map-docs` | `README.md`、`PROJECT_OVERVIEW.md`、`AGENTS.md`、设计文档 | 文档 |
+| `map-reviewer` | **无**（`edit` 全禁）| 只读审查 |
+
+三条硬约束：
+
+1. **所有 worker 禁止 `npm run build` 与 `git commit`**：`lib/` 是单份产物，提交是主 agent 的职责。
+2. **两个共享汇点不属于任何 worker**：`src/index.ts`（barrel 导出，每个区域都会追加）与 `src/map/types.ts`（被 14 个目录引用）。它们由主 agent 改，避免跨区接口漂移。
+3. **`map-core` 的 `tests/*` 是「先授权再收窄」**：因为 OpenCode 权限是**最后匹配生效**，`tests/*` allow 必须排在 `tests/nav*` 等 deny 之前。
+
+已验证（临时脚本，未入库）：41 条权限用例 0 失败；135 个源文件与 97 个测试文件**零重叠**；三个共享汇点无人可写；配置通过官方 schema 校验（6 个 agent、0 字段问题）。
+
+使用方式：主 agent 一次 `subagent(background: true)` 并发发起；全部回报后由主 agent 统一 `node build.mjs` + `npm test` + 提交，需要时再派 `map-reviewer` 审查合并后的 diff。

@@ -171,9 +171,20 @@
 - 浏览器半侧的字符串一律走 `src/client/locales.ts`；漏 key 会渲染出裸 key（例如导航显示 `nav`）。`tests/client-page.test.ts` 会检查每个用到的 key 在 `zh`/`en` 都存在。
 - Gateway 每次派发都会校验 `typertRemote.service === instance`、`serviceKey`、`namespace`；`admin-remote.ts` 自己写绑定，不引入 `TypertRemoteService`。
 - 浏览器侧 Remote 方法返回 `RemoteResult<T>`（`{ok,value}` / `{ok,error}`），不是裸值；解包集中在一处（`settings-page.ts` 的 `unwrap`）。
-- 设置页是 DOM-only：React 仅作为宿主提供的组件外壳，不要为它引入 JSX 或 `@types/react`。
-- 源码里的 `src/client/*.d.ts` 是手写的 DSH 环境声明，只覆盖实际用到的 API；不要为了“完整”把它们扩成整个客户端栈。
+- 设置页是 DOM-only：React 仅作为宿主提供的组件外壳（`useRef` + `useEffect` 挂载 DOM 树），页面本身不建 React 组件树。仓库已引入真实 `react@18.3.1` + `@types/react` 供测试使用，**不要**再手写 React 环境声明（曾因手写 `ReactElement` 与官方类型冲突而删除）。
 - 模型下载与画布四点标定不在 G7 范围：不要添加占位模块、禁用按钮或“后期开放”提示。
+
+### 并行 subagent（`.opencode/opencode.jsonc`）
+
+项目定义了 6 个 subagent：`map-nav` / `map-client` / `map-core` / `map-package` / `map-docs` / `map-reviewer`。分派前必须遵守：
+
+- **worker 不能改别人区域的文件**，这是权限强制的，不是约定。派活时只提该区域的任务，否则它会拿到 deny 而白跑一趟。
+- **两个共享汇点不属于任何 worker**：`src/index.ts`（barrel 导出）和 `src/map/types.ts`（被 14 个目录引用的类型）。需要改它们时由主 agent 自己做，或先做完再派 worker。
+- **worker 不许 `npm run build` / `git commit`**。`lib/` 是单份产物，提交必须由主 agent 统一做，否则并发构建会互相覆盖。
+- **跨区接口改动不要拆给两个 worker**。例如改 `Platform` 类型会同时影响 `src/map/types.ts` 与 `src/nav/platform.ts`，这类改动串行做。
+- **派 `map-reviewer` 的时机**：所有 worker 回报并合并之后，用它审查整体 diff；它能发现「两个 worker 各自实现了一遍同样的逻辑」这类权限挡不住的语义冲突。
+
+**注意**：这套配置对**独立任务**才有收益。链式改动（schema → nav → tests → 文档）拆给多个 agent，协调成本往往大于收益；这种情况直接串行做。
 
 ## 任务收尾协议
 

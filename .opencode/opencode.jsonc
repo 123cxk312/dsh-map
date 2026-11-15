@@ -1,0 +1,167 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Project-local agents for dsh-map.
+  //
+  // Five workers own disjoint write paths, plus one read-only reviewer. The
+  // split exists because the real conflict risk is not two agents editing the
+  // same file — permissions handle that — it is two agents changing opposite
+  // ends of one interface. So the boundaries follow the module graph, and the
+  // shared seams stay with the primary agent:
+  //
+  //   src/index.ts        barrel export: every area appends to it, so no worker owns it
+  //   src/map/types.ts    shared types: a change here ripples into nav/view/host
+  //   lib/                single build artifact: workers never build
+  //
+  // Every rule list starts with a broad deny and then allows narrow paths.
+  // OpenCode resolves permissions last-match-wins, so the deny must come first.
+  "agents": {
+    // Navigation algorithms: A*, JPS, HPA*, Theta*, D* Lite, flow field,
+    // CBS/ORCA, cross-map, lanes, platforms.
+    "map-nav": {
+      "description": "Owns src/nav/** and tests/nav*. Cannot build, commit, or edit outside that area.",
+      "mode": "subagent",
+      "color": "#4c8bf5",
+      "system": "You work only in src/nav/ and tests/nav*. You may read anything. Never run npm run build, npm test (the whole suite), or git commit — the primary agent owns the combined build and the commit. You may run node --test on a single file you own. Report every file you changed and anything you could not do because it needed another area.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": "src/nav/*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/nav*", "effect": "allow" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "node --test *", "effect": "allow" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" }
+      ]
+    },
+
+    // Settings page, Remote descriptors, tool surface, plugin entry.
+    "map-client": {
+      "description": "Owns src/client/**, src/host/**, src/config.ts, src/plugin.ts, src/tool/** and their tests.",
+      "mode": "subagent",
+      "color": "#8b5cf6",
+      "system": "You work only in src/client/, src/host/, src/config.ts, src/plugin.ts, src/tool/, and the matching tests (client*, host*, admin*, config*, token*, plugin*, tool*). You may read anything. Never run npm run build or git commit. You may run node --test on a single file you own. Report every file you changed.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": "src/client/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/host/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/config.ts", "effect": "allow" },
+        { "action": "edit", "resource": "src/plugin.ts", "effect": "allow" },
+        { "action": "edit", "resource": "src/tool/*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/client*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/host*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/admin*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/config*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/token*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/plugin*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/tool*", "effect": "allow" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "node --test *", "effect": "allow" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" }
+      ]
+    },
+
+    // Data layer: store, schema, DYN/VAR/LOG, view projection, import, vision,
+    // security, query, card, CLI. Owns every test not claimed above.
+    //
+    // `tests/*` is granted first and then narrowed: last match wins, so the
+    // excludes below must follow the grant, or this worker could edit another
+    // worker's tests.
+    "map-core": {
+      "description": "Owns the data layer (map, core, query, card, view, image, import, vision, security, cli) and all tests not owned elsewhere.",
+      "mode": "subagent",
+      "color": "#22c55e",
+      "system": "You work only in src/map/, src/core/, src/query/, src/card/, src/view/, src/image/, src/import/, src/vision/, src/security/, src/cli/, and tests that are not nav*, client*, host*, admin*, config*, token*, plugin*, or tool*. You may read anything. Never run npm run build or git commit. You may run node --test on a single file you own. Report every file you changed.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": "src/map/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/map/types.ts", "effect": "deny" },
+        { "action": "edit", "resource": "src/core/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/query/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/card/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/view/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/image/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/import/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/vision/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/security/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/cli/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/fixtures/*", "effect": "allow" },
+        { "action": "edit", "resource": "src/types/*", "effect": "allow" },
+
+        { "action": "edit", "resource": "tests/*", "effect": "allow" },
+        { "action": "edit", "resource": "tests/nav*", "effect": "deny" },
+        { "action": "edit", "resource": "tests/client*", "effect": "deny" },
+        { "action": "edit", "resource": "tests/host*", "effect": "deny" },
+        { "action": "edit", "resource": "tests/admin*", "effect": "deny" },
+        { "action": "edit", "resource": "tests/config*", "effect": "deny" },
+        { "action": "edit", "resource": "tests/token*", "effect": "deny" },
+        { "action": "edit", "resource": "tests/plugin*", "effect": "deny" },
+        { "action": "edit", "resource": "tests/tool*", "effect": "deny" },
+
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "node --test *", "effect": "allow" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" }
+      ]
+    },
+
+    // Release artifacts. Deliberately owns no source file.
+    "map-package": {
+      "description": "Owns package.json, build.mjs, tools/**, and release artifacts (LICENSE, NOTICE, CHANGELOG, PARAMS).",
+      "mode": "subagent",
+      "color": "#f59e0b",
+      "system": "You work only in package.json, build.mjs, tools/, and release artifacts at the repository root (LICENSE, NOTICE, CHANGELOG.md, PARAMS.md). You may read anything. Editing package.json may require npm install to refresh the lockfile — do that only when the primary agent asks, since it touches a shared file. Never run git commit.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": "package.json", "effect": "allow" },
+        { "action": "edit", "resource": "build.mjs", "effect": "allow" },
+        { "action": "edit", "resource": "tools/*", "effect": "allow" },
+        { "action": "edit", "resource": "LICENSE", "effect": "allow" },
+        { "action": "edit", "resource": "NOTICE", "effect": "allow" },
+        { "action": "edit", "resource": "CHANGELOG.md", "effect": "allow" },
+        { "action": "edit", "resource": "PARAMS.md", "effect": "allow" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "node build.mjs", "effect": "allow" },
+        { "action": "shell", "resource": "node tools/*", "effect": "allow" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" }
+      ]
+    },
+
+    // Documentation only. Cannot touch code, so a doc pass can never break a build.
+    "map-docs": {
+      "description": "Owns README.md, PROJECT_OVERVIEW.md, AGENTS.md, and the design document.",
+      "mode": "subagent",
+      "color": "#06b6d4",
+      "system": "You work only in README.md, PROJECT_OVERVIEW.md, AGENTS.md, and dsh-map-2d-design-v1.md. Do not edit code or tests. Every claim you write must be verifiable from the code or a command you ran — state when something is unverified rather than guessing. Never run git commit.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": "README.md", "effect": "allow" },
+        { "action": "edit", "resource": "PROJECT_OVERVIEW.md", "effect": "allow" },
+        { "action": "edit", "resource": "AGENTS.md", "effect": "allow" },
+        { "action": "edit", "resource": "dsh-map-2d-design-v1.md", "effect": "allow" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" },
+        { "action": "shell", "resource": "git log *", "effect": "allow" }
+      ]
+    },
+
+    // The reviewer. Read-only by construction: `edit` is denied globally and the
+    // only shell commands allowed are the ones that cannot mutate the tree.
+    "map-reviewer": {
+      "description": "Read-only reviewer. Checks a combined diff for correctness, interface drift, and missing tests.",
+      "mode": "subagent",
+      "color": "#ef4444",
+      "system": "You review, you never edit. Read the diff (git diff) and the surrounding code, then report findings in severity order as file:line plus a concrete fix. Flag these first: (1) interface drift — a changed signature or type that another module still assumes; (2) duplicated logic that two workers implemented independently; (3) tests that would pass even if the change were reverted, which is the failure mode this repository keeps hitting; (4) claims in docs that the code does not support. If you find nothing, say so plainly rather than inventing issues.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" },
+        { "action": "shell", "resource": "git log *", "effect": "allow" },
+        { "action": "shell", "resource": "git show *", "effect": "allow" }
+      ]
+    }
+  }
+}
