@@ -185,7 +185,12 @@ async function route(
   const theta = booleanArg(input.theta) === true;
   const hpa = booleanArg(input.hpa) ?? true;
   const jps = booleanArg(input.jps) ?? true;
-  const landmarkLimit = integerArg(input.landmarks) ?? 4;
+  // Two different facts: whether the caller asked for a specific landmark count
+  // (which makes the answer a different one) and the count the planner uses.
+  // Collapsing them into `?? 4` left the experience branch's "no explicit
+  // landmarks" test permanently false, so the experience graph was never tried.
+  const explicitLandmarks = integerArg(input.landmarks);
+  const landmarkLimit = explicitLandmarks ?? 4;
   const fromPoint = loaded.index.resolve(from);
   const toPoint = loaded.index.resolve(to);
   const cacheKey: RouteCacheKey = {
@@ -216,20 +221,26 @@ async function route(
       hpa,
       jps,
     });
-  // A hit that cannot be reconstructed (a landmark id disappeared despite the
-  // hash key) is treated as a miss and overwritten, never served partially.
-  if (cached === undefined || fromCache === undefined) {
-    defaultRouteCache.set(cacheKey, {
-      found: result.found,
-      path: result.path,
-      cost: result.cost,
-      steps: result.steps,
-      landmarkIds: result.landmarks.map((entity) => entity.id),
-      algorithm: result.algorithm,
-      ...(result.theta === undefined ? {} : { theta: result.theta }),
-      ...(result.reason === undefined ? {} : { reason: result.reason }),
-    });
-  }
+
+  const experienceMeta: null | {
+    used: boolean;
+    reason: string | null;
+    nodes: number;
+    edges: number;
+    cost: number | null;
+  } =
+    base.profile.movement === 'platformer' || input.experience === false
+      ? null
+      : {
+          used: false,
+          // Say which of the two reasons applies: the caller asked for a
+          // specific landmark count (a different answer), or no graph is stored.
+          reason: explicitLandmarks === undefined ? 'NO_GRAPH' : 'LANDMARKS_REQUESTED',
+          nodes: 0,
+          edges: 0,
+          cost: null,
+        };
+
   const meta = {
     ...routeMeta(
       base.id,
@@ -248,19 +259,18 @@ async function route(
     algorithm: result.algorithm ?? 'astar',
     ...(result.theta === undefined ? {} : { theta: result.theta }),
     cache: fromCache === undefined ? 'miss' : 'hit',
-    experience: null as null | {
-      used: boolean;
-      reason: string | null;
-      nodes: number;
-      edges: number;
-      cost: number | null;
-    },
+    experience: experienceMeta,
   };
 
   // Experience graph is an optional fast path; base A*/HPA remains authority.
+  //
+  // A hit here is *not* cached: the cache key describes a request, and this
+  // answer depends on the experience graph, which lives outside the key. Caching
+  // it would serve an experience route for a request that has since lost its
+  // graph, and would make the first (A*) answer unreachable.
   if (
     result.found &&
-    landmarkLimit === undefined &&
+    explicitLandmarks === undefined &&
     input.experience !== false &&
     base.profile.movement !== 'platformer'
   ) {
@@ -309,6 +319,21 @@ async function route(
     } catch {
       // Learning data is optional; a broken graph must never break routing.
     }
+  }
+
+  // Only a plain planner answer is cacheable: no explicit landmark count (the
+  // key would differ) and no experience route (the graph is not in the key).
+  if (cached === undefined || fromCache === undefined) {
+    defaultRouteCache.set(cacheKey, {
+      found: result.found,
+      path: result.path,
+      cost: result.cost,
+      steps: result.steps,
+      landmarkIds: result.landmarks.map((entity) => entity.id),
+      algorithm: result.algorithm,
+      ...(result.theta === undefined ? {} : { theta: result.theta }),
+      ...(result.reason === undefined ? {} : { reason: result.reason }),
+    });
   }
   if (!result.found) {
     const code = result.reason ?? 'NO_PATH';
