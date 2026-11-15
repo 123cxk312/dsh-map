@@ -2,7 +2,7 @@
 
 最后更新：2026-11-14
 适用范围：`D:\opencode\MAP`
-维护规则：功能、接口、目录结构变化后同步本文档；用户文档见 `README.md`，硬规则见 `AGENTS.md`。
+维护规则：功能、接口、目录结构变化后同步本文档；用户文档见 `README.md`，硬规则见 `AGENTS.md`，当前进度与缺口见 `progress.md`。
 
 ## 1. 项目定位
 
@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**444 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**455 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
@@ -60,7 +60,7 @@ dyn/2 rev=2  dyn_hash sha256:0aae90f6…
 ```text
 src/
   core/hash/        规范化 JSON、SHA-256、hash profile
-  map/              store、schema、derive、merge、world、dyn-*、var-*、log-*、token-observer（token 记录）
+  map/              store（含 walkable/solid/terrain/ladders 四层）、schema、derive、merge、world、dyn-*、var-*、log-*、token-observer
   view/             ViewProfile、四视图投影、RenderFrame、SVG、HTML viewer
   nav/              astar/dijkstra、平台图、route、JPS/HPA*/Theta*/D* Lite/flow/CBS/ORCA
   query/            MapIndex、实体解析
@@ -75,8 +75,9 @@ src/
   plugin.ts         DSH 插件入口（apply / approval / systemPrompt / 设置页挂载）
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
+progress.md         当前进度快照：验证结果、代码区块状态、G0–G8 打勾、缺口与下一步
 maps/               地图库（12 张 + mapset.json）
-tests/              444 条测试
+tests/              455 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 .opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
 ```
@@ -120,7 +121,9 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - LOG 按段保留，已支持 `log retention`（先按天归档，再按字节上限删除）、`log privacy`、`log days`、`log archive`、`log summaries`；摘要压缩已落地为「日归档 + 每日摘要」，30 天/5GB 保留策略可在 `log retention` 中配置。
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 核心视角层、Map Card V2 与单文件 HTML viewer 已完成，六种视图（含 `grid_fp` / `point_click`）齐备；默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
-- **瓦片级单向与梯子未接入寻路**：`layers.one_way` 与 `layers.ladders` 在 schema 和类型里都有字段，但网格 A*/JPS/HPA 只读 `walkable`，不读这两层。当前 12 张地图均未声明这两层，属于「能力缺失但尚未触发」。**schema 现在会对此报警告**（声明即触发），使「不支持」变成可见事实而非静默忽略。
+- **瓦片级单向未接入寻路**：`layers.one_way` 在 schema 和类型里都有字段，但网格 A*/JPS/HPA 只读 `walkable`。当前 12 张地图均未声明，属于「能力缺失但尚未触发」；schema 会对此报警告。
+- **梯子层已实现**（S1）：`layers.ladders` 是位图，梯子格同时必须是 `walkable`（store 在读写两侧强制这个不变量），因此普通网格寻路天然能走梯子，不需要改 planner。`ladders` 已加入哈希前置内容——它决定哪些路线存在，所以地图要为其形状背书；无梯子层的地图哈希完全不变。仅支持**双向**梯子；单向需要每格方向 + planner 读取，均未实现。
+- **视觉标注对接契约**：`CaptureAnnotation` 报告屏幕像素 bbox + 置信度；投到地图格、分档过滤由建图侧负责。视觉模块尚未产出该结构（S2 待做）。
 - **`one_way` 有三处同名字段，含义不同**（已核实，勿混为一谈）：`platform.one_way`（平台自身，12 张图 0 条使用）、`jump_link.one_way`（跳跃链接，`smb1_1_1` 有 137 条）、`layers.one_way`（瓦片层，未使用）。平台图**已经正确表达方向**——`jump_links` 是有向边（`from`→`to`），`computePlatformRoute` 逐条建成单向边；数据也自洽（274 条中 242 条成对互逆＝双向，32 条单向且 `one_way` 全为 true）。因此平台寻路不读 `link.one_way` 并不产生错误路线。
 - 沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
 - 导航已实现 A* / Dijkstra / JPS / Theta* / D* Lite / Flow Field / HPA*（缓存抽象图 + 门户链）/ 平台图 / 经验图 / CBS 多单位 / ORCA 局部避让 / 跨图传送路线 / 车道图；1024×1024 HPA p95 门禁由 `npm run bench:nav` 覆盖。CBS 超过 8 单位或扩展上限会自动降级为优先级规划。
@@ -134,6 +137,19 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 设置页 token 统计是**估算**（CJK 每字 1、其余 4 字符 1），不是真实分词结果；记录里同时保存 `chars`，可用真实分词器重算。
 
 ## 8. 变更记录
+
+### 2026-11-15
+
+**S1：梯子层 + 视觉标注契约**
+
+- `layers.ladders` 现在是真实可用的层：`MapStore` 读写 `ladders.bin`（位图，与 walkable 同编码），`attachBinaryLayers` 会写入引用，`save` 支持增量保留。
+- **不变量**：梯子格必须是 `walkable`。读写两侧都校验——`load` 抛 `MAP_INVALID`（无 walkable 层 / 长度不符 / 某格非走），`save` 抛 `LADDERS_NOT_WALKABLE`。因为梯子格同时是走格，**普通网格寻路天然能走梯子，planner 零改动**。
+- **哈希**：`ladders` 加入 `HASH_LAYER_ORDER` 前置内容。梯子决定哪些路线存在，地图需为其形状背书；无梯子层的地图哈希**完全不变**（缺层不贡献字节），实测 12 张图 content/visual/files/MapSet 全部未变。
+- **schema**：`layers.ladders` 不再报「无人消费」警告（已实现）；`layers.one_way` 仍警告。
+- **视觉标注契约**（`src/vision/adapters.ts`）：新增 `CaptureAnnotation` / `LadderObservation` / `BlockerObservation` / `PixelBox`，观测一律是**屏幕像素**，投到地图格由建图侧用 `coord.calibration` 完成。置信度分档 `ANNOTATION_CONFIDENCE`：`≥0.75` 自动、`≥0.5` 待审、否则丢弃，`annotationVerdict()` 提供分类。
+- **仅双向梯子**：单向需要每格方向 + planner 读取，两者都不存在，不做。
+- 新增 `tests/ladder-layer.test.ts`（7 条，含「加梯子会改哈希」「无梯子层哈希稳定」「非走格梯子被拒」「无 walkable 被拒」）与 `tests/vision-annotation.test.ts`（4 条）。
+- 455 tests；`verify --all` 12/12；静态哈希未变。
 
 ### 2026-11-14
 
@@ -257,7 +273,7 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 
 按「真实危害」排序，均已核实代码状态：
 
-1. **瓦片级单向与梯子的「显式不支持」**：`layers.one_way` / `layers.ladders` 有字段但寻路不读。当前 12 张图都未声明，尚未产生错误路线。**已完成第一半**：schema 对声明这些层的图报警告（`tests/schema-unsupported.test.ts`，含 `platform.one_way` 提示改用有向 `jump_link`）。真正实现前需先确认 BASE 如何表达高度/垂直移动。另注：`platform.one_way`（0 条使用）与 `jump_link.one_way`（`smb1_1_1` 137 条）含义不同，平台图**已通过有向边正确表达方向**，不读它不产生错误路线。
+1. **梯子 S2（接视觉模块）**：S1 已完成（层读写、不变量、哈希、视觉标注契约）。剩 S2 需要视觉模块能输出 `CaptureAnnotation`：把像素 bbox 经 `coord.calibration` 投到格子、按置信度分档（0.75 自动 / 0.5 待审 / 否则丢弃）、校验「孤立梯子=识别错误」。S3（单向梯子）暂不做。
 2. **发布物料**：`LICENSE`、`NOTICE`、`CHANGELOG.md`、`PARAMS.md` **四个文件均不存在**；`package.json` 无 `license` 字段且 `private: true`；`tools/` 只有校验与基准脚本，无安装/卸载脚本。零风险，但发布前必须补齐。
 3. **G8 soak 门禁**：`2h soak 0 崩溃`、`FPS 下降 ≤3%`、`内存 ≤250MB` 均未验证。本轮五个 Bug 都是「测试全绿但真实环境出错」，长跑是唯一能覆盖这类问题的门禁。设置页新增约 1.8k 行，更需要这条门禁。
 4. **画布四点标定**（导入向导的交互部分，本轮延后）。

@@ -4,7 +4,17 @@ import { canonicalJson, isRecord } from './canonical.ts';
 import type { HashString } from './types.ts';
 
 export const HASH_PROFILE = 'dsh-map/hash/2' as const;
-export const HASH_LAYER_ORDER = ['walkable', 'solid', 'terrain'] as const;
+/**
+ * Layer order in the hash preimage.
+ *
+ * `ladders` is appended last on purpose: maps without the layer contribute
+ * nothing, so every existing hash is unchanged. A map that does have ladders
+ * commits to their bytes — ladders change which routes exist, so leaving the
+ * data out (while the `layers.ladders` reference in `base.json` still changed
+ * the hash) would be a half-cover: moving a ladder would look like an edit to
+ * the map while tampering with its shape would not.
+ */
+export const HASH_LAYER_ORDER = ['walkable', 'solid', 'terrain', 'ladders'] as const;
 
 export const HASH_EXCLUDED_TOP_LEVEL = [
   'hash',

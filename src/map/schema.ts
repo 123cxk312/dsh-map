@@ -587,16 +587,16 @@ export function validateSchema(value: unknown): Issue[] {
     for (const key of ['walkable', 'solid', 'terrain', 'liquids', 'one_way', 'ladders', 'lane'] as const) {
       validateLayerRef(issues, `layers.${key}`, value.layers[key]);
     }
-    // Two layers have fields and types but no consumer in `src/nav/`: the grid
-    // planners read `walkable` only. Declaring one is therefore accepted, but the
-    // map must not pretend the layer affects routing — a silent no-op would make
-    // a author believe single-way tiles or ladders were being respected.
-    for (const key of ['one_way', 'ladders'] as const) {
-      if (value.layers[key] === undefined || value.layers[key] === null) continue;
+    // `one_way` still has no consumer: the grid planners read `walkable` only.
+    // Declaring it is accepted, but the map must not pretend the layer affects
+    // routing — a silent no-op would make an author believe one-way tiles were
+    // being respected. `ladders` is implemented (see the store's ladder layer),
+    // so it is not reported here.
+    if (value.layers.one_way !== undefined && value.layers.one_way !== null) {
       issues.push({
-        path: `layers.${key}`,
+        path: 'layers.one_way',
         message:
-          `${key} layer is not read by any planner yet: grid A*/JPS/HPA use walkable only, ` +
+          'one_way layer is not read by any planner yet: grid A*/JPS/HPA use walkable only, ' +
           'so this layer will not affect routes',
         level: 'warning',
       });

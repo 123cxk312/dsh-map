@@ -91,6 +91,14 @@ export function attachBinaryLayers(base: BaseMap, layers: BinaryLayers): void {
   if (layers.terrain) {
     base.layers.terrain = { format: 'rle', path: 'chunks', chunked: true };
   }
+  if (layers.ladders) {
+    base.layers.ladders = {
+      format: 'bitboard',
+      path: 'chunks',
+      chunked: true,
+      stride: bitboardStride(base.chunk.size[0]),
+    };
+  }
 }
 
 export function parseBooleanGrid(

@@ -161,3 +161,11 @@ export async function buildVisionMapFromVideo(
 }
 
 export type { BaseMap, TileStat, VisionConfig, VisionResult, VisionSummary };
+export type {
+  CaptureAnnotation,
+  LadderObservation,
+  BlockerObservation,
+  PixelBox,
+  AnnotationVerdict,
+} from './adapters.ts';
+export { ANNOTATION_CONFIDENCE, annotationVerdict } from './adapters.ts';

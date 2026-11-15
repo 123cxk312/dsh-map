@@ -317,6 +317,15 @@ export interface BinaryLayers {
   walkable?: Uint8Array;
   solid?: Uint8Array;
   terrain?: Uint8Array;
+  /**
+   * Tiles a character can climb on.
+   *
+   * A ladder tile is also walkable: the build path sets both bits, so ordinary
+   * grid pathfinding already traverses ladders without any planner change. This
+   * layer exists so the tile can be *identified* — for rendering, for the answer
+   * text ("via ladder"), and for a future one-way rule.
+   */
+  ladders?: Uint8Array;
 }
 
 export interface LoadedMap {
@@ -324,6 +333,8 @@ export interface LoadedMap {
   walkable?: Uint8Array;
   solid?: Uint8Array;
   terrain?: Uint8Array;
+  /** Ladder tiles; a subset of `walkable` in every map this release writes. */
+  ladders?: Uint8Array;
   hash_profile?: string;
   visual_hash?: string | null;
   files_hash?: string | null;

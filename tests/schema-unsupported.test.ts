@@ -43,14 +43,15 @@ test('a one_way layer is accepted but reported as unconsumed', () => {
   assert.deepEqual(errorsFor(issues, 'layers.one_way'), []);
 });
 
-test('a ladders layer is accepted but reported as unconsumed', () => {
+test('a ladders layer is accepted and no longer reported as unconsumed', () => {
+  // Ladders now have a real consumer: the store loads a `ladders` grid, requires
+  // it to be a subset of `walkable`, and the build path sets both bits. Declaring
+  // the layer is therefore supported, not a no-op, so it must not warn.
   const value = base();
-  value.layers.ladders = { format: 'bitboard', path: 'chunks/ladders.bin', chunked: true };
+  value.layers.ladders = { format: 'bitboard', path: 'chunks', chunked: true };
 
   const issues = validateSchema(value);
-  const warnings = warningsFor(issues, 'layers.ladders');
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0]!.message, /not read by any planner/);
+  assert.deepEqual(warningsFor(issues, 'layers.ladders'), []);
   assert.deepEqual(errorsFor(issues, 'layers.ladders'), []);
 });
 
@@ -60,7 +61,6 @@ test('an absent optional layer says nothing at all', () => {
   assert.deepEqual(warningsFor(issues, 'layers.one_way'), []);
   assert.deepEqual(warningsFor(issues, 'layers.ladders'), []);
 });
-
 test('platform.one_way warns and names the supported alternative', () => {
   const value = base();
   value.entities.platforms = [

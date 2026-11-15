@@ -63,6 +63,92 @@ export type ReflexOutcome =
   | { readonly ok: true; readonly result: ReflexResult }
   | { readonly ok: false; readonly code: 'INPUT_UNAVAILABLE'; readonly reason: string };
 
+/* --------------------------------------------------------------------------
+ * Semantic annotation
+ *
+ * A `CaptureFrame` is pixels; it says nothing about what is in them. The visual
+ * module is being built separately, so this is the seam it writes to: it reports
+ * what it *saw*, in screen pixels, and the map builder owns the projection into
+ * map tiles (which needs the map's calibration matrix).
+ *
+ * Keeping the split at pixels is deliberate. Detection happens in image space,
+ * calibration lives in the map, and mixing the two would put a coordinate
+ * transform inside the detector where it cannot be checked against the map's own
+ * `coord.calibration`.
+ * ------------------------------------------------------------------------ */
+
+/** A pixel-space rectangle: `[x, y, width, height]`, origin at the top-left. */
+export type PixelBox = readonly [number, number, number, number];
+
+/**
+ * One detected ladder.
+ *
+ * Only two-way ladders are modelled. A one-way rule would need a direction per
+ * tile and a planner that reads it; neither exists, and pretending otherwise
+ * would make `nav` claim a route the game does not allow.
+ */
+export interface LadderObservation {
+  /** Where the ladder is, in the frame's pixel space. */
+  readonly box: PixelBox;
+  /**
+   * Detector confidence, 0..1.
+   *
+   * The builder decides what to do with it; this layer only reports it, so the
+   * thresholds can change without re-running detection.
+   */
+  readonly confidence: number;
+}
+
+/** A region the detector believes is impassable, used to cross-check walkable. */
+export interface BlockerObservation {
+  readonly box: PixelBox;
+  readonly kind: 'wall' | 'void' | 'unknown';
+  readonly confidence: number;
+}
+
+/**
+ * Everything the visual module reports about one frame.
+ *
+ * `frame` is echoed so an annotation is self-describing: a consumer can tell
+ * which pixels the boxes refer to without holding a separate map of frames.
+ */
+export interface CaptureAnnotation {
+  readonly frame: CaptureFrame;
+  readonly ladders: readonly LadderObservation[];
+  readonly blockers?: readonly BlockerObservation[];
+}
+
+/**
+ * Confidence bands for turning detections into map data.
+ *
+ * - `auto` — written without review.
+ * - `review` — written but flagged, so `mapforge verify` can list it.
+ * - `reject` — dropped; too weak to act on.
+ *
+ * These are policy, not detection: the annotator reports every box with its
+ * score and the builder applies the bands.
+ */
+export const ANNOTATION_CONFIDENCE = {
+  auto: 0.75,
+  review: 0.5,
+} as const;
+
+/** How one observation was classified. */
+export type AnnotationVerdict = 'auto' | 'review' | 'reject';
+
+/**
+ * Classify one confidence score.
+ *
+ * @param confidence - detector score, 0..1.
+ * @returns the band the builder applies.
+ */
+export function annotationVerdict(confidence: number): AnnotationVerdict {
+  if (confidence >= ANNOTATION_CONFIDENCE.auto) return 'auto';
+  if (confidence >= ANNOTATION_CONFIDENCE.review) return 'review';
+  return 'reject';
+}
+
+
 export class AdapterError extends Error {
   readonly code: 'CAPTURE_UNAVAILABLE' | 'INPUT_UNAVAILABLE';
 

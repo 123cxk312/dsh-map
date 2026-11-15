@@ -247,6 +247,48 @@ export class MapStore {
     }
   }
 
+  /**
+   * Every ladder tile must also be walkable.
+   *
+   * The build path sets both bits, so ordinary grid pathfinding reaches ladders
+   * with no planner change. A ladder marked non-walkable would be a tile the
+   * map calls climbable but no route can enter — a silent contradiction, so it
+   * is rejected at load rather than discovered as a broken route.
+   *
+   * @param id - map id, for the diagnostic.
+   * @param walkable - the walkable grid, or undefined when the map has none.
+   * @param ladders - the ladder grid, or undefined when the map has none.
+   * @throws {MapStoreError} `MAP_INVALID` naming the first offending tile.
+   */
+  private assertLaddersWalkable(
+    id: string,
+    walkable: Uint8Array | undefined,
+    ladders: Uint8Array | undefined,
+  ): void {
+    if (ladders === undefined) return;
+    if (walkable === undefined) {
+      throw new MapStoreError(
+        'MAP_INVALID',
+        `map ${id} declares a ladders layer but no walkable layer to place it on`,
+      );
+    }
+    if (ladders.length !== walkable.length) {
+      throw new MapStoreError(
+        'MAP_INVALID',
+        `map ${id} ladders length ${ladders.length} does not match walkable ${walkable.length}`,
+      );
+    }
+    for (let index = 0; index < ladders.length; index++) {
+      if (ladders[index] === 0) continue;
+      if (walkable[index] === 0) {
+        throw new MapStoreError(
+          'MAP_INVALID',
+          `map ${id} has a ladder at tile ${String(index)} that is not walkable`,
+        );
+      }
+    }
+  }
+
   async exists(id: string): Promise<boolean> {
     return this.fileExists(join(this.dirFor(id), 'base.json'));
   }
@@ -294,8 +336,13 @@ export class MapStore {
     const walkable = await this.readWalkable(base, dir);
     const solid = await this.readSolid(base, dir);
     const terrain = await this.readTerrain(base, dir);
+    const ladders = await this.readLadders(base, dir);
+    this.assertLaddersWalkable(id, walkable, ladders);
     const profile = hashProfileOf(base);
-    const actual = contentHash(base, { walkable, solid, terrain }, { profile });
+    // Ladders are part of the preimage: they decide which routes exist, so a
+    // map with ladders commits to their shape. Maps without the layer hash
+    // exactly as before, since an absent layer contributes nothing.
+    const actual = contentHash(base, { walkable, solid, terrain, ladders }, { profile });
     const visual = await this.readVisualArtifacts(
       dir,
       base.ext?.visual !== undefined,
@@ -335,6 +382,7 @@ export class MapStore {
       walkable,
       solid,
       terrain,
+      ...(ladders === undefined ? {} : { ladders }),
       hash_profile: profile,
       visual_hash: visualHash,
       files_hash: manifest?.hashes?.files ?? null,
@@ -426,10 +474,26 @@ export class MapStore {
         chunked: true,
       };
     }
+    if (layers.ladders) {
+      if (layers.ladders.length !== width * height) {
+        throw new MapStoreError(
+          'LADDERS_SIZE',
+          `ladders length ${layers.ladders.length} does not match ${width}x${height}`,
+        );
+      }
+      next.layers.ladders = {
+        ...(next.layers.ladders ?? {}),
+        format: 'bitboard',
+        path: CHUNK_DIR,
+        chunked: true,
+        stride: bitboardStride(next.chunk.size[0]),
+      };
+    }
 
     const walkable = layers.walkable ?? previous?.walkable;
     const solid = layers.solid ?? previous?.solid;
     const terrain = layers.terrain ?? previous?.terrain;
+    const ladders = layers.ladders ?? previous?.ladders;
     if (next.layers.walkable && !walkable) {
       throw new MapStoreError('LAYER_MISSING', 'walkable layer reference has no binary data');
     }
@@ -439,13 +503,30 @@ export class MapStore {
     if (next.layers.terrain && !terrain) {
       throw new MapStoreError('LAYER_MISSING', 'terrain layer reference has no binary data');
     }
-    next.hash = contentHash(next, { walkable, solid, terrain }, { profile: HASH_PROFILE });
+    if (next.layers.ladders && !ladders) {
+      throw new MapStoreError('LAYER_MISSING', 'ladders layer reference has no binary data');
+    }
+    // Reject the contradiction before it is written: a ladder must be walkable,
+    // or the map claims a tile is climbable while no route can enter it.
+    if (ladders !== undefined && walkable !== undefined && ladders.length === walkable.length) {
+      for (let index = 0; index < ladders.length; index++) {
+        if (ladders[index] !== 0 && walkable[index] === 0) {
+          throw new MapStoreError(
+            'LADDERS_NOT_WALKABLE',
+            `ladder at tile ${String(index)} is not walkable`,
+          );
+        }
+      }
+    }
+    // Ladders are hashed: they change which routes exist, so a map commits to
+    // their shape rather than letting the tile layout drift undetected.
+    next.hash = contentHash(next, { walkable, solid, terrain, ladders }, { profile: HASH_PROFILE });
     const issues = errorsOnly(validateBase(next, { walkable, solid, terrain }));
     if (issues.length > 0) {
       throw new MapStoreError('MAP_INVALID', formatIssues(issues));
     }
 
-    await this.writeFiles(next, dir, { walkable, solid, terrain });
+    await this.writeFiles(next, dir, { walkable, solid, terrain, ladders });
     return next;
   }
 
@@ -672,6 +753,23 @@ export class MapStore {
     this.assertChunkedLayout(base, ref, 'terrain');
     return this.readChunkedLayer(base, dir, 'terrain.rle', 'terrain', (buffer, w, h) =>
       decodeRle(buffer, w * h),
+    );
+  }
+
+  /**
+   * Read the ladder layer.
+   *
+   * Ladders share the walkable encoding: one bit per tile, so a ladder tile can
+   * also be walkable and plain grid pathfinding needs no special case. This
+   * reader does not enforce the subset rule — `loadUnlocked` does, so the rule
+   * holds for every caller rather than only for this path.
+   */
+  private async readLadders(base: BaseMap, dir: string): Promise<Uint8Array | undefined> {
+    const ref = base.layers.ladders;
+    if (!ref) return undefined;
+    this.assertChunkedLayout(base, ref, 'ladders');
+    return this.readChunkedLayer(base, dir, 'ladders.bin', 'ladders', (buffer, w, h) =>
+      decodeWalkable(buffer, w, h),
     );
   }
 
@@ -1013,6 +1111,16 @@ export class MapStore {
         dir,
         layers.solid,
         'solid.bin',
+        (chunk, width, height) => encodeWalkable(chunk, width, height),
+        files,
+      );
+    }
+    if (layers.ladders) {
+      await this.writeChunkLayer(
+        base,
+        dir,
+        layers.ladders,
+        'ladders.bin',
         (chunk, width, height) => encodeWalkable(chunk, width, height),
         files,
       );

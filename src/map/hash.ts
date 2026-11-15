@@ -66,6 +66,14 @@ export interface HashLayers {
   walkable?: Uint8Array;
   solid?: Uint8Array;
   terrain?: Uint8Array;
+  /**
+   * Ladder tiles.
+   *
+   * Hashed when present, so a map with ladders commits to their shape: ladders
+   * decide which routes exist, and a changed ladder layout is a changed map.
+   * Absent for every map that has none, which keeps existing hashes identical.
+   */
+  ladders?: Uint8Array;
 }
 
 export interface ContentHashOptions {
