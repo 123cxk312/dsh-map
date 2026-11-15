@@ -61,6 +61,12 @@ export interface MapDetailSummary {
   readonly freeze_hash: string | null;
   readonly entities: number;
   readonly dyn: {
+    /**
+     * Three states, because "no DYN data" and "DYN data that cannot be read" are
+     * not the same fact and must not render the same way.
+     */
+    readonly status: 'missing' | 'ok' | 'error';
+    /** True only for `ok`; kept so existing callers do not have to switch. */
     readonly present: boolean;
     readonly rev: number;
     readonly actors: number;
@@ -358,6 +364,7 @@ export class MapAdmin {
       freeze_hash: base.meta.freeze_hash ?? null,
       entities: countEntities(base),
       dyn: {
+        status: dyn.status,
         present: dyn.status === 'ok',
         rev: dyn.status === 'ok' ? dyn.bundle.state.rev : 0,
         actors: dyn.status === 'ok' ? dyn.bundle.state.actors.length : 0,

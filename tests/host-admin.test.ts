@@ -43,7 +43,11 @@ test('admin overview and detail report store facts', async () => {
     assert.deepEqual(detail.size, [8, 8]);
     assert.equal(detail.status, 'draft');
     assert.match(detail.hash, /^sha256:/);
+    // Three states, not a boolean: a map with no DYN data and a map whose DYN
+    // data cannot be read must be distinguishable by the client.
+    assert.equal(detail.dyn.status, 'missing');
     assert.equal(detail.dyn.present, false);
+    assert.equal(detail.dyn.error, null);
     assert.ok(detail.validation.pass > 0);
     assert.deepEqual(detail.conflicts, []);
   } finally {
@@ -263,6 +267,7 @@ test('a corrupt DYN backend is reported as an error, not as absence', async () =
     assert.match(dynHealth?.detail ?? '', /unreadable/);
 
     const detail = await admin.detail('admin_map');
+    assert.equal(detail.dyn.status, 'error');
     assert.equal(detail.dyn.present, false);
     assert.ok(detail.dyn.error !== null, 'the detail must carry the reason');
     const b25 = detail.validation.failureDetails.find((item) => item.id === 'B-25');

@@ -570,9 +570,11 @@ export class MapSettingsPage {
           row(t('detail.freezeHash'), detail.freeze_hash ?? 'none'),
           row(
             t('detail.dyn'),
-            detail.dyn.error !== null
-              ? `${t('detail.dynError')}: ${detail.dyn.error}`
-              : detail.dyn.present
+            // `error` first: telling the user "none" about a backend that exists
+            // but cannot be parsed would hide the one fact worth acting on.
+            detail.dyn.status === 'error'
+              ? `${t('detail.dynError')}: ${detail.dyn.error ?? '?'}`
+              : detail.dyn.status === 'ok'
                 ? `rev=${detail.dyn.rev} actors=${detail.dyn.actors}`
                 : 'none',
           ),
