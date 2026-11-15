@@ -444,6 +444,35 @@ export async function loadDynState(
   return loadJsonDynState(store, id);
 }
 
+/**
+ * What a map's DYN backend actually is, without pretending an error is absence.
+ *
+ * `loadDynState` returns `undefined` only when no DYN file exists; a corrupt
+ * backend, header, or asset throws. Callers that want to show health — the
+ * settings page, validation — need to keep those apart: `.catch(() => undefined)`
+ * made a broken `dyn.sqlite` look like a map with no DYN data at all.
+ */
+export type DynProbe =
+  | { readonly status: 'missing' }
+  | { readonly status: 'ok'; readonly bundle: DynBundle }
+  | { readonly status: 'error'; readonly error: string };
+
+/**
+ * Probe one map's DYN state.
+ *
+ * @param store - owning store.
+ * @param id - map id.
+ * @returns `missing`, `ok` with the bundle, or `error` with the message.
+ */
+export async function probeDynState(store: MapStore, id: string): Promise<DynProbe> {
+  try {
+    const bundle = await loadDynState(store, id);
+    return bundle === undefined ? { status: 'missing' } : { status: 'ok', bundle };
+  } catch (error) {
+    return { status: 'error', error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export async function writeDynState(
   store: MapStore,
   id: string,

@@ -56,6 +56,7 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'detail.contentHash': 'content hash',
     'detail.freezeHash': 'freeze hash',
     'detail.dyn': 'DYN',
+    'detail.dynError': '读取失败',
     'detail.log': 'LOG',
     'detail.validation': '校验',
     'detail.failures': '失败项',
@@ -108,6 +109,8 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'diagnostics.run': '运行 selfcheck',
     'diagnostics.rerun': '重新运行',
     'diagnostics.result': '结果',
+    'diagnostics.scopeSmoke': '本次是烟雾检查（96²），G2 的 1024² p95≤20ms 未在此测量；完整门禁用 npm run bench:nav。',
+    'diagnostics.scopeFull': '本次运行完整门禁。',
   },
   en: {
     nav: 'Map',
@@ -154,6 +157,7 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'detail.contentHash': 'content hash',
     'detail.freezeHash': 'freeze hash',
     'detail.dyn': 'DYN',
+    'detail.dynError': 'unreadable',
     'detail.log': 'LOG',
     'detail.validation': 'Validation',
     'detail.failures': 'Failures',
@@ -206,5 +210,7 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'diagnostics.run': 'Run selfcheck',
     'diagnostics.rerun': 'Run again',
     'diagnostics.result': 'Result',
+    'diagnostics.scopeSmoke': 'This run is a 96² smoke check; the G2 1024² p95<=20ms gate is not measured here — run npm run bench:nav.',
+    'diagnostics.scopeFull': 'This run measured the full gate.',
   },
 };

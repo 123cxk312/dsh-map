@@ -157,11 +157,43 @@ test('selfcheck reports store and nav entries', async () => {
     const admin = new MapAdmin(store);
     const report = await admin.selfcheck();
     assert.equal(report.ok, true);
+    assert.equal(report.scope, 'smoke', 'the report must not claim full-gate scope');
     assert.deepEqual(
       report.entries.map((entry) => entry.id),
       ['store', 'hash', 'nav'],
     );
     assert.ok(report.entries.every((entry) => entry.status !== 'fail'));
+    const nav = report.entries.find((entry) => entry.id === 'nav');
+    assert.equal(nav?.scope, 'smoke');
+    // A 96² smoke run must say what it did not measure. Otherwise `pass` reads
+    // as the G2 1024² p95 gate that this code path never runs.
+    assert.match(nav?.detail ?? '', /96²/);
+    assert.match(nav?.detail ?? '', /1024²/);
+    assert.match(nav?.detail ?? '', /bench:nav/);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a corrupt DYN backend is reported as an error, not as absence', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const dynDir = join(dir, 'admin_map', 'dyn');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(dynDir, { recursive: true });
+    await writeFile(join(dynDir, 'state.json'), '{ this is not json');
+
+    const admin = new MapAdmin(store);
+    const overview = await admin.overview();
+    const dynHealth = overview.health.find((entry) => entry.id === 'dyn');
+    assert.equal(dynHealth?.ok, false, 'corrupt DYN must fail the health entry');
+    assert.match(dynHealth?.detail ?? '', /unreadable/);
+
+    const detail = await admin.detail('admin_map');
+    assert.equal(detail.dyn.present, false);
+    assert.ok(detail.dyn.error !== null, 'the detail must carry the reason');
+    const b25 = detail.validation.failureDetails.find((item) => item.id === 'B-25');
+    assert.ok(b25 !== undefined, 'B-25 must fail when the backend cannot be read');
   } finally {
     await cleanup(dir);
   }

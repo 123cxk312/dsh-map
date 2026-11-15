@@ -570,9 +570,11 @@ export class MapSettingsPage {
           row(t('detail.freezeHash'), detail.freeze_hash ?? 'none'),
           row(
             t('detail.dyn'),
-            detail.dyn.present
-              ? `rev=${detail.dyn.rev} actors=${detail.dyn.actors}`
-              : 'none',
+            detail.dyn.error !== null
+              ? `${t('detail.dynError')}: ${detail.dyn.error}`
+              : detail.dyn.present
+                ? `rev=${detail.dyn.rev} actors=${detail.dyn.actors}`
+                : 'none',
           ),
           row(
             t('detail.log'),
@@ -847,6 +849,13 @@ export class MapSettingsPage {
     }
     return section(t('diagnostics.title'), [
       row(t('diagnostics.result'), report.ok ? 'ok' : 'fail'),
+      el('p', {
+        className: 'dsh-map-row-label',
+        text:
+          report.scope === 'smoke'
+            ? t('diagnostics.scopeSmoke')
+            : t('diagnostics.scopeFull'),
+      }),
       ...report.entries.map((entry) =>
         el('div', { className: 'dsh-map-row' }, [
           el('span', { className: 'dsh-map-row-label', text: entry.id }),

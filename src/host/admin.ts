@@ -10,7 +10,7 @@
 import type { MapStore } from '../map/store.ts';
 import type { MapSummary } from '../map/types.ts';
 import { join } from 'node:path';
-import { loadDynState } from '../map/dyn-store.ts';
+import { probeDynState } from '../map/dyn-store.ts';
 import { listSqliteDynConflicts, type DynConflictRecord } from '../map/dyn-sqlite.ts';
 import { loadLogEvents } from '../map/log-store.ts';
 import { listDaySummaries, summariseMetrics } from '../map/log-archive.ts';
@@ -65,6 +65,8 @@ export interface MapDetailSummary {
     readonly rev: number;
     readonly actors: number;
     readonly dyn_hash: string | null;
+    /** Non-null when the backend exists but cannot be read. */
+    readonly error: string | null;
   };
   readonly log: {
     readonly present: boolean;
@@ -148,10 +150,14 @@ export interface SelfCheckEntry {
   readonly id: string;
   readonly status: 'pass' | 'warn' | 'fail';
   readonly detail: string;
+  /** `smoke` means bounded input, not the G2 gate; absent means full. */
+  readonly scope?: 'smoke' | 'full';
 }
 
 export interface SelfCheckReport {
   readonly ok: boolean;
+  /** The whole report's input scope, so `ok` cannot be read as a G2 pass. */
+  readonly scope: 'smoke' | 'full';
   readonly entries: readonly SelfCheckEntry[];
   readonly checked_at: number;
 }
@@ -265,15 +271,19 @@ export class MapAdmin {
     }
     let entities = 0;
     let dynActors = 0;
+    let dynErrors: string[] = [];
     let logEvents = 0;
+    let logErrors = 0;
     let days = 0;
     for (const summary of listed.maps) {
       const loaded = await this.store.load(summary.id).catch(() => undefined);
       if (loaded !== undefined) entities += countEntities(loaded.base);
-      const dyn = await loadDynState(this.store, summary.id).catch(() => undefined);
-      dynActors += dyn?.state.actors.length ?? 0;
+      const dyn = await probeDynState(this.store, summary.id);
+      if (dyn.status === 'ok') dynActors += dyn.bundle.state.actors.length;
+      else if (dyn.status === 'error') dynErrors.push(`${summary.id}: ${dyn.error}`);
       const log = await loadLogEvents(this.store, summary.id).catch(() => undefined);
       logEvents += log?.events.length ?? 0;
+      logErrors += log?.issues.length ?? 0;
       const summaries = await listDaySummaries(this.store, summary.id).catch(() => []);
       days += summaries.length;
     }
@@ -290,8 +300,19 @@ export class MapAdmin {
       archived_days: Math.max(days, rollup.days),
       health: [
         { id: 'store', ok: true, detail: `${listed.maps.length} maps` },
-        { id: 'dyn', ok: true, detail: `${dynActors} actors` },
-        { id: 'log', ok: true, detail: `${logEvents} events` },
+        {
+          id: 'dyn',
+          ok: dynErrors.length === 0,
+          detail:
+            dynErrors.length === 0
+              ? `${dynActors} actors`
+              : `${dynErrors.length} map(s) unreadable: ${dynErrors[0]}`,
+        },
+        {
+          id: 'log',
+          ok: logErrors === 0,
+          detail: logErrors === 0 ? `${logEvents} events` : `${logEvents} events, ${logErrors} issue(s)`,
+        },
       ],
       tokens: { records: tokens.records, mean: tokens.meanTokens, max: tokens.maxTokens },
     };
@@ -305,7 +326,7 @@ export class MapAdmin {
   async detail(mapId: string): Promise<MapDetailSummary> {
     const loaded = await this.store.load(mapId);
     const base = loaded.base;
-    const dyn = await loadDynState(this.store, mapId).catch(() => undefined);
+    const dyn = await probeDynState(this.store, mapId);
     const log = await loadLogEvents(this.store, mapId).catch(() => undefined);
     const days = await listDaySummaries(this.store, mapId).catch(() => []);
     // The deliverables own these two files: `mapforge finalize` writes them next
@@ -316,7 +337,8 @@ export class MapAdmin {
     const report = await runValidationReport(loaded, {
       previewPath: join(dir, 'preview.png'),
       readmePath: join(dir, 'README.md'),
-      ...(dyn === undefined ? {} : { dyn }),
+      ...(dyn.status === 'ok' ? { dyn: dyn.bundle } : {}),
+      ...(dyn.status === 'error' ? { dynError: dyn.error } : {}),
       ...(log === undefined || !log.present ? {} : { log }),
     });
     const conflicts = await listSqliteDynConflicts(this.store, mapId, 20).catch(() => []);
@@ -336,10 +358,11 @@ export class MapAdmin {
       freeze_hash: base.meta.freeze_hash ?? null,
       entities: countEntities(base),
       dyn: {
-        present: dyn !== undefined,
-        rev: dyn?.state.rev ?? 0,
-        actors: dyn?.state.actors.length ?? 0,
-        dyn_hash: dyn?.state.dyn_hash ?? null,
+        present: dyn.status === 'ok',
+        rev: dyn.status === 'ok' ? dyn.bundle.state.rev : 0,
+        actors: dyn.status === 'ok' ? dyn.bundle.state.actors.length : 0,
+        dyn_hash: dyn.status === 'ok' ? (dyn.bundle.state.dyn_hash ?? null) : null,
+        error: dyn.status === 'error' ? dyn.error : null,
       },
       log: {
         present: log?.present ?? false,
@@ -509,17 +532,23 @@ export class MapAdmin {
       entries.push({
         id: 'nav',
         status: hpa !== undefined && hpa.ok ? 'pass' : 'warn',
-        detail: hpa === undefined ? 'no result' : `hpa p95 ${hpa.p95.toFixed(1)}ms`,
+        scope: 'smoke',
+        detail:
+          hpa === undefined
+            ? 'no result'
+            : `hpa p95 ${hpa.p95.toFixed(1)}ms on 96² (smoke); G2 1024² p95<=20ms not measured (npm run bench:nav)`,
       });
     } catch (error) {
       entries.push({
         id: 'nav',
         status: 'warn',
+        scope: 'smoke',
         detail: error instanceof Error ? error.message : String(error),
       });
     }
     return {
       ok: entries.every((entry) => entry.status !== 'fail'),
+      scope: 'smoke',
       entries,
       checked_at: Date.now() / 1000,
     };

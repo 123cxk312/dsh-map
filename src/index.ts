@@ -328,6 +328,7 @@ export {
   loadDynAssets,
   loadDynState,
   loadJsonDynState,
+  probeDynState,
   resolveDynBackend,
   updateDynState,
   updateJsonDynState,
@@ -336,7 +337,13 @@ export {
   writeDynState,
   writeJsonDynState,
 } from './map/dyn-store.ts';
-export type { DynBackend, DynBundle, DynIssue, DynVerifyReport } from './map/dyn-store.ts';
+export type {
+  DynBackend,
+  DynBundle,
+  DynIssue,
+  DynProbe,
+  DynVerifyReport,
+} from './map/dyn-store.ts';
 export {
   applySqliteDynUpdates,
   archiveSqliteDynState,

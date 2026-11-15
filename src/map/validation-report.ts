@@ -56,6 +56,8 @@ export interface ValidationOptions {
   readmePath?: string;
   fileIssues?: FileIssue[];
   dyn?: DynBundle;
+  /** Present when a DYN backend exists but cannot be read (corrupt file). */
+  dynError?: string;
   varSet?: VarSet;
   log?: LogBundle;
 }
@@ -571,10 +573,16 @@ export async function runValidationReport(
     check(
       'B-25',
       'DYN facts',
-      options.dyn === undefined ? 'skip' : dynFacts.length === 0 ? 'pass' : 'fail',
+      options.dyn === undefined
+        ? options.dynError === undefined
+          ? 'skip'
+          : 'fail'
+        : dynFacts.length === 0
+          ? 'pass'
+          : 'fail',
       {
         ...(options.dyn === undefined
-          ? { details: 'no dyn/state.json' }
+          ? { details: options.dynError ?? 'no dyn/state.json' }
           : {
               metric: `schema=${options.dyn.state.schema} actors=${options.dyn.state.actors.length} issues=${dynFacts.length}`,
               ...(dynFacts.length === 0
