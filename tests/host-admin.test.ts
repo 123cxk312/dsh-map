@@ -51,6 +51,27 @@ test('admin overview and detail report store facts', async () => {
   }
 });
 
+test('a corrupt sqlite DYN backend is reported as an error too', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const dynDir = join(dir, 'admin_map', 'dyn');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(dynDir, { recursive: true });
+    await writeFile(join(dynDir, 'backend.json'), JSON.stringify({ backend: 'sqlite' }));
+    await writeFile(join(dynDir, 'dyn.sqlite'), Buffer.from('this is not a database'));
+
+    const admin = new MapAdmin(store);
+    const overview = await admin.overview();
+    assert.equal(overview.health.find((entry) => entry.id === 'dyn')?.ok, false);
+
+    const detail = await admin.detail('admin_map');
+    assert.ok(detail.dyn.error !== null);
+    assert.ok(detail.validation.failureDetails.some((item) => item.id === 'B-25'));
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('admin preview returns SVG without writing files', async () => {
   const { dir, store } = await seeded();
   try {

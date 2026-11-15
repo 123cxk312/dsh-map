@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**493 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**494 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
@@ -78,7 +78,7 @@ plugin/             icon.svg、locale
 config/             安全与插件配置说明
 progress.md         当前进度快照：验证结果、代码区块状态、G0–G8 打勾、缺口与下一步
 maps/               地图库（12 张 + mapset.json）
-tests/              493 条测试
+tests/              494 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase
 .opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
 ```
@@ -194,7 +194,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - `probeDynState()` 区分 `missing | ok | error`。overview 的 dyn 健康项在损坏时 `ok:false` 并给出首个错误；detail 增加 `dyn.error`，设置页显示「读取失败: …」而不是 `none`；B-25 在 `dynError` 时 fail 并带真实原因，不再 skip 成「no dyn/state.json」。
 - LOG 健康项同样计入 `loadLogEvents().issues`，不再在有解析问题时显示 ok。
 - selfcheck 报告与 nav entry 增加 `scope:'smoke'`，detail 明写「96² smoke；G2 1024² p95≤20ms 未测，跑 `npm run bench:nav`」；设置页诊断页显示同一句话。HTTP 自检不跑 1024²。
-- 测试：坏 `dyn/state.json` → health fail + detail error + B-25 fail；scope/detail 断言；4 条变异全部被抓到。
+- 测试：坏 `dyn/state.json` 与坏 `dyn.sqlite` → health fail + detail error + B-25 fail；scope/detail 断言；4 条变异全部被抓到。
 
 **token 串行、文档与卫生**
 
