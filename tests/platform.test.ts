@@ -59,6 +59,76 @@ test('platform route can walk within one platform', () => {
   assert.match(route.text, /walk$/);
 });
 
+test('a link that requires an ability the character lacks is rejected', () => {
+  const loaded = platformMap();
+  loaded.base.rules.abilities = ['jump'];
+  loaded.base.entities.jump_links = [
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 3, dy: 0, requires: ['double_jump'] },
+  ];
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, false);
+  assert.equal(route.reason, 'NO_PATH');
+  assert.equal(route.rejected?.[0]?.reason, 'MISSING_ABILITY');
+  assert.match(route.text, /MISSING_ABILITY/);
+});
+
+test('a link beyond the recorded jump distance is rejected', () => {
+  const loaded = platformMap();
+  loaded.base.entities.jump_links = [
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 9, dy: 0, maxJumpDistance: 5 },
+  ];
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, false);
+  assert.equal(route.rejected?.[0]?.reason, 'EXCEEDS_JUMP_DISTANCE');
+});
+
+test('a link beyond the recorded jump height is rejected', () => {
+  const loaded = platformMap();
+  loaded.base.entities.jump_links = [
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 3, dy: 6, maxJumpHeight: 4 },
+  ];
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, false);
+  assert.equal(route.rejected?.[0]?.reason, 'EXCEEDS_JUMP_HEIGHT');
+});
+
+test('a link within its recorded limits stays usable', () => {
+  const loaded = platformMap();
+  loaded.base.entities.jump_links = [
+    {
+      from: 'PLAT_1',
+      to: 'PLAT_2',
+      type: 'jump',
+      dx: 3,
+      dy: 2,
+      maxJumpDistance: 5,
+      maxJumpHeight: 4,
+      requires: ['jump'],
+    },
+  ];
+  const index = new MapIndex(loaded);
+  const route = computePlatformRoute(index, 'S1', 'G1');
+  assert.equal(route.found, true);
+  assert.equal(route.jumps, 1);
+});
+
+test('explicit abilities change which links are usable', () => {
+  const loaded = platformMap();
+  loaded.base.entities.jump_links = [
+    { from: 'PLAT_1', to: 'PLAT_2', type: 'jump', dx: 3, dy: 0, requires: ['double_jump'] },
+  ];
+  const index = new MapIndex(loaded);
+  assert.equal(computePlatformRoute(index, 'S1', 'G1').found, false);
+  const withAbility = computePlatformRoute(index, 'S1', 'G1', {
+    abilities: ['jump', 'double_jump'],
+  });
+  assert.equal(withAbility.found, true);
+  assert.equal(withAbility.jumps, 1);
+});
+
 test('platform route reports missing links', () => {
   const index = new MapIndex(platformMap(false));
   const route = computePlatformRoute(index, 'S1', 'G1');

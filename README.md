@@ -637,6 +637,8 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 
 **单向与梯子**：横版单向平台的方向由有向 `jump_link`（`from`→`to`）表达，平台路网已按此建边；`platform.one_way` 与 `layers.one_way` 是预留字段，网格 A*/JPS/HPA 不读 `layers.one_way`。梯子已实现为 `layers.ladders` 位图，且梯子格同时并入 `walkable`（store、`validateBase`、VAR 合并三处校验），因此普通网格寻路无需特殊处理即可走梯子；当前只支持双向梯子。移动平台尚未实现（没有时间窗图）。
 
+平台路线对「不可能」的跳转是 fail-closed：`requires` 里的能力不满足、记录的高度不满足 `maxJumpHeight`、记录的水平距离不超 `maxJumpDistance` 时，该边直接被排除，结果里带 `rejected: [{from,to,reason}]`。`clearance` **不参与判定**——它只记录起跳点头顶空间，单靠一个数字无法判断某条弧线是否真的能穿过地形，猜错会否掉合法跳跃；该字段保留给视觉层。`nav` 可用 `abilities:["jump","double_jump"]` 覆盖角色能力。
+
 ### `map({op:"build"})`：截图建图
 
 `map({op:"build", ...})` 从截图或已拼接图片生成结构化 BASE、visual 数据和唯一地图图片。视觉建图是离线操作，不要在运行时每帧调用；旧的 `map_image` 独立工具已合并进 `map`，插件只注册 `map` / `nav` 两个模型工具。

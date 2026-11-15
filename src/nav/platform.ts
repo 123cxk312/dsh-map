@@ -3,6 +3,28 @@ import { MapIndex, type PointRef, type ResolvedPoint } from '../query/index.ts';
 
 export interface PlatformRouteOptions {
   maxLandmarks?: number;
+  /**
+   * Abilities the character has. Defaults to the map's `rules.abilities`.
+   *
+   * A `requires` entry the character cannot satisfy makes the link impossible,
+   * not merely expensive — there is no point returning a route that no one can
+   * play.
+   */
+  abilities?: readonly string[];
+}
+
+/** Why a jump link cannot be used. */
+export type LinkRejection =
+  | 'MISSING_ABILITY'
+  | 'EXCEEDS_JUMP_HEIGHT'
+  | 'EXCEEDS_JUMP_DISTANCE';
+
+export interface RejectedLink {
+  readonly from: string;
+  readonly to: string;
+  readonly reason: LinkRejection;
+  /** The value that failed, for a report the caller can act on. */
+  readonly detail: string;
 }
 
 export interface PlatformRouteResult {
@@ -15,6 +37,8 @@ export interface PlatformRouteResult {
   jumps: number;
   text: string;
   reason?: string;
+  /** Links that were discarded before the search, with the reason. */
+  rejected?: readonly RejectedLink[];
 }
 
 interface Edge {
@@ -40,6 +64,56 @@ function findPlatform(platforms: Platform[], pos: Pos): Platform | undefined {
 function linkCost(link: JumpLink): number {
   const jump = link.type === 'drop' ? 0.8 : 1;
   return jump + Math.max(0, link.dx) * 0.2 + Math.max(0, link.dy) * 0.2;
+}
+
+/**
+ * Can this link be taken at all?
+ *
+ * Fail-closed on purpose: a link the character provably cannot use is removed
+ * rather than given a higher cost, because a route through it is a route no one
+ * can play. Only the three constraints that are fully recorded are checked:
+ *
+ * - `requires` against the character's abilities,
+ * - recorded `dy` against a recorded `maxJumpHeight`,
+ * - recorded `dx` against a recorded `maxJumpDistance`.
+ *
+ * `clearance` is *not* judged: it records headroom at the take-off point, but
+ * there is no reliable way to decide from a single number whether a particular
+ * arc clears the geometry, and guessing would reject valid jumps. It stays
+ * recorded for the visual layer.
+ *
+ * @param link - the candidate jump.
+ * @param abilities - what the character can do.
+ * @returns ok, or the reason the link is impossible.
+ */
+export function linkUsability(
+  link: JumpLink,
+  abilities: readonly string[],
+): { ok: true } | { ok: false; reason: LinkRejection; detail: string } {
+  for (const required of link.requires ?? []) {
+    if (!abilities.includes(required)) {
+      return {
+        ok: false,
+        reason: 'MISSING_ABILITY',
+        detail: `requires ${required}`,
+      };
+    }
+  }
+  if (link.maxJumpHeight !== undefined && link.dy > link.maxJumpHeight) {
+    return {
+      ok: false,
+      reason: 'EXCEEDS_JUMP_HEIGHT',
+      detail: `dy ${link.dy} > maxJumpHeight ${link.maxJumpHeight}`,
+    };
+  }
+  if (link.maxJumpDistance !== undefined && Math.abs(link.dx) > link.maxJumpDistance) {
+    return {
+      ok: false,
+      reason: 'EXCEEDS_JUMP_DISTANCE',
+      detail: `|dx| ${Math.abs(link.dx)} > maxJumpDistance ${link.maxJumpDistance}`,
+    };
+  }
+  return { ok: true };
 }
 
 export function computePlatformRoute(
@@ -95,9 +169,21 @@ export function computePlatformRoute(
 
   const edges = new Map<string, Edge[]>();
   for (const platform of platforms) edges.set(platform.id, []);
+  const abilities = options.abilities ?? index.map.base.rules.abilities ?? [];
+  const rejected: RejectedLink[] = [];
   for (const link of index.map.base.entities.jump_links ?? []) {
     const list = edges.get(link.from);
     if (!list) continue;
+    const usability = linkUsability(link, abilities);
+    if (!usability.ok) {
+      rejected.push({
+        from: link.from,
+        to: link.to,
+        reason: usability.reason,
+        detail: usability.detail,
+      });
+      continue;
+    }
     list.push({ to: link.to, link, cost: linkCost(link) });
   }
 
@@ -129,6 +215,12 @@ export function computePlatformRoute(
   }
 
   if (!gScore.has(goalPlatform.id)) {
+    // Report why links were dropped: "no path" over a graph whose edges were
+    // filtered is actionable only if the reasons travel with it.
+    const summary =
+      rejected.length === 0
+        ? ''
+        : ` | rejected ${rejected.length}: ${[...new Set(rejected.map((item) => item.reason))].join(',')}`;
     return {
       found: false,
       from,
@@ -137,8 +229,9 @@ export function computePlatformRoute(
       links: [],
       cost: Number.POSITIVE_INFINITY,
       jumps: 0,
-      text: `NO_PATH ${from.label} -> ${to.label}`,
+      text: `NO_PATH ${from.label} -> ${to.label}${summary}`,
       reason: 'NO_PATH',
+      rejected,
     };
   }
 
@@ -168,5 +261,6 @@ export function computePlatformRoute(
     cost,
     jumps: links.length,
     text: `R ${from.label} -> ${to.label} via ${via} | ${cost.toFixed(1)}t | ${links.length} jumps`,
+    ...(rejected.length === 0 ? {} : { rejected }),
   };
 }

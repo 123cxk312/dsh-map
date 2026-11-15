@@ -120,9 +120,13 @@ async function platformRoute(
   from: NonNullable<ReturnType<typeof pointArg>>,
   to: NonNullable<ReturnType<typeof pointArg>>,
   explain: boolean,
+  input: Record<string, unknown> = {},
 ): Promise<ToolResult> {
   const base = loaded.index.map.base;
-  const result = computePlatformRoute(loaded.index, from, to);
+  const requested = stringArrayArg(input.abilities);
+  const result = computePlatformRoute(loaded.index, from, to, {
+    ...(requested === undefined ? {} : { abilities: requested }),
+  });
   const meta = {
     map_id: base.id,
     version: base.version,
@@ -135,6 +139,7 @@ async function platformRoute(
     jumps: result.jumps,
     platforms: result.platforms,
     links: result.links,
+    ...(result.rejected === undefined ? {} : { rejected: result.rejected }),
     var_set_hash: loaded.snapshot.var_set_hash ?? null,
     dyn_hash: loaded.snapshot.dyn_hash,
     snapshot_hash: loaded.snapshot.snapshot_hash,
@@ -174,7 +179,7 @@ async function route(
     );
   }
   if (loaded.index.map.base.profile.movement === 'platformer') {
-    return platformRoute(loaded, from, to, explain);
+    return platformRoute(loaded, from, to, explain, input);
   }
   const base = loaded.index.map.base;
   const explicitCorner = booleanArg(input.corner_cutting);
@@ -371,7 +376,10 @@ async function reach(
     );
   }
   if (loaded.index.map.base.profile.movement === 'platformer') {
-    const result = computePlatformRoute(loaded.index, from, to);
+    const requested = stringArrayArg(input.abilities);
+    const result = computePlatformRoute(loaded.index, from, to, {
+      ...(requested === undefined ? {} : { abilities: requested }),
+    });
     return {
       text: result.found
         ? `YES ${result.from.label} -> ${result.to.label} | ${result.cost.toFixed(1)}t | ${result.jumps} jumps`
@@ -384,6 +392,7 @@ async function reach(
         cost: result.found ? result.cost : null,
         jumps: result.jumps,
         reason: result.reason ?? null,
+        ...(result.rejected === undefined ? {} : { rejected: result.rejected }),
         ...(result.found ? {} : { code: result.reason ?? 'NO_PATH' }),
       },
     };
