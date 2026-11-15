@@ -234,6 +234,21 @@ export function runNavBench(options: BenchOptions = {}): BenchResult[] {
   return results;
 }
 
+/**
+ * How one benchmark line should be read.
+ *
+ * Only a benchmark with a finite budget can pass or fail. Printing `PASS` for an
+ * unbounded measurement (JPS takes seconds on 1024² and still said PASS) reads as
+ * a gate that was cleared when no gate exists.
+ *
+ * @param result - one benchmark result.
+ * @returns `PASS`/`FAIL` for a gated benchmark, `INFO` otherwise.
+ */
+export function benchVerdict(result: BenchResult): 'PASS' | 'FAIL' | 'INFO' {
+  if (!Number.isFinite(result.budget)) return 'INFO';
+  return result.ok ? 'PASS' : 'FAIL';
+}
+
 function isMain(): boolean {
   const entry = process.argv[1];
   if (entry === undefined) return false;
@@ -250,8 +265,10 @@ if (isMain()) {
   });
   for (const result of results) {
     console.log(
-      `${result.name} size=${result.size} runs=${result.runs} p50=${result.p50.toFixed(2)}ms p95=${result.p95.toFixed(2)}ms max=${result.max.toFixed(2)}ms budget=${Number.isFinite(result.budget) ? `${result.budget}ms` : 'none'} ${result.ok ? 'PASS' : 'FAIL'}`,
+      `${result.name} size=${result.size} runs=${result.runs} p50=${result.p50.toFixed(2)}ms p95=${result.p95.toFixed(2)}ms max=${result.max.toFixed(2)}ms budget=${Number.isFinite(result.budget) ? `${result.budget}ms` : 'none'} ${benchVerdict(result)}`,
     );
   }
-  if (results.some((result) => !result.ok)) process.exitCode = 1;
+  // The exit code follows the gated benchmarks only; an INFO line is not a
+  // failure, and must not be read as a pass either.
+  if (results.some((result) => Number.isFinite(result.budget) && !result.ok)) process.exitCode = 1;
 }
