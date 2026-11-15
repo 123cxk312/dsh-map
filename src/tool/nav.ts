@@ -1,15 +1,20 @@
 import type { MapStore } from '../map/store.ts';
+import type { Pos } from '../map/types.ts';
 import { parseVarContext, type VarContext } from '../map/var.ts';
 import { loadWorldSnapshot, worldPlayerRef, type WorldSnapshot } from '../map/world.ts';
 import { computePlatformRoute } from '../nav/platform.ts';
-import { computeRoute } from '../nav/route.ts';
-import { defaultRouteCache, type RouteCacheKey } from '../nav/cache.ts';
+import { computeRoute, routeText, type RouteResult } from '../nav/route.ts';
+import {
+  defaultRouteCache,
+  type RouteCacheEntry,
+  type RouteCacheKey,
+} from '../nav/cache.ts';
 import { routeWithExperience } from '../nav/experience.ts';
 import { buildFlowField, walkFlow, type FlowField } from '../nav/flow.ts';
 import { computeLaneRoute } from '../nav/lane.ts';
 import { crossMapRoute } from '../nav/cross-map.ts';
 import { loadExperienceFor, segmentClear } from '../map/experience-store.ts';
-import { MapIndex } from '../query/index.ts';
+import { MapIndex, type IndexedEntity, type ResolvedPoint } from '../query/index.ts';
 import { resolveInteraction, type InteractionMode } from '../map/interact.ts';
 import type { ToolConfig, ToolDefinition, ToolExec, ToolResult } from './definitions.ts';
 import { OUTPUT_SCHEMA, renderResult } from './definitions.ts';
@@ -43,6 +48,43 @@ async function loadIndex(
     ...(context === undefined ? {} : { context }),
   });
   return { index: new MapIndex(snapshot.map, { dyn: snapshot.facts }), snapshot };
+}
+
+/**
+ * Rebuild the full answer from a cache entry.
+ *
+ * Only primitives are stored; landmark entities are resolved against the current
+ * index. The key already binds the hashes those entities came from, so a missing
+ * id means the entry no longer describes this map — return undefined and let the
+ * caller recompute instead of serving a partial answer.
+ */
+function routeFromCache(
+  entry: RouteCacheEntry,
+  index: MapIndex,
+  from: ResolvedPoint,
+  to: ResolvedPoint,
+): RouteResult | undefined {
+  const landmarks: IndexedEntity[] = [];
+  for (const id of entry.landmarkIds) {
+    const entity = index.entity(id);
+    if (entity === undefined) return undefined;
+    landmarks.push(entity);
+  }
+  const result: RouteResult = {
+    found: entry.found,
+    from,
+    to,
+    path: entry.path.map((point) => [point[0], point[1]] as Pos),
+    cost: entry.cost,
+    steps: entry.steps,
+    landmarks,
+    text: '',
+    algorithm: entry.algorithm,
+    ...(entry.theta === undefined ? {} : { theta: entry.theta }),
+    ...(entry.reason === undefined ? {} : { reason: entry.reason }),
+  };
+  if (result.found) result.text = routeText(result);
+  return result;
 }
 
 function routeMeta(
@@ -135,8 +177,15 @@ async function route(
     return platformRoute(loaded, from, to, explain);
   }
   const base = loaded.index.map.base;
-  const cornerCutting = booleanArg(input.corner_cutting) === true;
-  const landmarkLimit = integerArg(input.landmarks);
+  const explicitCorner = booleanArg(input.corner_cutting);
+  // The key must describe the request the planner will actually receive. Using
+  // `booleanArg(...) === true` here said "false" while `computeRoute` fell back
+  // to the map's own rule, so the key and the computation disagreed.
+  const cornerCutting = explicitCorner ?? base.rules.corner_cutting;
+  const theta = booleanArg(input.theta) === true;
+  const hpa = booleanArg(input.hpa) ?? true;
+  const jps = booleanArg(input.jps) ?? true;
+  const landmarkLimit = integerArg(input.landmarks) ?? 4;
   const fromPoint = loaded.index.resolve(from);
   const toPoint = loaded.index.resolve(to);
   const cacheKey: RouteCacheKey = {
@@ -146,37 +195,39 @@ async function route(
     dynHash: loaded.snapshot.dyn_hash,
     movement: base.profile.movement,
     cornerCutting,
+    theta,
+    hpa,
+    jps,
+    landmarkLimit,
     from: fromPoint.pos,
     to: toPoint.pos,
   };
-  const cached =
-    landmarkLimit === undefined ? defaultRouteCache.get(cacheKey) : undefined;
-  const result =
+  const cached = defaultRouteCache.get(cacheKey);
+  const fromCache =
     cached === undefined
-      ? computeRoute(loaded.index, from, to, {
-          ...(booleanArg(input.corner_cutting) === undefined
-            ? {}
-            : { cornerCutting: booleanArg(input.corner_cutting) }),
-          ...(landmarkLimit === undefined ? {} : { landmarks: landmarkLimit }),
-          ...(booleanArg(input.theta) === undefined ? {} : { theta: booleanArg(input.theta) }),
-        })
-      : {
-          found: cached.found,
-          from: fromPoint,
-          to: toPoint,
-          path: cached.path,
-          cost: cached.cost,
-          steps: cached.path.length,
-          landmarks: [],
-          text: '',
-          algorithm: 'astar' as const,
-          ...(cached.found ? {} : { reason: 'NO_PATH' as const }),
-        };
-  if (cached === undefined && landmarkLimit === undefined) {
+      ? undefined
+      : routeFromCache(cached, loaded.index, fromPoint, toPoint);
+  const result =
+    fromCache ??
+    computeRoute(loaded.index, from, to, {
+      cornerCutting,
+      landmarks: landmarkLimit,
+      theta,
+      hpa,
+      jps,
+    });
+  // A hit that cannot be reconstructed (a landmark id disappeared despite the
+  // hash key) is treated as a miss and overwritten, never served partially.
+  if (cached === undefined || fromCache === undefined) {
     defaultRouteCache.set(cacheKey, {
       found: result.found,
       path: result.path,
       cost: result.cost,
+      steps: result.steps,
+      landmarkIds: result.landmarks.map((entity) => entity.id),
+      algorithm: result.algorithm,
+      ...(result.theta === undefined ? {} : { theta: result.theta }),
+      ...(result.reason === undefined ? {} : { reason: result.reason }),
     });
   }
   const meta = {
@@ -193,10 +244,10 @@ async function route(
       loaded.snapshot,
     ),
     found: result.found,
-    reason: cached === undefined ? (result.reason ?? null) : cached.found ? null : 'NO_PATH',
+    reason: result.reason ?? null,
     algorithm: result.algorithm ?? 'astar',
     ...(result.theta === undefined ? {} : { theta: result.theta }),
-    cache: cached === undefined ? 'miss' : 'hit',
+    cache: fromCache === undefined ? 'miss' : 'hit',
     experience: null as null | {
       used: boolean;
       reason: string | null;
@@ -273,10 +324,7 @@ async function route(
       meta,
     };
   }
-  const text =
-    cached === undefined
-      ? result.text
-      : `R ${result.from.label} -> ${result.to.label} | ${result.cost.toFixed(1)}t | ${result.steps} steps`;
+  const text = result.text;
   return { text, meta };
 }
 

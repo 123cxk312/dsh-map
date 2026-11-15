@@ -9,10 +9,13 @@ import { handleNav } from '../src/tool/nav.ts';
 import { defaultRouteCache } from '../src/nav/cache.ts';
 import { cleanup, tempDir } from './helpers.ts';
 
-async function toolStore(): Promise<{ store: MapStore; dir: string }> {
+async function toolStore(
+  options: { cornerCutting?: boolean } = {},
+): Promise<{ store: MapStore; dir: string }> {
   const dir = await tempDir();
   const walkable = new Uint8Array(64).fill(1);
   const base = createBase(8, 8, { id: 'tool_map', name: 'Tool map', source: 'manual' });
+  base.rules.corner_cutting = options.cornerCutting ?? false;
   attachBinaryLayers(base, { walkable });
   base.entities = {
     spawns: [{ id: 'S1', pos: [0, 0] }],
@@ -199,6 +202,12 @@ test('nav tool interact resolves hotspots in mouse and raycast modes', async () 
   }
 });
 
+/** Compare answers without the one field that is supposed to differ. */
+function withoutCache(meta: Record<string, unknown>): Record<string, unknown> {
+  const { cache: _cache, ...rest } = meta;
+  return rest;
+}
+
 test('nav route reuses the cache and reports hit metadata', async () => {
   const { store, dir } = await toolStore();
   try {
@@ -215,15 +224,71 @@ test('nav route reuses the cache and reports hit metadata', async () => {
       store,
     );
     assert.equal(second.meta.cache, 'hit');
-    assert.equal(second.meta.cost, first.meta.cost);
-    assert.deepEqual(second.meta.path, first.meta.path);
-    assert.match(second.text, /^R S1 -> P1/);
+    assert.equal(second.text, first.text, 'the hit must not drop landmarks or shift steps');
+    assert.deepEqual(withoutCache(second.meta), withoutCache(first.meta));
 
     const withLandmarks = await handleNav(
       { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1', landmarks: 2 },
       store,
     );
+    // Landmark count changes the answer, so it is a different cache key now,
+    // not a bypass.
     assert.equal(withLandmarks.meta.cache, 'miss');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a cache hit equals the miss for every planner option', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    const cases: Array<Record<string, unknown>> = [
+      {},
+      { theta: true },
+      { corner_cutting: true },
+      { corner_cutting: true, theta: true },
+      { landmarks: 2 },
+    ];
+    for (const options of cases) {
+      defaultRouteCache.clear();
+      const request = { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1', ...options };
+      const miss = await handleNav({ ...request }, store);
+      const hit = await handleNav({ ...request }, store);
+      const label = JSON.stringify(options);
+      assert.equal(miss.meta.cache, 'miss', `first call must miss: ${label}`);
+      assert.equal(hit.meta.cache, 'hit', `second call must hit: ${label}`);
+      assert.equal(hit.text, miss.text, `text differs on hit: ${label}`);
+      assert.deepEqual(
+        withoutCache(hit.meta),
+        withoutCache(miss.meta),
+        `meta differs on hit: ${label}`,
+      );
+    }
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('the effective corner-cutting rule is part of the cache key', async () => {
+  // On a map whose rule allows corner cutting, omitting the argument computes
+  // with `true`; passing `false` computes with `false`. Both used to key as
+  // "false", so the second call reused the first call's answer.
+  const { store, dir } = await toolStore({ cornerCutting: true });
+  try {
+    defaultRouteCache.clear();
+    const implicit = await handleNav(
+      { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1' },
+      store,
+    );
+    assert.equal(implicit.meta.cache, 'miss');
+    assert.equal(implicit.meta.algorithm, 'jps');
+
+    const explicitFalse = await handleNav(
+      { op: 'route', map_id: 'tool_map', from: 'S1', to: 'P1', corner_cutting: false },
+      store,
+    );
+    assert.equal(explicitFalse.meta.cache, 'miss');
+    assert.equal(explicitFalse.meta.algorithm, 'astar');
   } finally {
     await cleanup(dir);
   }

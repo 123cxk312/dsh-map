@@ -37,6 +37,28 @@ export interface RouteResult {
   theta?: { readonly used: boolean; readonly reason?: string };
 }
 
+/**
+ * The human-readable answer for a found route.
+ *
+ * Both `computeRoute` and the cache-hit path in the tool call this, so the text
+ * of a hit cannot drift from the text of the miss that filled it. Labels come
+ * from the current request (the same position can be addressed as `S1` or
+ * `7,5`), which is why the text is rebuilt rather than cached.
+ */
+export function routeText(result: {
+  readonly from: ResolvedPoint;
+  readonly to: ResolvedPoint;
+  readonly cost: number;
+  readonly steps: number;
+  readonly landmarks: readonly IndexedEntity[];
+}): string {
+  const via =
+    result.landmarks.length > 0
+      ? ` via ${result.landmarks.map((entity) => entity.id).join(',')}`
+      : '';
+  return `R ${result.from.label} -> ${result.to.label}${via} | ${result.cost.toFixed(1)}t | ${result.steps} steps`;
+}
+
 function entityBuckets(index: MapIndex): Map<number, IndexedEntity[]> {
   const [width] = index.map.base.coord.size;
   const buckets = new Map<number, IndexedEntity[]>();
@@ -298,8 +320,7 @@ export function computeRoute(
     options.landmarks ?? 4,
   );
   const steps = Math.max(0, result.path.length - 1);
-  const via = landmarks.length > 0 ? ` via ${landmarks.map((entity) => entity.id).join(',')}` : '';
-  const text = `R ${from.label} -> ${to.label}${via} | ${result.cost.toFixed(1)}t | ${steps} steps`;
+  const text = routeText({ from, to, cost: result.cost, steps, landmarks });
 
   return {
     found: true,

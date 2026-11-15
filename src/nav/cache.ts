@@ -6,18 +6,34 @@ export interface RouteCacheKey {
   readonly varSetHash: string | null;
   readonly dynHash: string | null;
   readonly movement: Movement;
+  /** Effective value; `computeRoute` falls back to the map rule, so caller must pass the same one. */
   readonly cornerCutting: boolean;
+  /** Planner switches describe the request, not the winning algorithm. */
+  readonly theta: boolean;
+  readonly hpa: boolean;
+  readonly jps: boolean;
+  /** Landmark count changes the answer, so it belongs in the key. */
+  readonly landmarkLimit: number;
   readonly from: Pos;
   readonly to: Pos;
   readonly blockedHash?: string | null;
 }
 
-export interface RouteCacheEntry {
-  readonly key: string;
+/** The semantic answer to a route request, not just its path. */
+export interface RouteCacheValue {
   readonly found: boolean;
-  readonly path: Pos[];
+  readonly path: readonly Pos[];
   readonly cost: number;
   readonly steps: number;
+  /** Landmark ids only; the query layer owns the entity objects. */
+  readonly landmarkIds: readonly string[];
+  readonly algorithm: 'astar' | 'hpa' | 'jps' | 'theta';
+  readonly theta?: { readonly used: boolean; readonly reason?: string };
+  readonly reason?: string;
+}
+
+export interface RouteCacheEntry extends RouteCacheValue {
+  readonly key: string;
   readonly hits: number;
   readonly created_at: number;
   readonly last_hit_at: number;
@@ -50,6 +66,10 @@ export function routeCacheKey(key: RouteCacheKey): string {
     key.dynHash ?? '-',
     key.movement,
     key.cornerCutting ? '1' : '0',
+    key.theta ? '1' : '0',
+    key.hpa ? '1' : '0',
+    key.jps ? '1' : '0',
+    String(key.landmarkLimit),
     `${key.from[0]},${key.from[1]}`,
     `${key.to[0]},${key.to[1]}`,
     key.blockedHash ?? '-',
@@ -58,8 +78,12 @@ export function routeCacheKey(key: RouteCacheKey): string {
 
 /**
  * Process-local LRU route cache. Keys bind every input that changes the
- * answer (BASE/VAR/DYN hashes, movement, corner cutting, endpoints, blocked
- * overlay), so a version bump can never return a stale path.
+ * answer (BASE/VAR/DYN hashes, movement, effective corner cutting, planner
+ * switches, landmark count, endpoints, blocked overlay), so a version bump can
+ * never return a stale path. Entries store the whole semantic answer — steps,
+ * landmark ids, the winning algorithm, Theta* metadata, and the failure reason —
+ * because recomputing any of those from `path` on a hit produced a different
+ * answer than the miss that filled the cache.
  */
 export class RouteCache {
   private readonly entries = new Map<string, RouteCacheEntry>();
@@ -104,10 +128,7 @@ export class RouteCache {
     return next;
   }
 
-  set(
-    key: RouteCacheKey,
-    value: { found: boolean; path: readonly Pos[]; cost: number },
-  ): RouteCacheEntry {
+  set(key: RouteCacheKey, value: RouteCacheValue): RouteCacheEntry {
     const id = routeCacheKey(key);
     const now = this.clock();
     const entry: RouteCacheEntry = {
@@ -115,7 +136,11 @@ export class RouteCache {
       found: value.found,
       path: value.path.map((point) => [point[0], point[1]] as Pos),
       cost: value.cost,
-      steps: value.path.length,
+      steps: value.steps,
+      landmarkIds: [...value.landmarkIds],
+      algorithm: value.algorithm,
+      ...(value.theta === undefined ? {} : { theta: value.theta }),
+      ...(value.reason === undefined ? {} : { reason: value.reason }),
       hits: 0,
       created_at: now,
       last_hit_at: now,
