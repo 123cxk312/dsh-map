@@ -11,6 +11,18 @@ export interface DedupOptions {
   bonusSsimThreshold?: number;
   maxShiftPx?: number;
   thumbnailSize?: number;
+  /**
+   * Allow the "histogram plus moderate SSIM" shortcut.
+   *
+   * The shortcut exists to merge textures that look alike without being
+   * pixel-similar. It is on by default for the automatic path, but a caller who
+   * asks for an explicit SSIM threshold means it: `--dedup 100` must merge only
+   * identical textures, and a response with SSIM 0.8 must not slip through on a
+   * high histogram score alone.
+   *
+   * @default true
+   */
+  allowBonus?: boolean;
 }
 
 export interface TextureSignature {
@@ -40,6 +52,7 @@ export interface TextureClusterResult {
 }
 
 const DEFAULT_OPTIONS: Required<Omit<DedupOptions, 'enabled'>> = {
+  allowBonus: true,
   ssimThreshold: 0.95,
   histogramThreshold: 0.9,
   phashThreshold: 24,
@@ -56,6 +69,7 @@ function clamp01(value: number, fallback: number): number {
 
 function optionsOf(options: DedupOptions | undefined): Required<Omit<DedupOptions, 'enabled'>> {
   return {
+    allowBonus: options?.allowBonus ?? true,
     ssimThreshold: clamp01(options?.ssimThreshold ?? DEFAULT_OPTIONS.ssimThreshold, DEFAULT_OPTIONS.ssimThreshold),
     histogramThreshold: clamp01(
       options?.histogramThreshold ?? DEFAULT_OPTIONS.histogramThreshold,
@@ -285,7 +299,9 @@ export function textureSimilarity(
   const ssim = maxSsim(a.thumb, b.thumb, a.thumbSize, shift);
   const same =
     ssim >= settings.ssimThreshold ||
-    (histogram >= settings.bonusHistogramThreshold && ssim >= settings.bonusSsimThreshold);
+    (settings.allowBonus &&
+      histogram >= settings.bonusHistogramThreshold &&
+      ssim >= settings.bonusSsimThreshold);
   return { same, ssim, histogram, phashDistance };
 }
 

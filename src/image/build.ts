@@ -192,6 +192,30 @@ function frameSpawn(
   ];
 }
 
+/**
+ * Dedup settings for one `--dedup` percentage.
+ *
+ * Extracted because the mapping *is* the contract: `--dedup 100` means "merge only
+ * identical textures", which is true only if the histogram shortcut is off. A test
+ * that goes through `buildImageMap` would need an image containing two
+ * near-identical textures to observe this, so the mapping is checked directly.
+ *
+ * @param percent - 0 disables dedup; 50–100 is a perceptual threshold.
+ * @returns `false` when disabled, otherwise the dedup options.
+ */
+export function dedupOptionsFor(
+  percent: number,
+): false | { ssimThreshold: number; allowBonus: boolean } {
+  if (percent <= 0) return false;
+  return {
+    ssimThreshold: Math.min(1, percent / 100),
+    // An explicit threshold must mean it: the histogram shortcut merges at SSIM
+    // 0.8, so `--dedup 100` would otherwise merge textures that are merely
+    // similar and never merely identical.
+    allowBonus: percent < 100,
+  };
+}
+
 export async function buildImageMap(options: BuildImageOptions): Promise<BuildImageResult> {
   const timings: Record<string, number> = {};
   const warnings: string[] = [];
@@ -372,10 +396,7 @@ export async function buildImageMap(options: BuildImageOptions): Promise<BuildIm
   const terrainStart = performance.now();
   const terrain = await buildTerrainModel(workingStitch, grid, {
     maskCells: characters.maskCells,
-    dedup:
-      dedupPercent > 0
-        ? { ssimThreshold: Math.min(1, dedupPercent / 100) }
-        : false,
+    dedup: dedupOptionsFor(dedupPercent),
   });
   timings.terrain = roundMs(performance.now() - terrainStart);
   if (terrain.dedupAuditPairs > 0) {
