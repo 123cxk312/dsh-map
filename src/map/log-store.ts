@@ -95,7 +95,8 @@ export function logCompressionCodec(): Exclude<LogCodec, 'none'> {
   return typeof zstd.zstdCompressSync === 'function' ? 'zstd' : 'gzip';
 }
 
-function encodeSegment(raw: Buffer, codec: Exclude<LogCodec, 'none'>): Buffer {
+/** Encode one segment with the given codec. Exported for `log-repair`. */
+export function encodeSegment(raw: Buffer, codec: Exclude<LogCodec, 'none'>): Buffer {
   if (codec === 'zstd' && typeof zstd.zstdCompressSync === 'function') {
     return zstd.zstdCompressSync(raw);
   }
@@ -339,11 +340,59 @@ export async function appendLog(
 }
 
 /**
+ * Truncate the active file when a rotation had already committed its part.
+ *
+ * The shape is unambiguous: the newest raw part holds byte-for-byte the same content
+ * as the active file. That can only happen when the part write succeeded and the
+ * truncation did not.
+ *
+ * Compressed parts are skipped: their bytes differ from the active file by design, so
+ * the comparison cannot be made without decoding, and a compressed part older than the
+ * active file is a different (normal) state.
+ *
+ * @param store - owning store.
+ * @param mapId - map id.
+ * @returns true when a truncation was performed.
+ */
+async function finishInterruptedRotation(store: MapStore, mapId: string): Promise<boolean> {
+  const activePath = logPath(store, mapId);
+  if (!(await store.safeFs.exists({ path: activePath, mode: 'stat', purpose: 'map' }))) {
+    return false;
+  }
+  const active = await store.safeFs.readFile({
+    path: activePath,
+    mode: 'read',
+    purpose: 'map',
+  });
+  if (active.length === 0) return false;
+  const parts = (await listLogSegments(store, mapId)).filter(
+    (segment) => segment.kind === 'part' && segment.codec === 'none',
+  );
+  const newest = parts[parts.length - 1];
+  if (newest === undefined) return false;
+  const partBytes = await store.safeFs.readFile({
+    path: newest.path,
+    mode: 'read',
+    purpose: 'map',
+  });
+  if (!partBytes.equals(active)) return false;
+  await store.safeFs.writeFileAtomic({ path: activePath, mode: 'write', purpose: 'map' }, '');
+  return true;
+}
+
+/**
  * Move the active events.jsonl into parts/part-NNNNNN.jsonl.
  * The active file is truncated afterwards; seq numbers continue across segments.
  */
 export async function rotateLog(store: MapStore, mapId: string): Promise<LogRotateReport> {
   return enqueue(store.dirFor(mapId), async () => {
+    // Finish an interrupted rotation before validating the log. A crash between
+    // "part written" and "active truncated" leaves the same events in both, which the
+    // sequence check reports as a duplicate — and then *every* rotation fails, so the
+    // log is stuck permanently. Detecting the shape and truncating the active file is
+    // safe because the bytes are identical.
+    await finishInterruptedRotation(store, mapId);
+
     const bundle = await loadLogEvents(store, mapId);
     if (bundle.issues.length > 0) {
       const first = bundle.issues[0]!;
@@ -362,8 +411,11 @@ export async function rotateLog(store: MapStore, mapId: string): Promise<LogRota
       mode: 'read',
       purpose: 'map',
     });
-    if (bundle.events.length === 0) {
-      return { map_id: mapId, rotated: false, part: null, events: 0, bytes: raw.length };
+    // Nothing to rotate when the active file has no bytes. `bundle.events` is the
+    // whole log (parts + days + active), so it stays non-zero after an interrupted
+    // rotation is repaired — using it here would write an empty part.
+    if (raw.length === 0) {
+      return { map_id: mapId, rotated: false, part: null, events: 0, bytes: 0 };
     }
 
     const parts = (await listLogSegments(store, mapId)).filter((segment) => segment.kind === 'part');
@@ -372,6 +424,7 @@ export async function rotateLog(store: MapStore, mapId: string): Promise<LogRota
     const partsDir = logPartsDir(store, mapId);
     await store.safeFs.mkdir({ path: partsDir, mode: 'write', purpose: 'map' });
     const partPath = join(partsDir, name);
+
     await store.safeFs.writeFileAtomic({ path: partPath, mode: 'write', purpose: 'map' }, raw);
 
     const written = await store.safeFs.readFile({
@@ -421,20 +474,52 @@ export async function compressLog(
         mode: 'read',
         purpose: 'map',
       });
-      const encoded = encodeSegment(raw, codec);
       const name = `${part.name}.${codec === 'zstd' ? 'zst' : 'gz'}`;
       const targetPath = join(partsDir, name);
-      await store.safeFs.writeFileAtomic(
-        { path: targetPath, mode: 'write', purpose: 'map' },
-        encoded,
-      );
-      const roundTrip = decodeSegment(
-        await store.safeFs.readFile({ path: targetPath, mode: 'read', purpose: 'map' }),
-        codec,
-      );
-      if (!roundTrip.equals(raw)) {
-        throw new LogError('LOG_INVALID', `log/${LOG_PARTS_DIR}/${name}`, 'compressed part failed round-trip check');
+
+      // Crash window: the compressed file is written, then the source is removed. A
+      // crash between the two leaves both on disk. Re-encoding would produce a second
+      // compressed copy of the same part (same content, different bytes if the codec
+      // is non-deterministic), and `loadLogEvents` would then read the events twice.
+      //
+      // So an existing target is verified instead of overwritten: if it decodes to the
+      // source bytes, only the removal is missing and is finished here.
+      let alreadyCompressed = false;
+      try {
+        const existing = await store.safeFs.readFile({
+          path: targetPath,
+          mode: 'read',
+          purpose: 'map',
+        });
+        alreadyCompressed = decodeSegment(existing, codec).equals(raw);
+        if (!alreadyCompressed) {
+          throw new LogError(
+            'LOG_INVALID',
+            `log/${LOG_PARTS_DIR}/${name}`,
+            'compressed part exists but does not match its source',
+          );
+        }
+      } catch (error) {
+        if (error instanceof LogError) throw error;
+        // No target yet: this is the normal path.
+        alreadyCompressed = false;
       }
+
+      if (!alreadyCompressed) {
+        const encoded = encodeSegment(raw, codec);
+        await store.safeFs.writeFileAtomic(
+          { path: targetPath, mode: 'write', purpose: 'map' },
+          encoded,
+        );
+        const roundTrip = decodeSegment(
+          await store.safeFs.readFile({ path: targetPath, mode: 'read', purpose: 'map' }),
+          codec,
+        );
+        if (!roundTrip.equals(raw)) {
+          throw new LogError('LOG_INVALID', `log/${LOG_PARTS_DIR}/${name}`, 'compressed part failed round-trip check');
+        }
+      }
+      // Remove the source only once the compressed copy is known good.
       await store.safeFs.remove({ path: part.path, mode: 'write', purpose: 'map' });
       compressed.push(`${LOG_PARTS_DIR}/${name}`);
     }

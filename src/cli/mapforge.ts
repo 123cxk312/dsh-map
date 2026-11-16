@@ -54,6 +54,7 @@ import {
   listDaySummaries,
   summariseMetrics,
 } from '../map/log-archive.ts';
+import { repairLog } from '../map/log-repair.ts';
 import { LOG_EVENT_TYPES, type LogEventType, type LogSource } from '../map/log.ts';
 import { writePreviewArtifacts } from '../map/preview-image.ts';
 import { MapStore, MapStoreError } from '../map/store.ts';
@@ -162,6 +163,7 @@ Usage:
   mapforge log verify <map_id> [--json] [--out DIR]
   mapforge log privacy <map_id> [--json] [--out DIR]
   mapforge log retention <map_id> [--keep-days N] [--max-mb N] [--min-segments N] [--json] [--out DIR]
+mapforge log repair <map_id> [--apply] [--json] [--out DIR]
   mapforge log days <map_id> [--json] [--out DIR]
   mapforge log archive <map_id> [--keep-days N] [--keep-parts N] [--json] [--out DIR]
   mapforge log summaries <map_id> [--json] [--out DIR]
@@ -1410,6 +1412,36 @@ async function runLogCommand(
     return;
   }
 
+  if (sub === 'repair') {
+    const mapId = requirePositional(positionals, 2, 'map id');
+    // Dry run by default: repair rewrites the log, and the safe default for a command
+    // that destroys information is to show what it would do.
+    const apply = values.apply === true;
+    const report = await repairLog(store, mapId, { dryRun: !apply });
+    if (values.json === true) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(
+        `LOG REPAIR ${mapId} ${report.dry_run ? 'DRY' : 'APPLIED'} issues=${report.issues.length} events=${report.events_before}->${report.events_after}`,
+      );
+      for (const issue of report.issues) {
+        console.log(`- ${issue.kind} ${issue.seq}: ${issue.detail}`);
+      }
+      if (report.dry_run && report.issues.length > 0) {
+        console.log('Next: re-run with --apply to rewrite the log');
+      }
+      for (const rel of report.removed) console.log(`- removed log/${rel}`);
+    }
+    if (!report.dry_run && report.issues.length > 0) {
+      const remaining = await loadLogEvents(store, mapId);
+      if (remaining.issues.length > 0) {
+        console.log(`E LOG STILL INVALID ${remaining.issues[0]!.message}`);
+        process.exitCode = 1;
+      }
+    }
+    return;
+  }
+
   if (sub === 'days') {
     const mapId = requirePositional(positionals, 2, 'map id');
     const bundle = await loadLogEvents(store, mapId);
@@ -1699,6 +1731,7 @@ async function main(): Promise<void> {
       all: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       'strict-validation': { type: 'boolean' },
+      apply: { type: 'boolean' },
       'game-name': { type: 'string' },
       expect: { type: 'string' },
       field: { type: 'string' },

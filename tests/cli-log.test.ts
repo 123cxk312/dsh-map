@@ -182,3 +182,71 @@ test('CLI log append/list/tail/verify and DYN write logging', async () => {
     await cleanup(dir);
   }
 });
+
+
+test('CLI log repair is a dry run unless --apply is given', async () => {
+  const dir = await tempDir();
+  try {
+    const init = run(['init', 'cli_log_repair', '--preset', 'empty', '--width', '8', '--height', '8', '--out', dir]);
+    assert.equal(init.status, 0, init.stderr);
+    const mapDir = join(dir, 'cli_log_repair', 'log');
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(join(mapDir, 'parts'), { recursive: true });
+    await writeFile(join(mapDir, 'events.jsonl'), '');
+    const event = (seq: number, type: string): string =>
+      `${JSON.stringify({
+        schema: 'dsh-map/log/1',
+        seq,
+        t: seq,
+        type,
+        map_id: 'cli_log_repair',
+        source: 'cli',
+        v: 1,
+        ...(type === 'map_load' ? { payload: { version: 1, hash: 'sha256:x' } } : {}),
+      })}\n`;
+    // Duplicate seq 1, which is the crash shape and makes the log unloadable.
+    await writeFile(
+      join(mapDir, 'parts', 'part-000001.jsonl'),
+      event(1, 'map_load') + event(2, 'map_unload') + event(1, 'map_load'),
+    );
+
+    const dry = run(['log', 'repair', 'cli_log_repair', '--json', '--out', dir]);
+    assert.equal(dry.status, 0, dry.stderr);
+    const dryReport = JSON.parse(dry.stdout) as {
+      dry_run: boolean;
+      issues: Array<{ kind: string; seq: number }>;
+      events_before: number;
+      events_after: number;
+      rewritten: string[];
+    };
+    assert.equal(dryReport.dry_run, true);
+    assert.ok(dryReport.issues.some((issue) => issue.kind === 'duplicate-seq'));
+    assert.equal(dryReport.events_before, 3);
+    assert.equal(dryReport.events_after, 2);
+    assert.deepEqual(dryReport.rewritten, []);
+    // The file is untouched: a dry run that edited the log would be the worst outcome.
+    const untouched = await readFile(join(mapDir, 'parts', 'part-000001.jsonl'), 'utf8');
+    assert.equal(untouched.split('\n').filter((line) => line.length > 0).length, 3);
+
+    const applied = run(['log', 'repair', 'cli_log_repair', '--apply', '--json', '--out', dir]);
+    assert.equal(applied.status, 0, applied.stderr);
+    const report = JSON.parse(applied.stdout) as {
+      dry_run: boolean;
+      events_after: number;
+      rewritten: string[];
+      removed: string[];
+    };
+    assert.equal(report.dry_run, false);
+    assert.equal(report.events_after, 2);
+    assert.equal(report.rewritten.length, 1);
+
+    // The log loads cleanly afterwards.
+    const verify = run(['log', 'verify', 'cli_log_repair', '--json', '--out', dir]);
+    assert.equal(verify.status, 0, verify.stderr);
+    const verifyReport = JSON.parse(verify.stdout) as { ok: boolean; events: number };
+    assert.equal(verifyReport.ok, true);
+    assert.equal(verifyReport.events, 2);
+  } finally {
+    await cleanup(dir);
+  }
+});

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { LogEvent, LogEventType } from './log.ts';
-import { LOG_EVENT_TYPES } from './log.ts';
+import { LOG_EVENT_TYPES, validateLogEvent } from './log.ts';
 import {
   listLogSegments,
   loadLogEvents,
@@ -232,6 +232,37 @@ function segmentDay(segment: LogSegment, events: readonly LogEvent[]): string | 
  * `parts/` untouched; older days are concatenated into `days/<day>.jsonl`,
  * summarised into `summaries/<day>.json`, verified, and only then removed.
  */
+/**
+ * Read a day file's events, or `[]` when it does not exist yet.
+ *
+ * A day file that cannot be parsed is treated as absent for merging purposes — the
+ * archive is about to rewrite it anyway, and failing the whole run over one torn line
+ * would block archiving permanently. The events it held are lost; that is why the
+ * file is written atomically in the first place.
+ *
+ * @param store - owning store.
+ * @param dayPath - absolute path to `log/days/<date>.jsonl`.
+ * @returns the events it contains, in file order.
+ */
+async function readExistingDay(store: MapStore, dayPath: string): Promise<LogEvent[]> {
+  let raw: Buffer;
+  try {
+    raw = await store.safeFs.readFile({ path: dayPath, mode: 'read', purpose: 'map' });
+  } catch {
+    return [];
+  }
+  const events: LogEvent[] = [];
+  for (const line of raw.toString('utf8').split(/\r?\n/)) {
+    if (line.trim().length === 0) continue;
+    try {
+      events.push(validateLogEvent(JSON.parse(line), undefined));
+    } catch {
+      // A torn or invalid line cannot be merged; skip it.
+    }
+  }
+  return events;
+}
+
 export async function archiveLogDays(
   store: MapStore,
   mapId: string,
@@ -313,9 +344,18 @@ export async function archiveLogDays(
   const summariesDir = logSummariesDir(store, mapId);
   const reports: ArchiveDayReport[] = [];
   for (const [day, bucket] of merged) {
-    bucket.events.sort((a, b) => a.seq - b.seq);
-    const text = bucket.events.map((event) => `${JSON.stringify(event)}\n`).join('');
     const dayPath = logDayPath(store, mapId, day);
+    // A day can be archived more than once: parts rotate throughout the day, and each
+    // retention/archive run files what it finds. Writing the file unconditionally
+    // replaced the earlier archive, so the day's history shrank to whatever the latest
+    // run happened to contain. Merge by seq instead, keeping the first copy of a seq.
+    const existingEvents = await readExistingDay(store, dayPath);
+    const bySeq = new Map<number, LogEvent>();
+    for (const event of [...existingEvents, ...bucket.events]) {
+      if (!bySeq.has(event.seq)) bySeq.set(event.seq, event);
+    }
+    const events = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+    const text = events.map((event) => `${JSON.stringify(event)}\n`).join('');
     await store.safeFs.mkdir({ path: daysDir, mode: 'write', purpose: 'map' });
     await store.safeFs.writeFileAtomic({ path: dayPath, mode: 'write', purpose: 'map' }, text);
     // Verify the day file holds exactly the archived events.
@@ -324,7 +364,7 @@ export async function archiveLogDays(
     if (!readBack.equals(expected)) {
       throw new Error(`archived day ${day} failed round-trip check`);
     }
-    const summary = summarizeDayEvents(mapId, day, bucket.events, bucket.segments);
+    const summary = summarizeDayEvents(mapId, day, events, bucket.segments);
     await store.safeFs.mkdir({ path: summariesDir, mode: 'write', purpose: 'map' });
     await store.safeFs.writeFileAtomic(
       { path: logSummaryPath(store, mapId, day), mode: 'write', purpose: 'map' },
