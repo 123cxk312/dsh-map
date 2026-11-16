@@ -86,12 +86,16 @@ export interface MapDetailSummary {
     readonly pass: number;
     readonly fail: number;
     readonly skipped: number;
+    /** Checks that apply but whose evidence is absent or partial. */
+    readonly unmeasured: number;
     /** Failing check ids, kept for callers that only need to count them. */
     readonly failures: string[];
     /** The failing checks themselves: id, name, measured metric, and expectation. */
     readonly failureDetails: readonly ValidationFailure[];
     /** Checks that could not run, with the reason the report recorded. */
     readonly skippedDetails: readonly ValidationFailure[];
+    /** Checks that apply but could not be decided, with the reason. */
+    readonly unmeasuredDetails: readonly ValidationFailure[];
   };
   readonly conflicts: readonly DynConflictRecord[];
 }
@@ -364,6 +368,7 @@ export class MapAdmin {
       pass: report.checks.filter((check) => check.status === 'pass').length,
       fail: report.checks.filter((check) => check.status === 'fail').length,
       skipped: report.checks.filter((check) => check.status === 'skip').length,
+      unmeasured: report.checks.filter((check) => check.status === 'unmeasured').length,
     };
     return {
       id: base.id,
@@ -403,6 +408,9 @@ export class MapAdmin {
           .map(toValidationFailure),
         skippedDetails: report.checks
           .filter((check) => check.status === 'skip')
+          .map(toValidationFailure),
+        unmeasuredDetails: report.checks
+          .filter((check) => check.status === 'unmeasured')
           .map(toValidationFailure),
       },
       conflicts,

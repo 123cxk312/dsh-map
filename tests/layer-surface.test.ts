@@ -179,7 +179,11 @@ test('validation-report accepts a ladder map and counts ladders in its hash', as
     // B-20 would fail before the fix: content was recomputed from three layers
     // while base.hash committed to four.
     assert.equal(byId('B-20').status, 'pass');
-    assert.equal(byId('B-11').status, 'pass');
+    // B-11 is `unmeasured` by design: it compares layer bytes against a memory
+    // budget, which cannot be the reason a map fails. What this test cares about is
+    // that ladders are counted, which the metric carries.
+    assert.equal(byId('B-11').status, 'unmeasured');
+    assert.match(byId('B-11').metric ?? '', /decoded layers/);
     assert.equal(byId('B-16').status, 'pass');
     assert.deepEqual(
       (report.hash_spec as { layer_order: string[] }).layer_order.slice(-1),

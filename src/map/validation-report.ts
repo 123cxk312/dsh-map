@@ -20,7 +20,18 @@ import { errorsOnly, validateBase } from './validate.ts';
 import { layersOf } from './layers.ts';
 import { HASH_LAYER_ORDER } from '../core/hash/index.ts';
 
-export type CheckStatus = 'pass' | 'fail' | 'skip';
+/**
+ * Four outcomes, because a check can fail to run for two different reasons.
+ *
+ * - `pass` — the check ran and the map satisfies it.
+ * - `fail` — the check ran and the map does not.
+ * - `skip` — the check does not apply to this map (wrong perspective, no such
+ *   feature). Nothing is being claimed.
+ * - `unmeasured` — the check applies, but this report cannot decide it: either the
+ *   evidence needed is absent, or the code only verifies a precondition. Reporting
+ *   these as `pass` was how five checks stayed green while measuring nothing.
+ */
+export type CheckStatus = 'pass' | 'fail' | 'skip' | 'unmeasured';
 
 export interface ValidationCheck {
   id: string;
@@ -32,7 +43,11 @@ export interface ValidationCheck {
 }
 
 export interface ValidationReport {
-  schema: 'dsh-map/validation/1';
+  /**
+   * `dsh-map/validation/2` adds `unmeasured`. A `/1` report is still readable: its
+   * checks map onto the four states with `unmeasured` absent.
+   */
+  schema: 'dsh-map/validation/2';
   map_id: string;
   version: number;
   hash: string;
@@ -46,7 +61,7 @@ export interface ValidationReport {
   hash_spec: Record<string, unknown>;
   file_issues: FileIssue[];
   generated_at: string;
-  summary: { pass: number; fail: number; skip: number };
+  summary: { pass: number; fail: number; skip: number; unmeasured: number };
   checks: ValidationCheck[];
 }
 
@@ -279,7 +294,17 @@ export async function runValidationReport(
     (issue) => issue.path.endsWith('.pos') && /outside map bounds/.test(issue.message),
   );
   const duplicateErrors = errors.filter((issue) => /duplicate id/.test(issue.message));
-  const roundTrip = roundTripStats(base.coord, 1000);
+  // A calibration that cannot be inverted makes the round-trip throw. That is a
+  // broken map, not a report-crashing condition: catch it, remember why, and let
+  // B-02 fail with the reason.
+  let roundTrip: { max: number; p95: number; samples: number };
+  let roundTripError: string | undefined;
+  try {
+    roundTrip = roundTripStats(base.coord, 1000);
+  } catch (error) {
+    roundTrip = { max: Number.POSITIVE_INFINITY, p95: Number.POSITIVE_INFINITY, samples: 0 };
+    roundTripError = error instanceof Error ? error.message : String(error);
+  }
   const reachability = reachablePairs(loaded);
   const unreachable = reachability.filter((item) => !item.found);
   const chokeCount = base.derived?.chokes?.length ?? 0;
@@ -353,10 +378,39 @@ export async function runValidationReport(
       metric: `${schemaIssues.filter((issue) => issue.level === 'error').length} errors`,
       expected: '100%',
     }),
-    check('B-02', 'coordinate round-trip', roundTrip.max <= 1 ? 'pass' : 'fail', {
-      metric: `max=${roundTrip.max.toFixed(3)} p95=${roundTrip.p95.toFixed(3)}`,
-      expected: 'max <= 1, p95 <= 0.5',
-    }),
+    check(
+      'B-02',
+      'coordinate round-trip',
+      // Three distinct outcomes, not two:
+      //   error   -> a calibration that cannot be inverted is a broken map;
+      //   no data -> nothing to measure, so nothing is claimed;
+      //   samples -> the round trip is an algebraic identity for an affine or
+      //              homography matrix, so it proves the matrix is invertible and
+      //              the numeric path is stable. It does *not* prove the origin or
+      //              tile size are right — that needs control points, which this
+      //              check does not have. Reporting `pass` claimed the stronger
+      //              thing.
+      roundTripError !== undefined
+        ? 'fail'
+        : roundTrip.samples === 0
+          ? 'skip'
+          : roundTrip.max <= 1
+            ? 'unmeasured'
+            : 'fail',
+      {
+        metric: `max=${Number.isFinite(roundTrip.max) ? roundTrip.max.toFixed(3) : 'n/a'} p95=${Number.isFinite(roundTrip.p95) ? roundTrip.p95.toFixed(3) : 'n/a'} samples=${roundTrip.samples}`,
+        expected: 'max <= 1, p95 <= 0.5',
+        ...(roundTripError === undefined
+          ? roundTrip.samples === 0
+            ? { details: 'no metric calibration to round-trip' }
+            : {
+                details:
+                  'project/unproject is an algebraic identity: it proves the matrix is invertible ' +
+                  'and numerically stable, not that the origin or tile size are correct',
+              }
+          : { details: `calibration cannot be inverted: ${roundTripError}` }),
+      },
+    ),
     check('B-03', 'entity bounds', boundsErrors.length === 0 ? 'pass' : 'fail', {
       metric: `${boundsErrors.length} out of bounds`,
       expected: '0',
@@ -378,11 +432,20 @@ export async function runValidationReport(
     check(
       'B-06',
       'critical chokepoints',
-      hasPerspective(base, 'side_view') ? 'skip' : chokeCount > 0 ? 'pass' : 'skip',
+      // `derived.chokes` is produced by this codebase from `walkable`. Passing the
+      // check because the field it just wrote is non-empty is self-certification:
+      // it cannot fail unless the derivation is broken in a way that produces
+      // zero chokes, and it cannot detect a missing passage. Without a golden
+      // chokepoint list to compare against, nothing is measured.
+      hasPerspective(base, 'side_view') ? 'skip' : 'unmeasured',
       {
         metric: `${chokeCount} chokes`,
         expected: 'no missing critical passages',
-        ...(chokeCount === 0 ? { details: 'no golden chokepoint config for this map' } : {}),
+        details: hasPerspective(base, 'side_view')
+          ? 'side-view maps have no chokepoint model'
+          : chokeCount > 0
+            ? 'derived chokes are compared against themselves; no golden chokepoint list exists'
+            : 'no golden chokepoint config for this map',
       },
     ),
     check(
@@ -429,9 +492,14 @@ export async function runValidationReport(
         expected: '<= 200ms',
       },
     ),
-    check('B-11', 'memory', memoryBytes <= 100 * 1024 * 1024 ? 'pass' : 'fail', {
-      metric: `${(memoryBytes / 1024 / 1024).toFixed(2)}MB`,
-      expected: '<= 100MB',
+    check('B-11', 'memory', 'unmeasured', {
+      // The number is the decoded layer bytes plus the base JSON. It is not the
+      // process's peak memory, so a 100 MB threshold on it can never be crossed by
+      // a map that loaded at all — the check could not fail for the reason it
+      // names. The measurement is useful; the verdict is not.
+      metric: `${(memoryBytes / 1024 / 1024).toFixed(2)}MB decoded layers + base JSON`,
+      expected: 'process peak memory <= 100MB (not measured here)',
+      details: 'layer bytes are not peak memory; the threshold cannot be evaluated from this number',
     }),
     check(
       'B-12',
@@ -505,11 +573,27 @@ export async function runValidationReport(
         expected: 'chunks/ + stride 8',
       },
     ),
-    check('B-17', 'lane graph', base.profile.movement === 'lane' ? 'skip' : 'skip', {
-      details: 'not a lane map',
-    }),
-    check('B-18', 'multi-view consistency', 'skip', {
-      details: 'single canonical view',
+    check(
+      'B-17',
+      'lane graph',
+      // A lane map's graph is worth checking, but nothing here does it — the
+      // branch was `'skip'` on both sides. Reporting `skip` said "this map has no
+      // lane graph", which is false for a lane map.
+      base.profile.movement === 'lane' ? 'unmeasured' : 'skip',
+      {
+        ...(base.profile.movement === 'lane'
+          ? {
+              metric: `${base.entities.lanes?.length ?? 0} lanes`,
+              expected: 'lane splines continuous and ordered',
+              details: 'lane graph validation is not implemented',
+            }
+          : { details: 'not a lane map' }),
+      },
+    ),
+    check('B-18', 'multi-view consistency', 'unmeasured', {
+      // Six view projections exist, but nothing compares them against each other.
+      expected: 'views agree on tile identity',
+      details: 'no cross-view comparison is implemented',
     }),
     check(
       'B-19',
@@ -622,9 +706,10 @@ export async function runValidationReport(
     pass: checks.filter((item) => item.status === 'pass').length,
     fail: checks.filter((item) => item.status === 'fail').length,
     skip: checks.filter((item) => item.status === 'skip').length,
+    unmeasured: checks.filter((item) => item.status === 'unmeasured').length,
   };
   return {
-    schema: 'dsh-map/validation/1',
+    schema: 'dsh-map/validation/2',
     map_id: base.id,
     version: base.version,
     hash: content,

@@ -37,12 +37,19 @@ async function writeDeliverables(dir: string, id: string): Promise<void> {
 }
 
 function check(
-  detail: { validation: { failureDetails: readonly { id: string }[]; skippedDetails: readonly { id: string }[] } },
+  detail: {
+    validation: {
+      failureDetails: readonly { id: string }[];
+      skippedDetails: readonly { id: string }[];
+      unmeasuredDetails: readonly { id: string }[];
+    };
+  },
   id: string,
-): { failing: boolean; skipped: boolean } {
+): { failing: boolean; skipped: boolean; unmeasured: boolean } {
   return {
     failing: detail.validation.failureDetails.some((entry) => entry.id === id),
     skipped: detail.validation.skippedDetails.some((entry) => entry.id === id),
+    unmeasured: detail.validation.unmeasuredDetails.some((entry) => entry.id === id),
   };
 }
 
@@ -87,12 +94,13 @@ test('failures and skips are reported as separate lists', async () => {
     // cannot run; what matters is that neither list leaks into the other.
     const failureIds = detail.validation.failureDetails.map((entry) => entry.id);
     const skippedIds = detail.validation.skippedDetails.map((entry) => entry.id);
+    const unmeasuredIds = detail.validation.unmeasuredDetails.map((entry) => entry.id);
     assert.ok(skippedIds.length > 0, 'an empty fixture map skips several feature checks');
-    assert.deepEqual(
-      failureIds.filter((id) => skippedIds.includes(id)),
-      [],
-      'a check appears in exactly one list',
-    );
+    assert.ok(unmeasuredIds.length > 0, 'an empty fixture map has undecidable checks');
+    // Three lists, pairwise disjoint: a check appears in exactly one.
+    assert.deepEqual(failureIds.filter((id) => skippedIds.includes(id)), []);
+    assert.deepEqual(failureIds.filter((id) => unmeasuredIds.includes(id)), []);
+    assert.deepEqual(skippedIds.filter((id) => unmeasuredIds.includes(id)), []);
     assert.equal(failureIds.includes('B-12'), false, 'the deliverable check must pass');
 
     // Skips carry the same explanatory fields as failures: an id alone is
@@ -104,6 +112,10 @@ test('failures and skips are reported as separate lists', async () => {
         `${entry.id} must explain why it did not run`,
       );
     }
+    // `unmeasured` is a distinct state, so B-11 must not appear as a skip.
+    assert.equal(skippedIds.includes('B-11'), false, 'B-11 is unmeasured, not skipped');
+    assert.ok(unmeasuredIds.includes('B-11'));
+    assert.ok(unmeasuredIds.includes('B-18'));
   } finally {
     await cleanup(dir);
   }

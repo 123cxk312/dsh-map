@@ -2318,7 +2318,7 @@ async function main(): Promise<void> {
     for (const id of ids) {
       const { validation, preview } = await finalizeMap(store, id);
       console.log(
-        `FINALIZE ${id} pass=${validation.summary.pass} fail=${validation.summary.fail} skip=${validation.summary.skip} preview=${preview.pngPath}`,
+        `FINALIZE ${id} pass=${validation.summary.pass} fail=${validation.summary.fail} skip=${validation.summary.skip} unmeasured=${validation.summary.unmeasured} preview=${preview.pngPath}`,
       );
     }
     return;
