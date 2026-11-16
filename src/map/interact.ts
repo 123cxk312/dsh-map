@@ -85,12 +85,15 @@ export function pickHotspot(
   const direct = hotspots.find((hotspot) => hotspotContains(hotspot, point));
   if (direct !== undefined) {
     const target = hotspotTarget(direct);
-    if (options.verb !== undefined && !target.verbs.includes(options.verb)) return target;
+    // A hotspot that does not offer the requested verb is not a hit. Returning it
+    // anyway made `verb:"open"` succeed on a door that only supports `look`, and
+    // the caller could not tell the difference from a real success.
+    if (options.verb !== undefined && !target.verbs.includes(options.verb)) return null;
     return target;
   }
   const entity = index.nearest(point, ['poi', 'objective', 'slot', 'resource', 'spawn'], 1)[0];
   if (entity === undefined) return null;
-  return {
+  const entityTarget: InteractionTarget = {
     id: entity.id,
     kind: entity.kind,
     pos: entity.pos,
@@ -99,6 +102,10 @@ export function pickHotspot(
     requires: [],
     source: 'entity',
   };
+  // The same rule applies to the fallback: a generic entity does not support
+  // arbitrary verbs either.
+  if (options.verb !== undefined && !entityTarget.verbs.includes(options.verb)) return null;
+  return entityTarget;
 }
 
 /**
@@ -175,12 +182,12 @@ export function resolveInteraction(
         : {}),
     };
   }
-  const target = pickHotspot(loaded, query.target ?? query.at, {
-    index,
-    ...(query.verb === undefined ? {} : { verb: query.verb }),
-  });
   const maxRange = query.range ?? 1;
-  if (target === null) {
+  // Resolve without the verb first, so a verb mismatch can still report *which*
+  // hotspot was found. Returning a bare NO_TARGET would hide an existing door and
+  // read as "nothing here".
+  const found = pickHotspot(loaded, query.target ?? query.at, { index });
+  if (found === null) {
     return {
       map_id: loaded.base.id,
       mode,
@@ -191,6 +198,18 @@ export function resolveInteraction(
       reason: 'NO_TARGET',
     };
   }
+  if (query.verb !== undefined && !found.verbs.includes(query.verb)) {
+    return {
+      map_id: loaded.base.id,
+      mode,
+      from,
+      facing,
+      targets: [found],
+      hit: null,
+      reason: 'VERB_UNSUPPORTED',
+    };
+  }
+  const target = found;
   const distance = Math.hypot(target.pos[0] - from[0], target.pos[1] - from[1]);
   if (distance > maxRange) {
     return {

@@ -99,6 +99,49 @@ test('raycastHotspot stops at the first hotspot or wall', () => {
   assert.deepEqual(blocked.wall, [1, 2]);
 });
 
+test('a verb the hotspot does not offer is not a hit', () => {
+  // `look`-only hotspot, `open` requested. Returning the hotspot made the caller
+  // believe the action succeeded on a target that cannot perform it.
+  const lookOnly: Hotspot = {
+    id: 'L1',
+    pos: [2, 2],
+    kind: 'painting',
+    shape: { type: 'rect', x: 2, y: 2, w: 1, h: 1 },
+    verbs: ['look'],
+  };
+  const loaded = mapWith([lookOnly]);
+  assert.equal(pickHotspot(loaded, [2, 2], { verb: 'look' })?.id, 'L1');
+  assert.equal(pickHotspot(loaded, [2, 2], { verb: 'open' }), null);
+
+  const result = resolveInteraction(loaded, 'proximity', {
+    at: [2, 3],
+    target: [2, 2],
+    verb: 'open',
+    range: 2,
+  });
+  // The hotspot is still listed so the caller knows something is there; only the
+  // hit is withheld, and the reason says why.
+  assert.equal(result.hit, null);
+  assert.equal(result.reason, 'VERB_UNSUPPORTED');
+  assert.equal(result.targets.length, 1);
+  assert.equal(result.targets[0]?.id, 'L1');
+});
+
+test('a fallback entity does not accept arbitrary verbs either', () => {
+  const loaded = mapWith([]);
+  loaded.base.entities.pois = [{ id: 'P1', pos: [3, 3], kind: 'chest', name: 'Chest' }];
+  assert.equal(pickHotspot(loaded, [3, 3], { verb: 'use' })?.id, 'P1');
+  assert.equal(pickHotspot(loaded, [3, 3], { verb: 'open' }), null);
+  const result = resolveInteraction(loaded, 'proximity', {
+    at: [3, 4],
+    target: [3, 3],
+    verb: 'open',
+    range: 2,
+  });
+  assert.equal(result.hit, null);
+  assert.equal(result.reason, 'VERB_UNSUPPORTED');
+});
+
 test('resolveInteraction reports OUT_OF_RANGE and FACING_REQUIRED', () => {
   const loaded = mapWith([door]);
   const far = resolveInteraction(loaded, 'proximity', { at: [5, 4], target: [2, 2], range: 1 });
