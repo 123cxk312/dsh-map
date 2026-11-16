@@ -21,6 +21,10 @@ export interface LogRetentionReport {
   readonly after_bytes: number;
   readonly removed: readonly string[];
   readonly kept: number;
+  /** Rotated parts still on disk. */
+  readonly kept_parts: number;
+  /** Archived day files still on disk; retention never deletes these. */
+  readonly kept_days: number;
   readonly days: number;
   readonly max_bytes: number;
 }
@@ -69,6 +73,11 @@ export function scanLogPrivacy(events: readonly LogEvent[]): LogPrivacyIssue[] {
 interface SegmentInfo {
   readonly rel: string;
   readonly path: string;
+  /**
+   * What this segment is. Only `part` is prunable: `active` is the live file and
+   * `day` is archived history, which retention must never delete.
+   */
+  readonly kind: 'part' | 'active' | 'day';
   readonly bytes: number;
   readonly newest: number | null;
   readonly events: number;
@@ -95,6 +104,7 @@ async function segmentInfo(store: MapStore, mapId: string): Promise<SegmentInfo[
     infos.push({
       rel: segment.rel,
       path: segment.path,
+      kind: segment.kind,
       bytes: stats.size,
       newest,
       events,
@@ -103,8 +113,16 @@ async function segmentInfo(store: MapStore, mapId: string): Promise<SegmentInfo[
   return infos;
 }
 
+/**
+ * The segments retention may delete.
+ *
+ * Only rotated parts are prunable. The old test was `rel !== 'events.jsonl'`, which
+ * let `days/<date>.jsonl` through: day archives are the *result* of retention, and
+ * pruning them on the next run would delete the history retention exists to keep.
+ * Filtering by kind says what is meant instead of enumerating what is not.
+ */
 function partsOnly(infos: readonly SegmentInfo[]): SegmentInfo[] {
-  return infos.filter((info) => info.rel !== 'events.jsonl');
+  return infos.filter((info) => info.kind === 'part');
 }
 
 /**
@@ -126,12 +144,23 @@ export async function applyLogRetention(
   const minSegments = options.minSegments ?? 1;
   const now = options.now ?? Date.now() / 1000;
 
-  // Archive first: anything that will be pruned must have a summary.
-  await archiveLogDays(store, mapId, {
-    keepDays,
-    keepParts: 1,
-    now,
-  }).catch(() => undefined);
+  // Archive first: anything that will be pruned must have a summary. A failure here
+  // must abort the run: pruning parts without their day archive destroys history
+  // permanently, and the old `.catch(() => undefined)` turned exactly that into a
+  // silent success.
+  try {
+    await archiveLogDays(store, mapId, {
+      keepDays,
+      keepParts: 1,
+      now,
+    });
+  } catch (error) {
+    throw new Error(
+      `log retention aborted: archiving day files failed (${
+        error instanceof Error ? error.message : String(error)
+      }); nothing was deleted`,
+    );
+  }
 
   const infos = await segmentInfo(store, mapId);
   const before = infos.reduce((sum, info) => sum + info.bytes, 0);
@@ -161,9 +190,17 @@ export async function applyLogRetention(
   }
 
   for (const rel of removed) {
+    // Belt and braces: even if the filter above is changed, never delete anything
+    // outside `parts/`. The archive directory is not a retention target.
+    if (!rel.startsWith('parts/')) {
+      throw new Error(`log retention refused to delete ${rel}: only parts/ is prunable`);
+    }
     const path = join(logDir(store, mapId), ...rel.split('/'));
     await store.safeFs.remove({ path, mode: 'write', purpose: 'map' });
   }
+  const keptParts = surviving.length;
+  const keptDays = infos.filter((info) => info.kind === 'day').length;
+  const keptActive = infos.filter((info) => info.kind === 'active').length;
   return {
     map_id: mapId,
     before_bytes: before,
@@ -172,7 +209,9 @@ export async function applyLogRetention(
       return sum + (info?.bytes ?? 0);
     }, 0),
     removed,
-    kept: surviving.length + (infos.length - parts.length),
+    kept: keptParts + keptDays + keptActive,
+    kept_parts: keptParts,
+    kept_days: keptDays,
     days: keepDays,
     max_bytes: maxBytes,
   };
