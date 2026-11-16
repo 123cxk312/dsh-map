@@ -2,6 +2,7 @@ import { astar } from '../src/nav/astar.ts';
 import { astarHpa, clearHpaCache } from '../src/nav/hpa.ts';
 import { astarJps } from '../src/nav/jps.ts';
 import { buildFlowField } from '../src/nav/flow.ts';
+import type { Pos } from '../src/map/types.ts';
 
 export interface BenchResult {
   readonly name: string;
@@ -14,6 +15,21 @@ export interface BenchResult {
   readonly budget: number;
   /** One-off cost preceding the measured runs (e.g. abstract-graph build). */
   readonly warmupMs?: number;
+  /** HPA only: how many samples were taken. */
+  readonly hpaRuns?: number;
+  /** HPA only: how many answers actually came from HPA. */
+  readonly hpaAnswered?: number;
+  /** HPA only: how many answers fell back to A*. */
+  readonly hpaFallbacks?: number;
+  /**
+   * HPA only: how many answers did not end at the requested goal.
+   *
+   * Separate from `ok` so the number survives into the report: "the path was fast"
+   * and "the path was a path" are different claims.
+   */
+  readonly wrongEndpoint?: number;
+  /** HPA only: why the first fallback happened. */
+  readonly fallbackReason?: string;
 }
 
 export interface BenchOptions {
@@ -24,6 +40,13 @@ export interface BenchOptions {
   readonly hpaBudgetMs?: number;
   /** Number of random routes per planner. */
   readonly routes?: number;
+  /**
+   * Minimum HPA samples. Defaults to 100.
+   *
+   * A p95 from twelve samples is the maximum; measuring a tail needs samples in the
+   * tail. The small-map smoke test lowers this to keep the suite fast.
+   */
+  readonly hpaRuns?: number;
 }
 
 function makeGrid(
@@ -61,10 +84,28 @@ function makeGrid(
   return { walkable, openCells };
 }
 
-function percentile(sorted: readonly number[], fraction: number): number {
+/**
+ * Nearest-rank percentile over a sorted sample.
+ *
+ * The previous formula used `floor(n * fraction)`, which for n=12 gives index 11 —
+ * the maximum — so "p95" was really "p100" and a single slow run dominated. Nearest
+ * rank (`ceil(n * fraction) - 1`) is the definition a benchmark reader expects:
+ * n=12 -> index 11 (the max, as any honest p95 of 12 samples must be), n=100 ->
+ * index 94, n=20 -> index 18.
+ *
+ * @param sorted - ascending samples.
+ * @param fraction - e.g. 0.95.
+ * @returns the sample at that rank, or 0 for an empty array.
+ */
+export function percentileRank(sorted: readonly number[], fraction: number): number {
   if (sorted.length === 0) return 0;
-  const index = Math.min(sorted.length - 1, Math.floor(sorted.length * fraction));
+  const rank = Math.ceil(sorted.length * fraction);
+  const index = Math.min(sorted.length - 1, Math.max(0, rank - 1));
   return sorted[index]!;
+}
+
+function percentile(sorted: readonly number[], fraction: number): number {
+  return percentileRank(sorted, fraction);
 }
 
 function timeIt(run: () => void): number {
@@ -80,6 +121,23 @@ function timeIt(run: () => void): number {
  * a full 1024x1024 map are reported for reference and are not gated; the gate
  * exists to catch algorithmic regressions, not machine speed differences.
  */
+/**
+ * Pick a cell by index, wrapping in either direction.
+ *
+ * JavaScript's `%` keeps the sign of the dividend, so a negative index produced
+ * `openCells[-1]` — `undefined` — and `astar` then crashed reading `[-1][0]`. The
+ * original code used a descending index that only stayed positive because it ran 12
+ * samples; at 100 it went negative.
+ *
+ * @param cells - open cells.
+ * @param index - any integer.
+ * @returns the wrapped cell.
+ */
+function pickCell(cells: ReadonlyArray<Pos>, index: number): Pos {
+  const wrapped = ((index % cells.length) + cells.length) % cells.length;
+  return cells[wrapped]!;
+}
+
 export function runNavBench(options: BenchOptions = {}): BenchResult[] {
   const size = options.size ?? 1024;
   const routes = options.routes ?? 12;
@@ -89,7 +147,7 @@ export function runNavBench(options: BenchOptions = {}): BenchResult[] {
     throw new Error('bench grid has too few open cells');
   }
 
-  const pick = (index: number): [number, number] => openCells[index % openCells.length]!;
+  const pick = (index: number): Pos => pickCell(openCells, index);
   const results: BenchResult[] = [];
 
   // HPA*: warm the abstract graph once, then measure query latency. Graph build
@@ -105,27 +163,66 @@ export function runNavBench(options: BenchOptions = {}): BenchResult[] {
     astarHpa(walkable, size, size, warmStart, warmGoal, { movement: 'grid8', clusterSize: 32 });
   });
 
+  // A p95 needs enough samples to mean anything: twelve measurements cannot resolve
+  // a tail, and the earlier bug — HPA silently returning a wrong endpoint — hid
+  // behind "it ran and was fast". Each sample also checks the answer.
+  const hpaRuns = Math.max(routes, options.hpaRuns ?? 100);
   const hpaTimes: number[] = [];
-  for (let i = 0; i < routes; i++) {
+  let hpaAnswered = 0;
+  let hpaFallbacks = 0;
+  let wrongEndpoint = 0;
+  let fallbackReason: string | undefined;
+  for (let i = 0; i < hpaRuns; i++) {
+    // Walk both ends with a coprime stride so every sample is a distinct pair even
+    // when the sample count exceeds the number of open cells in a small bench grid.
+    // The endpoint check compares against the coordinates actually requested, so a
+    // repeated pair would only weaken coverage, not correctness.
     const start = pick(i * 7 + 3);
     const goal = pick(openCells.length - 1 - i * 11);
+    let answer: ReturnType<typeof astarHpa> | undefined;
     hpaTimes.push(
       timeIt(() => {
-        astarHpa(walkable, size, size, start, goal, { movement: 'grid8', clusterSize: 32 });
+        answer = astarHpa(walkable, size, size, start, goal, { movement: 'grid8', clusterSize: 32 });
       }),
     );
+    if (answer === undefined) continue;
+    if (answer.algorithm === 'hpa') hpaAnswered += 1;
+    else {
+      hpaFallbacks += 1;
+      fallbackReason ??= answer.fallbackReason;
+    }
+    if (answer.found) {
+      const last = answer.path[answer.path.length - 1];
+      const first = answer.path[0];
+      if (
+        last === undefined ||
+        last[0] !== goal[0] ||
+        last[1] !== goal[1] ||
+        first === undefined ||
+        first[0] !== start[0] ||
+        first[1] !== start[1]
+      ) {
+        wrongEndpoint += 1;
+      }
+    }
   }
   hpaTimes.sort((a, b) => a - b);
   results.push({
     name: 'hpa',
     size,
-    runs: routes,
+    runs: hpaRuns,
     p50: percentile(hpaTimes, 0.5),
     p95: percentile(hpaTimes, 0.95),
     max: hpaTimes[hpaTimes.length - 1] ?? 0,
-    ok: percentile(hpaTimes, 0.95) <= hpaBudget,
+    // A wrong endpoint is a failure whatever the timing says.
+    ok: percentile(hpaTimes, 0.95) <= hpaBudget && wrongEndpoint === 0,
     budget: hpaBudget,
     warmupMs: buildMs,
+    hpaRuns,
+    hpaAnswered,
+    hpaFallbacks,
+    wrongEndpoint,
+    ...(fallbackReason === undefined ? {} : { fallbackReason }),
   });
   void warmupMs;
 
@@ -259,13 +356,23 @@ if (isMain()) {
   const results = runNavBench({
     size: Number(process.env.BENCH_SIZE ?? 1024),
     routes: Number(process.env.BENCH_ROUTES ?? 12),
+    ...(process.env.BENCH_HPA_RUNS === undefined
+      ? {}
+      : { hpaRuns: Number(process.env.BENCH_HPA_RUNS) }),
     ...(process.env.BENCH_HPA_BUDGET_MS === undefined
       ? {}
       : { hpaBudgetMs: Number(process.env.BENCH_HPA_BUDGET_MS) }),
   });
   for (const result of results) {
+    // HPA gets a second line describing what it actually did: how many answers came
+    // from HPA, how many fell back, and whether any path missed its goal. Timing
+    // alone cannot tell a fast wrong answer from a fast right one.
+    const detail =
+      result.hpaRuns === undefined
+        ? ''
+        : ` hpaRuns=${result.hpaRuns} answered=${result.hpaAnswered} fallbacks=${result.hpaFallbacks} wrongEndpoint=${result.wrongEndpoint}${result.fallbackReason === undefined ? '' : ` (${result.fallbackReason})`}`;
     console.log(
-      `${result.name} size=${result.size} runs=${result.runs} p50=${result.p50.toFixed(2)}ms p95=${result.p95.toFixed(2)}ms max=${result.max.toFixed(2)}ms budget=${Number.isFinite(result.budget) ? `${result.budget}ms` : 'none'} ${benchVerdict(result)}`,
+      `${result.name} size=${result.size} runs=${result.runs} p50=${result.p50.toFixed(2)}ms p95=${result.p95.toFixed(2)}ms max=${result.max.toFixed(2)}ms budget=${Number.isFinite(result.budget) ? `${result.budget}ms` : 'none'} ${benchVerdict(result)}${detail}`,
     );
   }
   // The exit code follows the gated benchmarks only; an INFO line is not a

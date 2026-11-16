@@ -22,6 +22,12 @@ export interface HpaStats {
   readonly abstractExpanded: number;
   readonly refined: number;
   readonly graphCached: boolean;
+  /** Portals kept after the per-cluster cap. */
+  readonly portalsKept: number;
+  /** Portals the cap discarded; non-zero means the graph is incomplete. */
+  readonly droppedPortals: number;
+  /** Clusters that hit the portal cap. */
+  readonly truncatedClusters: number;
 }
 
 export interface HpaResult extends PathResult {
@@ -62,6 +68,10 @@ interface AbstractGraph {
   readonly portals: readonly Portal[];
   readonly byCluster: ReadonlyMap<number, readonly number[]>;
   readonly edges: ReadonlyMap<number, readonly AbstractEdge[]>;
+  /** Portals the per-cluster cap discarded; non-zero means the graph is incomplete. */
+  readonly droppedPortals: number;
+  /** How many clusters hit the cap. */
+  readonly truncatedClusters: number;
 }
 
 const graphCache = new Map<string, AbstractGraph>();
@@ -174,9 +184,18 @@ function buildAbstractGraph(
   }));
 
   const byCluster = new Map<number, number[]>();
+  let droppedPortals = 0;
+  const truncatedClusters = new Set<number>();
   for (const portal of portals) {
     const list = byCluster.get(portal.cluster) ?? [];
-    if (list.length >= MAX_PORTALS_PER_CLUSTER) continue;
+    if (list.length >= MAX_PORTALS_PER_CLUSTER) {
+      // Silently dropping a portal removes a route. A cluster with more openings
+      // than the cap is exactly the dense map where the graph matters most, so the
+      // caller has to know its answer came from an incomplete graph.
+      droppedPortals += 1;
+      truncatedClusters.add(portal.cluster);
+      continue;
+    }
     list.push(portal.index);
     byCluster.set(portal.cluster, list);
   }
@@ -362,7 +381,17 @@ function buildAbstractGraph(
     }
   }
 
-  return { width, height, clusterSize, cols, portals, byCluster, edges };
+  return {
+    width,
+    height,
+    clusterSize,
+    cols,
+    portals,
+    byCluster,
+    edges,
+    droppedPortals,
+    truncatedClusters: truncatedClusters.size,
+  };
 }
 
 /**
@@ -459,6 +488,12 @@ export function astarHpa(
     if (walkable[index] !== 1) return false;
     return options.blocked === undefined || options.blocked[index] !== 1;
   };
+  // An incomplete graph cannot answer the question it was built for. Falling back is
+  // slower but correct, and the reason is reported so a bench can count it instead
+  // of silently getting A* answers labelled as HPA.
+  if (graph.droppedPortals > 0) {
+    return fallback('portals-truncated');
+  }
   if (!isOpen(start[0], start[1]) || !isOpen(goal[0], goal[1])) return fallback();
 
   const cols = graph.cols;
@@ -501,6 +536,9 @@ export function astarHpa(
         abstractExpanded: 0,
         refined: 1,
         graphCached,
+        portalsKept: graph.portals.length - graph.droppedPortals,
+        droppedPortals: graph.droppedPortals,
+        truncatedClusters: graph.truncatedClusters,
       },
     };
   }
@@ -526,6 +564,11 @@ export function astarHpa(
           abstractExpanded: 0,
           refined: 0,
           graphCached: false,
+          // The shortcut answered without the abstract graph, so there is nothing
+          // truncated to report — and no graph to be incomplete.
+          portalsKept: 0,
+          droppedPortals: 0,
+          truncatedClusters: 0,
         },
       };
     }
@@ -550,6 +593,9 @@ export function astarHpa(
           abstractExpanded: 0,
           refined: 1,
           graphCached,
+          portalsKept: graph.portals.length - graph.droppedPortals,
+          droppedPortals: graph.droppedPortals,
+          truncatedClusters: graph.truncatedClusters,
         },
       };
     }
@@ -745,6 +791,9 @@ export function astarHpa(
       abstractExpanded,
       refined: chain.length + 1,
       graphCached,
+      portalsKept: graph.portals.length - graph.droppedPortals,
+      droppedPortals: graph.droppedPortals,
+      truncatedClusters: graph.truncatedClusters,
     },
   };
 }

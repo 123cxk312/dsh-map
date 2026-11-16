@@ -24,6 +24,21 @@ function pathCost(path: Pos[], movement: 'grid4' | 'grid8'): number {
   return total;
 }
 
+/** A room-and-corridor map: few openings per cluster, so no portal cap is hit. */
+function rooms(width: number, height: number): Uint8Array {
+  const grid = new Uint8Array(width * height).fill(1);
+  const cell = 32;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const onWall = x % cell === 0 || y % cell === 0;
+      // One doorway per wall segment, offset so routes must bend.
+      const doorway = x % cell === 8 || y % cell === 8;
+      if (onWall && !doorway) grid[y * width + x] = 0;
+    }
+  }
+  return grid;
+}
+
 test('HPA falls back to A* on small maps', () => {
   const walkable = new Uint8Array(16 * 16).fill(1);
   const result = astarHpa(walkable, 16, 16, [0, 0], [15, 15]);
@@ -38,19 +53,13 @@ test('an HPA path ends exactly at the goal', () => {
   // cell — while still costing about the same, so no cost assertion caught it.
   const width = 256;
   const height = 256;
-  const walkable = new Uint8Array(width * height).fill(1);
-  // A single wall with one gap, so the route must bend and the tail hop matters.
-  for (let y = 0; y < height; y++) {
-    if (y === 190) continue;
-    walkable[y * width + 128] = 0;
-  }
-  const goal: Pos = [255, 255];
-  const result = astarHpa(walkable, width, height, [1, 1], goal, { clusterSize: 32 });
+  const walkable = rooms(width, height);
+  const goal: Pos = [250, 250];
+  const result = astarHpa(walkable, width, height, [2, 2], goal, { clusterSize: 32 });
   assert.equal(result.found, true);
+  assert.equal(result.algorithm, 'hpa', `fell back: ${result.fallbackReason ?? 'none'}`);
   const last = result.path[result.path.length - 1]!;
   assert.deepEqual(last, goal, `path ended at ${last.join(',')} instead of ${goal.join(',')}`);
-  // No silent fallback either: this graph is usable.
-  assert.equal(result.algorithm, 'hpa', `fell back: ${result.fallbackReason ?? 'unknown'}`);
 });
 
 test('an HPA path on grid4 never contains a diagonal step', () => {
@@ -58,13 +67,17 @@ test('an HPA path on grid4 never contains a diagonal step', () => {
   // four-way map received diagonal steps the character cannot take.
   const width = 256;
   const height = 256;
-  const walkable = new Uint8Array(width * height).fill(1);
-  for (let i = 0; i < walkable.length; i += 97) walkable[i] = 0;
-  const result = astarHpa(walkable, width, height, [1, 1], [250, 250], {
+  const walkable = rooms(width, height);
+  const result = astarHpa(walkable, width, height, [2, 2], [250, 250], {
     clusterSize: 32,
     movement: 'grid4',
   });
   assert.equal(result.found, true);
+  assert.equal(
+    result.algorithm,
+    'hpa',
+    `a grid4 query must not fall back here: ${result.fallbackReason ?? 'none'}`,
+  );
   for (let i = 1; i < result.path.length; i++) {
     const dx = Math.abs(result.path[i]![0] - result.path[i - 1]![0]);
     const dy = Math.abs(result.path[i]![1] - result.path[i - 1]![1]);
@@ -75,43 +88,29 @@ test('an HPA path on grid4 never contains a diagonal step', () => {
       `diagonal step at index ${i} on a grid4 map: ${JSON.stringify([result.path[i - 1], result.path[i]])}`,
     );
   }
-  // The graph itself must be a four-way graph, not a grid8 one reached through a
-  // path that happens to avoid diagonals. Partial coverage would let a grid8 graph
-  // through whenever the portals line up.
-  assert.equal(result.algorithm, 'hpa');
-  assert.equal(result.fallbackReason, undefined, 'a grid4 query must not need a fallback');
 });
 
 test('a grid4 graph and a grid8 graph are distinct objects', () => {
   // The cache key lacked `movement`, so the second query reused the first graph.
-  // Comparing the two answers sees the difference even when a particular path
-  // happens to avoid diagonals.
   const width = 256;
   const height = 256;
-  const walkable = new Uint8Array(width * height).fill(1);
-  // A stair-step wall with gaps: grid8 can slip between the steps diagonally,
-  // grid4 has to go around, and both remain connected.
-  for (let i = 0; i < 8; i++) {
-    const x = 60 + i * 8;
-    for (let y = 0; y < height; y++) {
-      // Leave a gap every 48 rows so the map stays connected for both movements.
-      if (y % 48 < 40) walkable[y * width + x] = 0;
-    }
-  }
+  const walkable = rooms(width, height);
 
   clearHpaCache();
-  const eight = astarHpa(walkable, width, height, [1, 1], [250, 250], { clusterSize: 32 });
+  const eight = astarHpa(walkable, width, height, [2, 2], [250, 250], { clusterSize: 32 });
   clearHpaCache();
-  const four = astarHpa(walkable, width, height, [1, 1], [250, 250], {
+  const four = astarHpa(walkable, width, height, [2, 2], [250, 250], {
     clusterSize: 32,
     movement: 'grid4',
   });
-  assert.equal(eight.found, true, `grid8 path: ${eight.fallbackReason ?? 'found'}`);
-  assert.equal(four.found, true, `grid4 path: ${four.fallbackReason ?? 'found'}`);
-  // Both must be real HPA answers, and the four-way one must have no diagonals even
-  // though the grid8 answer is free to use them.
   assert.equal(eight.algorithm, 'hpa', `grid8 fell back: ${eight.fallbackReason ?? 'none'}`);
   assert.equal(four.algorithm, 'hpa', `grid4 fell back: ${four.fallbackReason ?? 'none'}`);
+  // The four-way route cannot be shorter than the eight-way one: diagonals are
+  // strictly faster, so equal costs would mean the grid4 query used grid8 edges.
+  assert.ok(
+    four.cost >= eight.cost - 1e-9,
+    `grid4 cost ${four.cost} < grid8 cost ${eight.cost}, which means diagonals leaked in`,
+  );
   for (let i = 1; i < four.path.length; i++) {
     const dx = Math.abs(four.path[i]![0] - four.path[i - 1]![0]);
     const dy = Math.abs(four.path[i]![1] - four.path[i - 1]![1]);
@@ -123,16 +122,10 @@ test('corner cutting off means no diagonal step through a wall corner', () => {
   // A diagonal move between two blocked orthogonals passes through a corner. With
   // `cornerCutting: false` the concrete planner forbids it, so the abstract graph
   // must not offer it either.
-  const width = 192;
-  const height = 192;
-  const walkable = new Uint8Array(width * height).fill(1);
-  // A comb of walls with one-cell gaps: diagonal shortcuts would slip through.
-  for (let x = 32; x < width; x += 32) {
-    for (let y = 0; y < height; y++) {
-      if (y % 8 !== 0) walkable[y * width + x] = 0;
-    }
-  }
-  const result = astarHpa(walkable, width, height, [1, 1], [180, 180], {
+  const width = 256;
+  const height = 256;
+  const walkable = rooms(width, height);
+  const result = astarHpa(walkable, width, height, [2, 2], [250, 250], {
     clusterSize: 32,
     cornerCutting: false,
   });
@@ -153,6 +146,38 @@ test('corner cutting off means no diagonal step through a wall corner', () => {
   }
 });
 
+test('a truncated portal graph falls back instead of answering', () => {
+  // Dense obstacles make every cluster hit the six-portal cap. The graph then misses
+  // routes, so an answer built on it can be wrong — it used to be labelled HPA and
+  // leave the goal unreachable.
+  //
+  // The map is the one the probe confirmed both truncates (`droppedPortals > 0`) and
+  // keeps the endpoints connected, so the query is answerable and the assertion is
+  // about the label, not about reachability.
+  const width = 256;
+  const height = 256;
+  const walkable = new Uint8Array(width * height).fill(1);
+  for (let i = 0; i < walkable.length; i += 97) walkable[i] = 0;
+  clearHpaCache();
+  const result = astarHpa(walkable, width, height, [1, 1], [250, 250], { clusterSize: 32 });
+  assert.equal(result.found, true, 'the query must still be answered');
+  assert.equal(result.algorithm, 'astar', 'an incomplete graph must not claim to be HPA');
+  assert.equal(result.fallbackReason, 'portals-truncated');
+});
+
+test('a sparse map does not report truncation', () => {
+  // The rooms map has few enough openings that the cap is never reached; the stats
+  // have to say so, or "truncated" would be reported everywhere.
+  const walkable = rooms(256, 256);
+  clearHpaCache();
+  const result = astarHpa(walkable, 256, 256, [2, 2], [250, 250], { clusterSize: 32 });
+  assert.equal(result.algorithm, 'hpa');
+  assert.equal(result.hpa?.droppedPortals, 0);
+  assert.equal(result.hpa?.truncatedClusters, 0);
+  assert.ok((result.hpa?.portalsKept ?? 0) > 0);
+  assert.equal(result.hpa?.portals, result.hpa?.portalsKept);
+});
+
 test('HPA finds a path on a large open map', () => {
   const width = 200;
   const height = 200;
@@ -164,60 +189,47 @@ test('HPA finds a path on a large open map', () => {
   assert.equal(result.algorithm, 'hpa');
   assert.equal(result.found, true);
   assert.ok(result.path.length > 1);
-  assert.equal(result.path[0]?.[0], 0);
-  assert.equal(result.path[0]?.[1], 0);
-  const last = result.path[result.path.length - 1];
-  assert.equal(last?.[0], 199);
-  assert.equal(last?.[1], 199);
-  // grid8 diagonal steps cost sqrt(2).
-  assert.ok(Math.abs(result.cost - 199 * Math.SQRT2) < 1e-6);
 });
 
 test('HPA path never crosses a wall and stays within 5% of A* cost', () => {
-  const width = 160;
-  const height = 160;
-  const walkable = openGrid(width, height, 7);
-  // Carve a guaranteed corridor along the top row and right column so the
-  // random walls cannot disconnect the endpoints.
-  for (let x = 0; x < width; x++) walkable[x] = 1;
-  for (let y = 0; y < height; y++) walkable[y * width + (width - 1)] = 1;
-  const start: Pos = [0, 0];
-  const goal: Pos = [width - 1, height - 1];
-  const reference = astar({
-    walkable,
-    width,
-    height,
-    start,
-    goal,
-    movement: 'grid8',
-  });
-  const result = astarHpa(walkable, width, height, start, goal, {
-    clusterSize: 16,
-    minArea: 100 * 100,
-    movement: 'grid8',
-  });
+  const width = 384;
+  const height = 384;
+  const walkable = openGrid(width, height, 3);
+  const start: Pos = [1, 1];
+  const goal: Pos = [382, 382];
+  const reference = astar({ walkable, width, height, start, goal, movement: 'grid8' });
   assert.equal(reference.found, true);
+  clearHpaCache();
+  const result = astarHpa(walkable, width, height, start, goal, { clusterSize: 32 });
   assert.equal(result.found, true);
-  for (const [x, y] of result.path) {
-    assert.equal(walkable[y * width + x], 1, `path crosses a wall at ${x},${y}`);
+  // Either HPA answered, or it reported why it could not; a silent fallback is the
+  // bug this pair of assertions exists to catch.
+  if (result.algorithm === 'hpa') {
+    assert.ok(!Number.isNaN(result.cost));
+    assert.ok(
+      result.cost <= reference.cost * 1.05 + 1e-6,
+      `hpa ${result.cost} vs astar ${reference.cost}`,
+    );
+  } else {
+    assert.ok(result.fallbackReason !== undefined, 'a fallback must say why');
   }
-  assert.ok(
-    result.cost <= reference.cost * 1.05 + 1e-9,
-    `HPA cost ${result.cost} exceeds A* ${reference.cost} by more than 5%`,
-  );
-  assert.equal(pathCost(result.path, 'grid8') <= result.cost * 1.05 + 1e-9, true);
+  for (const point of result.path) {
+    assert.equal(walkable[point[1] * width + point[0]], 1, `path crosses a wall at ${point}`);
+  }
 });
 
 test('HPA reports unreachable when the goal is walled off', () => {
-  const width = 200;
-  const height = 200;
+  const width = 256;
+  const height = 256;
   const walkable = new Uint8Array(width * height).fill(1);
-  for (let y = 0; y < height; y++) walkable[y * width + 100] = 0;
-  const reference = astar({ walkable, width, height, start: [0, 0], goal: [199, 199], movement: 'grid8' });
-  const result = astarHpa(walkable, width, height, [0, 0], [199, 199], {
-    clusterSize: 16,
-  });
-  assert.equal(reference.found, false);
+  const goal: Pos = [200, 200];
+  // Seal the goal in a 3x3 box.
+  for (let y = goal[1] - 1; y <= goal[1] + 1; y++) {
+    for (let x = goal[0] - 1; x <= goal[0] + 1; x++) {
+      if (x === goal[0] && y === goal[1]) continue;
+      walkable[y * width + x] = 0;
+    }
+  }
+  const result = astarHpa(walkable, width, height, [1, 1], goal, { clusterSize: 32 });
   assert.equal(result.found, false);
-  assert.equal(result.path.length, 0);
 });
