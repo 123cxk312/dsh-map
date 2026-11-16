@@ -27,6 +27,14 @@ export interface HpaStats {
 export interface HpaResult extends PathResult {
   readonly algorithm: 'hpa' | 'astar';
   readonly hpa?: HpaStats;
+  /**
+   * Why HPA was abandoned, when it produced no usable answer.
+   *
+   * A fallback is not a failure of the query — A* still answers it — but it *is* a
+   * fact about the HPA layer: a graph it cannot use is a graph that needs attention,
+   * and a silent fallback hides that.
+   */
+  readonly fallbackReason?: string;
 }
 
 const INF = Number.POSITIVE_INFINITY;
@@ -102,6 +110,8 @@ function buildAbstractGraph(
   height: number,
   clusterSize: number,
   blocked: Uint8Array | undefined,
+  movement: Movement = 'grid8',
+  cornerCutting = true,
 ): AbstractGraph {
   const cols = Math.ceil(width / clusterSize);
   const rows = Math.ceil(height / clusterSize);
@@ -231,12 +241,35 @@ function buildAbstractGraph(
     return path;
   };
 
+  /** A Bresenham line where every step, including both orthogonals, is walkable. */
+  const lineClearCutting = (a: Pos, b: Pos): boolean => {
+    if (!lineClear(a, b)) return false;
+    if (cornerCutting) return true;
+    // With corner cutting off, a diagonal step needs both shared orthogonals open,
+    // or the move passes through the corner of a wall.
+    const path = raster(a, b);
+    for (let i = 1; i < path.length; i++) {
+      const previous = path[i - 1]!;
+      const current = path[i]!;
+      if (previous[0] === current[0] || previous[1] === current[1]) continue;
+      if (!isOpen(previous[0], current[1]) || !isOpen(current[0], previous[1])) return false;
+    }
+    return true;
+  };
+
   const localPlan = (
     cluster: number,
     a: Pos,
     b: Pos,
   ): { cost: number; steps: Pos[] } | null => {
-    if (lineClear(a, b)) {
+    // Same distinction as `hopPlan`: a four-way map has no diagonal step, so the
+    // line-of-sight shortcut must be replaced by an L-shaped route. This is where
+    // the diagonal edges on a grid4 query actually came from — the abstract graph
+    // built its own straight-line edges with Bresenham regardless of movement.
+    if (movement === 'grid4') {
+      const plan = manhattanPlan(a, b, isOpen);
+      if (plan !== null) return plan;
+    } else if (lineClearCutting(a, b)) {
       const dx = b[0] - a[0];
       const dy = b[1] - a[1];
       return { cost: Math.hypot(dx, dy), steps: raster(a, b) };
@@ -259,8 +292,8 @@ function buildAbstractGraph(
       height: h,
       start: [a[0] - x0, a[1] - y0],
       goal: [b[0] - x0, b[1] - y0],
-      movement: 'grid8',
-      cornerCutting: true,
+      movement,
+      cornerCutting,
     });
     if (!result.found) return null;
     return {
@@ -300,19 +333,32 @@ function buildAbstractGraph(
     }
   }
 
-  // Diagonal bridges through corner openings.
-  for (const portal of portals) {
-    for (const [dx, dy] of [
-      [1, 1],
-      [1, -1],
-      [-1, 1],
-      [-1, -1],
-    ] as ReadonlyArray<Pos>) {
-      const other = byCell.get(`${portal.cell[0] + dx},${portal.cell[1] + dy}`);
-      if (other === undefined) continue;
-      const target = portals[other]!;
-      addEdge(portal.index, other, Math.SQRT2, [portal.cell, target.cell]);
-      addEdge(other, portal.index, Math.SQRT2, [target.cell, portal.cell]);
+  // Diagonal bridges through corner openings. A four-way map has no diagonal
+  // moves, so building these edges would let the abstract layer propose steps the
+  // concrete planner cannot take.
+  if (movement === 'grid8') {
+    for (const portal of portals) {
+      for (const [dx, dy] of [
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+      ] as ReadonlyArray<Pos>) {
+        const other = byCell.get(`${portal.cell[0] + dx},${portal.cell[1] + dy}`);
+        if (other === undefined) continue;
+        const target = portals[other]!;
+        // Corner cutting off means a diagonal needs both shared orthogonals open,
+        // or the bridge crosses a wall corner the character cannot pass.
+        if (!cornerCutting) {
+          const horizontal = byCell.has(`${portal.cell[0] + dx},${portal.cell[1]}`);
+          const vertical = byCell.has(`${portal.cell[0]},${portal.cell[1] + dy}`);
+          const horizontalOpen = isOpen(portal.cell[0] + dx, portal.cell[1]);
+          const verticalOpen = isOpen(portal.cell[0], portal.cell[1] + dy);
+          if (!(horizontal && vertical) && !(horizontalOpen && verticalOpen)) continue;
+        }
+        addEdge(portal.index, other, Math.SQRT2, [portal.cell, target.cell]);
+        addEdge(other, portal.index, Math.SQRT2, [target.cell, portal.cell]);
+      }
     }
   }
 
@@ -342,7 +388,7 @@ export function astarHpa(
   const movement = options.movement ?? 'grid8';
   const area = width * height;
   const minArea = options.minArea ?? 128 * 128;
-  const fallback = (): HpaResult => ({
+  const fallback = (reason?: string): HpaResult => ({
     ...astar({
       walkable,
       width,
@@ -354,6 +400,9 @@ export function astarHpa(
       ...(options.blocked === undefined ? {} : { blocked: options.blocked }),
     }),
     algorithm: 'astar',
+    // Say why the fast path was abandoned. A silent fallback hides the fact that
+    // HPA produced nothing usable, which is exactly what a bench needs to count.
+    ...(reason === undefined ? {} : { fallbackReason: reason }),
   });
 
   if (!Number.isFinite(area) || area < minArea) return fallback();
@@ -374,11 +423,21 @@ export function astarHpa(
 
   const clusterSize = Math.max(4, Math.trunc(options.clusterSize ?? 32));
   const useCache = options.cache !== false;
-  const key = `${width}x${height}:${clusterSize}:${hashWalkable(walkable, options.blocked)}`;
+  // The key must name every input that changes the graph. `movement` and
+  // `cornerCutting` decide which edges exist, so a graph built for grid8 with
+  // corner cutting must never answer a grid4 query — it did, and produced diagonal
+  // steps in a four-way map.
+  const key = [
+    `${width}x${height}`,
+    `c${clusterSize}`,
+    movement,
+    options.cornerCutting === true ? 'cut' : 'nocut',
+    hashWalkable(walkable, options.blocked),
+  ].join(':');
   let graph = useCache ? graphCache.get(key) : undefined;
   let graphCached = graph !== undefined;
   if (graph === undefined) {
-    graph = buildAbstractGraph(walkable, width, height, clusterSize, options.blocked);
+    graph = buildAbstractGraph(walkable, width, height, clusterSize, options.blocked, movement, options.cornerCutting === true);
     if (useCache) {
       // Bound the cache: keep the most recent handful of maps.
       if (graphCache.size >= 8) {
@@ -388,6 +447,10 @@ export function astarHpa(
       graphCache.set(key, graph);
     }
     graphCached = false;
+  } else {
+    // A hit must refresh recency, or the cache evicts the entries actually in use.
+    graphCache.delete(key);
+    graphCache.set(key, graph);
   }
 
   const isOpen = (x: number, y: number): boolean => {
@@ -445,7 +508,28 @@ export function astarHpa(
   // Exact shortcut: on open terrain the straight line is optimal and needs no
   // abstraction at all. This is the common case for large open maps and keeps
   // HPA within 5% of A* without a corridor search.
-  if (lineClear(start, goal, isOpen)) {
+  //
+  // On grid4 "straight" means an L-shaped Manhattan route: `rasterLine` is Bresenham
+  // and would answer with diagonals the character cannot take.
+  if (movement === 'grid4') {
+    const manhattan = manhattanPlan(start, goal, isOpen);
+    if (manhattan !== null) {
+      return {
+        found: true,
+        path: manhattan.steps,
+        cost: manhattan.cost,
+        expanded: 0,
+        algorithm: 'hpa',
+        hpa: {
+          clusters: Math.ceil(width / clusterSize) * Math.ceil(height / clusterSize),
+          portals: 0,
+          abstractExpanded: 0,
+          refined: 0,
+          graphCached: false,
+        },
+      };
+    }
+  } else if (lineClear(start, goal, isOpen)) {
     const direct = rasterLine(start, goal, isOpen, options.cornerCutting === true);
     if (direct !== null) {
       let cost = 0;
@@ -480,7 +564,17 @@ export function astarHpa(
     const out: Array<{ portal: number; cost: number; steps: Pos[] }> = [];
     for (const index of list) {
       const portal = graph!.portals[index]!;
-      const plan = hopPlan(point, portal.cell, cluster, width, height, clusterSize, isOpen, movement);
+      const plan = hopPlan(
+        point,
+        portal.cell,
+        cluster,
+        width,
+        height,
+        clusterSize,
+        isOpen,
+        movement,
+        options.cornerCutting === true,
+      );
       if (plan !== null) out.push({ portal: index, cost: plan.cost, steps: plan.steps });
     }
     return out;
@@ -606,7 +700,31 @@ export function astarHpa(
   }
   const tailLink = goalByPortal.get(chain[chain.length - 1]!);
   if (tailLink === undefined) return fallback();
-  path.push(...tailLink.steps.slice(1));
+  // The tail is stored from the goal's side, so it has to be reversed to continue
+  // forward from the last portal. Without this the path jumps back to the tail's
+  // first cell and ends somewhere other than the goal — it parsed as a valid path
+  // and passed the cost check, which is why it survived.
+  path.push(...[...tailLink.steps].reverse().slice(1));
+
+  // A path that does not reach the goal is not a route. Checking here turns a
+  // silently wrong answer into a fallback, which is slower but correct.
+  const last = path[path.length - 1];
+  if (last === undefined || last[0] !== goal[0] || last[1] !== goal[1]) {
+    return fallback('wrong-endpoint');
+  }
+  for (let i = 1; i < path.length; i++) {
+    const previous = path[i - 1]!;
+    const current = path[i]!;
+    const dx = Math.abs(current[0] - previous[0]);
+    const dy = Math.abs(current[1] - previous[1]);
+    if (dx > 1 || dy > 1 || (dx === 0 && dy === 0)) {
+      return fallback('discontinuous-path');
+    }
+    if (dx !== 0 && dy !== 0 && movement === 'grid4') {
+      return fallback('diagonal-in-grid4');
+    }
+    if (!isOpen(current[0], current[1])) return fallback('path-through-wall');
+  }
 
   let cost = 0;
   for (let i = 1; i < path.length; i++) {
@@ -641,9 +759,17 @@ function hopPlan(
   clusterSize: number,
   isOpen: (x: number, y: number) => boolean,
   movement: Movement,
+  cornerCutting: boolean,
 ): { cost: number; steps: Pos[] } | null {
   if (from[0] === to[0] && from[1] === to[1]) return { cost: 0, steps: [from] };
-  if (lineClear(from, to, isOpen)) {
+  // The straight-line shortcut assumes a diagonal is a single step. On grid4 it is
+  // not: the move has to be expressed as two orthogonal steps, and the line itself
+  // is only usable when the L-shaped route is clear. Without this, a four-way query
+  // received Bresenham diagonals from here rather than from any cluster edge.
+  if (movement === 'grid4') {
+    const plan = manhattanPlan(from, to, isOpen);
+    if (plan !== null) return plan;
+  } else if (lineClearCuttingRef(from, to, isOpen, cornerCutting)) {
     const path = rasterStraight(from, to);
     return { cost: Math.hypot(to[0] - from[0], to[1] - from[1]), steps: path };
   }
@@ -665,13 +791,90 @@ function hopPlan(
     start: [from[0] - x0, from[1] - y0],
     goal: [to[0] - x0, to[1] - y0],
     movement,
-    cornerCutting: true,
+    cornerCutting,
   });
   if (!result.found) return null;
   return {
     cost: result.cost,
     steps: result.path.map((point): Pos => [point[0] + x0, point[1] + y0]),
   };
+}
+
+/**
+ * An L-shaped route between two points, one axis at a time.
+ *
+ * This is the four-way equivalent of a straight line: no diagonal step exists, so a
+ * hop is either "along x then along y" or the reverse. Both orders are tried, because
+ * one may be blocked by a wall that the other avoids.
+ *
+ * @param from - start cell.
+ * @param to - goal cell.
+ * @param isOpen - whether the character can stand on a cell.
+ * @returns the cheaper clear route, or `null` when neither order is clear.
+ */
+function manhattanPlan(
+  from: Pos,
+  to: Pos,
+  isOpen: (x: number, y: number) => boolean,
+): { cost: number; steps: Pos[] } | null {
+  const attempts: Pos[][] = [];
+  for (const xFirst of [true, false]) {
+    const steps: Pos[] = [from];
+    let x = from[0];
+    let y = from[1];
+    const walkX = (): boolean => {
+      while (x !== to[0]) {
+        x += x < to[0] ? 1 : -1;
+        if (!isOpen(x, y)) return false;
+        steps.push([x, y]);
+      }
+      return true;
+    };
+    const walkY = (): boolean => {
+      while (y !== to[1]) {
+        y += y < to[1] ? 1 : -1;
+        if (!isOpen(x, y)) return false;
+        steps.push([x, y]);
+      }
+      return true;
+    };
+    const ok = xFirst ? walkX() && walkY() : walkY() && walkX();
+    if (ok) attempts.push(steps);
+  }
+  if (attempts.length === 0) return null;
+  const best = attempts.reduce((a, b) => (a.length <= b.length ? a : b));
+  return { cost: best.length - 1, steps: best };
+}
+
+/**
+ * Whether a Bresenham line is usable for a given corner-cutting rule.
+ *
+ * `lineClear` only checks the cells on the line. A diagonal step also needs both
+ * shared orthogonals open when corner cutting is off, or the path slips through the
+ * corner of a wall.
+ *
+ * @param from - start cell.
+ * @param to - goal cell.
+ * @param isOpen - walkability.
+ * @param cornerCutting - whether a diagonal may pass a blocked corner.
+ * @returns true when the line can be walked under that rule.
+ */
+function lineClearCuttingRef(
+  from: Pos,
+  to: Pos,
+  isOpen: (x: number, y: number) => boolean,
+  cornerCutting: boolean,
+): boolean {
+  if (!lineClear(from, to, isOpen)) return false;
+  if (cornerCutting) return true;
+  const path = rasterStraight(from, to);
+  for (let i = 1; i < path.length; i++) {
+    const previous = path[i - 1]!;
+    const current = path[i]!;
+    if (previous[0] === current[0] || previous[1] === current[1]) continue;
+    if (!isOpen(previous[0], current[1]) || !isOpen(current[0], previous[1])) return false;
+  }
+  return true;
 }
 
 function rasterStraight(from: Pos, to: Pos): Pos[] {
@@ -754,8 +957,14 @@ function localCostBetween(
   clusterSize: number,
   isOpen: (x: number, y: number) => boolean,
   movement: Movement,
+  cornerCutting: boolean,
 ): number | null {
-  if (lineClear(from, to, isOpen)) return Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (movement === 'grid4') {
+    const plan = manhattanPlan(from, to, isOpen);
+    if (plan !== null) return plan.cost;
+  } else if (lineClear(from, to, isOpen)) {
+    return Math.hypot(to[0] - from[0], to[1] - from[1]);
+  }
   const cols = Math.ceil(width / clusterSize);
   const cx = cluster % cols;
   const cy = Math.floor(cluster / cols);
@@ -774,7 +983,7 @@ function localCostBetween(
     start: [from[0] - x0, from[1] - y0],
     goal: [to[0] - x0, to[1] - y0],
     movement,
-    cornerCutting: true,
+    cornerCutting,
   });
   return result.found ? result.cost : null;
 }
