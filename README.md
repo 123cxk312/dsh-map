@@ -164,6 +164,19 @@ maps/<map_id>/
 - `draft`：可反复保存，版本号递增；content hash 不随版本/名称/元数据变化。
 - `completed`：写入 `freeze_hash`；之后 `save` 返回 `BASE_FROZEN`；内容或视觉语义被篡改时加载返回 `FREEZE_HASH_MISMATCH`；逐文件篡改由 `verify` 报告 `FILES_HASH_MISMATCH` / `FILE_MISSING`。
 - `completed` 不可通过手改 `base.json` 降级回 `draft`。旧 profile `dsh-map/hash/1` 仍可读取；`mapforge rehash <id>|--all` 升级到 v2。
+- **冻结前置**：`freeze` 会先读 `validation.json`——缺失报 `VALIDATION_MISSING`、`map_id`/content hash/`code_hash` 不符报 `VALIDATION_STALE`、`summary.fail > 0` 报 `VALIDATION_FAILED`，错误都带 `Next:` 提示。`code_hash` 是 `validation-report.ts`/`coord.ts`/`validate.ts` 的哈希，构建期由 `build.mjs` 注入；校验器改过之后旧报告即失效。`unmeasured` 不阻断（多数地图都有未采集证据的检查）。
+- `verify` 的 `validation` 字段独立于 `issues`：文件完好但报告过期的地图仍是 `ok`，另打 `VALIDATION STALE`；`--strict-validation` 才让它失败。`verify --all` 只校验哈希与文件完整性，不评判地图质量（质量看 `mapforge validate`）。
+
+### 校验（B-01..B-26）
+
+`validation.json` 的每条检查有四种状态，不是三种：
+
+- `pass` — 跑了且满足。
+- `fail` — 跑了且不满足。
+- `skip` — 这张图没有该特性（横版图没有 choke、非 lane 图没有车道图），不做任何声明。
+- `unmeasured` — 检查适用，但本报告无法判定：证据缺失，或代码只验证了一个前置条件。
+
+`unmeasured` 是针对「本可以 pass 但其实什么都没测」的修正。当前属此类的有：`B-02`（project/unproject 是代数恒等，只证明矩阵可逆）、`B-06`（用自己派生的 chokes 自证）、`B-11`（层字节不是峰值内存）、`B-17`（lane 图未实现校验）、`B-18`（六视图互不比对）。四态之和等于检查总数，`summary` 同时给出四个计数。
 
 ### 多地图 / MapSet
 
@@ -186,6 +199,7 @@ maps/<map_id>/dyn/player.png    # 主角精灵（可选）
 ```
 
 - 默认后端是**本地 SQLite**：`dyn_meta` / `dyn_actor` / `dyn_idempotency` / `dyn_conflicts` / `dyn_archive`，WAL + `BEGIN IMMEDIATE` + `busy_timeout=5000`。
+- 读取不会留下侧车文件：WAL 模式下 `readOnly` 与 `PRAGMA query_only` 仍会创建 `-wal`/`-shm`，所以只读路径用 `immutable=1` 打开；若 SQLite 拒绝（例如另有写连接持有数据库），回退为普通只读打开，宁可留下侧车也要把数据读出来。
 - `state.json` 保留为导入/导出和旧数据兼容格式；`mapforge dyn migrate <id> --to sqlite` 从 JSON 迁移，`mapforge dyn export <id> --to json` 切回 JSON，`dyn_hash` 必须保持不变。
 - SQLite 只用于本机存储，不是网络服务；不引入 `dyn serve`、token、TLS 或多机共享。
 - `dyn/2` actor 是运行时事实：`kind` 支持 `player|npc|enemy|ally|obstacle|resource|item|event|hazard`；`state` 支持 `current|last_known|inferred|conflict|dead`；可带 `conf/ttl/observed_at/last_seen/updated_at/zone/source/version/blocking/payload`。
@@ -254,6 +268,8 @@ maps/<map_id>/log/events.jsonl
   - `mapforge log metrics <map_id>`
   - `mapforge log rotate <map_id>`：把 `events.jsonl` 移入 `log/parts/part-NNNNNN.jsonl` 并清空活动文件
   - `mapforge log compress <map_id> [--keep N]`：把较旧分段压缩为 `.jsonl.zst`（无 zstd 时回退 `.gz`），保留最近 N 段原文
+  - `mapforge log retention <id> [--keep-days 30] [--max-mb 5120] [--min-segments 1]`
+  - `mapforge log repair <id> [--apply] [--json]`：修复重复 seq（默认 dry-run）
   - `mapforge log segments <map_id>`：列出活动文件与分段的大小/编码
   - `mapforge log verify <map_id>`
 - `log replay` 是纯只读时光机：只在内存中按 seq 应用 `dyn_write` / `entity_move` / `entity_despawn` / `dyn_expire` / `var_activate` / `var_deactivate`，输出某时刻的 actors/facts，不写回 BASE、VAR 或 DYN。
@@ -261,7 +277,9 @@ maps/<map_id>/log/events.jsonl
 - `log metrics` 输出事件总数、类型分布、DYN 写入/过期、冲突和错误计数。
 - 校验项：`B-26 LOG integrity`。
 - 轮转后 `seq` 跨分段连续；`list/tail/replay/metrics/verify` 自动读取全部分段。压缩写盘后会解压逐字节比对，通过才删除原文件；`verify` 同时报告分段数与压缩段数。
-- 保留策略：`mapforge log retention <id> [--keep-days 30] [--max-mb 5120] [--min-segments 1]` 先归档过期整天，再按总字节上限从最旧分段删起；活动 `events.jsonl` 永不删除。`log days` 按 UTC 日期汇总事件数；`log privacy` 扫描截图路径、密钥字段和长段自由文本，命中时退出码为 1。
+- 保留策略：`mapforge log retention <id> [--keep-days 30] [--max-mb 5120] [--min-segments 1]` 先归档过期整天，再按总字节上限从最旧分段删起；活动 `events.jsonl` 与 `log/days/` 归档永不删除。**归档失败会中止并删除零个文件**。`log days` 按 UTC 日期汇总事件数；`log privacy` 扫描截图路径、密钥字段和长段自由文本，命中时退出码为 1。
+- 崩溃自愈：rotate 在「分段已写、活动文件未清空」的窗口被中断时，下次 rotate 会先补做清空而非重复写入（否则 seq 重复会让此后所有 rotate 永久失败）；compress 遇到已存在的目标先解码比对，一致则只补删除、不一致则拒绝覆盖；同一天重复归档会按 seq 合并而不是覆盖。
+- `mapforge log repair <id> [--apply]` 是唯一会重写日志的命令，且**只删重复**（保留首次出现），不改写、不臆造事件。默认 dry-run；`gap` 只报告不补；同一 seq 携带不同 payload 时停止并报错，交人判断。修复结果先写成一个新分段并校验通过，才删除旧分段。
 - 按天归档：`mapforge log archive <id> [--keep-days N] [--keep-parts N]` 把已封口分段合并为 `log/days/YYYY-MM-DD.jsonl` 并写 `log/summaries/YYYY-MM-DD.json`（事件计数、分类型计数、路线成功率所需计数、`events_hash`）。只有日文件和摘要写盘校验通过后才删除原始分段；最新 1 个 part 保留为写入缓冲。`log summaries` 输出每日摘要与汇总指标，`log verify` 会报告归档天数。
 
 ### 多视角渲染 / VIEW
@@ -287,7 +305,7 @@ maps/<map_id>/log/events.jsonl
 - `source`、`game`
 - `created_at`、`updated_at`
 - `tool: {name, version}`
-- `validation: {pass, fail, skip}`
+- `validation: {pass, fail, skip, unmeasured}`
 - `visual`（视觉地图）
 - `files`：base、chunks、visual、preview、validation、README 等哈希
 

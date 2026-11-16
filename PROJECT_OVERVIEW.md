@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：12 张；`verify --all` 12/12 OK，validation 统一到 B-26（无日志时 B-26 skip）。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**528 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**580 tests 全绿**；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
@@ -77,7 +77,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（12 张 + mapset.json）
-tests/              528 条测试
+tests/              580 条测试
 tools/              verify-map、verify-mapset、hash-acceptance、showcase、extract-platform-fixture
 .opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
 ```
@@ -225,6 +225,19 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - **8.5 dry-run 措辞**：README 改为「不写地图目录」并说明计划里的 hash 是**新图** content hash；`BuildImageResult.hash_scope: 'fresh-map-only'`；计划文本打印 hash 前缀与适用范围。实测 dry-run 不产生 `.audit/` 事件（审计只在写入/审批时触发），故无需「审计日志除外」的例外。
 - 新增 `tests/log-health.test.ts`；扩展 `platform`/`nav-experience-integration`/`image-dry-run`/`host-admin` 测试。
 - 528 tests；`verify --all` 12/12；`verify-map`/`hash-acceptance`/`manifest verify` 通过；12 张图哈希未变。
+
+**批次 9：让门禁与日志重新可信**
+
+- **T9.1 门禁四态**：`CheckStatus` 加 `unmeasured`，schema 升 `dsh-map/validation/2`。五项自证检查不再 pass：B-02 只证明矩阵可逆（无校准 skip、奇异矩阵 fail 而非抛错）、B-06 用派生 chokes 自证（无 golden 配置）、B-11 把层字节当内存、B-17/B-18 原本恒 skip。`admin.detail` 暴露 `unmeasuredDetails`；设置页按 status 分组，删掉硬编码的 `UNMEASURED_CHECKS`。12 张图这五项无一条 pass；`demo_rooms` unmeasured=3；四态之和等于检查数。
+- **T9.2 冻结前置**：`freeze` 现在读 `validation.json`——缺失 `VALIDATION_MISSING`、内容哈希/代码哈希不符 `VALIDATION_STALE`、`summary.fail>0` `VALIDATION_FAILED`，错误带 `Next:`。新增 `code_hash`（`validation-report.ts`/`coord.ts`/`validate.ts` 的哈希），由 `build.mjs` 注入产物、测试从磁盘同配方计算。`verify` 增加独立 `validation:{status,code_hash,report_hash_match}` 字段，不塞进 `FileIssue`；CLI 打印 `VALIDATION STALE`，`--strict-validation` 才 exit 1；`verify --all` 声明「只校验哈希与文件完整性」。12 张图仍 12/12 OK 且各打印 STALE（报告早于 `code_hash`）。
+- **T9.7 脏块写盘**：`writeFiles` 不再先删 `chunks/`；每块编码后按哈希跳过未变块；`meta.json` 提交后才做 orphan sweep。删层时用 `base.layers` 推导存活块集合（原来会留下旧条目导致 sweep 无事可做）。改 1 格只写 1 个块文件；内容不变时零块写入。
+- **T9.3 HPA 拼缝**：尾段未 reverse 导致路径不到 goal（成本却接近，故此前未被发现）；拼接后校验终点/相邻性/grid4 无对角/不穿墙，失败回退并记 `fallbackReason`。簇内规划器、直线捷径、对角桥三处硬编码 `grid8`+切角已改为跟随 `movement`/`cornerCutting`；缓存键加入两者并刷新 LRU。
+- **T9.4 截断诚实**：每簇 6 portal 上限原先静默丢弃（512² 稠密图 256/256 簇触顶）。改为统计 `droppedPortals`/`truncatedClusters`，任一触顶即回退 `portals-truncated`。bench 采样默认 100、每次校验终点（`wrongEndpoint`）、p95 改 nearest-rank（`floor` 时 n=12 实际取到最大值）、无预算输出 INFO。
+- **T9.5 保留边界**：`partsOnly` 从 `rel !== 'events.jsonl'` 改为 `kind === 'part'`——`days/` 归档不再被当可删项。归档失败不再被 `.catch` 吞掉，改为中止且不删任何东西。报告拆 `kept_parts`/`kept_days`。
+- **T9.6 日志自愈**：rotate 在崩溃窗口（part 已写、active 未清）会重复写导致 seq 重复并使后续 rotate 永久失败，现于校验前完成截断；compress 对已存在的压缩目标先解码比对，一致则只补删除、不一致则拒绝覆盖；同日归档改为按 seq 合并；新增 `mapforge log repair <id> [--apply]`，默认 dry-run，只删重复、报告 gap、冲突时停下等人判断。
+- **T9.8 三处小修**：`pickHotspot` 在 verb 不匹配时返回 `null`（原来返回目标，`verb:"open"` 能命中只有 `look` 的门），`resolveInteraction` 改为 `VERB_UNSUPPORTED` 并仍列出目标；`--dedup 100` 真正关闭 histogram 捷径（新增 `allowBonus`，抽出 `dedupOptionsFor`）；DYN 只读改用 `immutable=1`（实测 `readOnly`+`query_only` 在 WAL 下仍会创建 `-wal`/`-shm`），失败回退普通只读并关闭泄漏的句柄。
+- 新增 `tests/validation-freeze.test.ts`、`tests/cli-validation-scope.test.ts`、`tests/log-heal.test.ts`；扩展 `validation-report`/`admin-validation`/`chunk-store`/`nav-hpa`/`nav-bench`/`log-retention`/`platform`/`interact`/`dedup`/`dyn-sqlite`/`cli-log`/`host-admin` 等。
+- 580 tests；`verify --all` 12/12；`verify-map`/`hash-acceptance`/`manifest verify` 通过；12 张图哈希未变；bench HPA p95 14.6ms。
 
 ### 2026-11-14
 
