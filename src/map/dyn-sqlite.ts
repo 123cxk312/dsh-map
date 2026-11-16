@@ -175,15 +175,57 @@ function configure(db: DatabaseSync, writable: boolean): void {
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA synchronous = NORMAL');
   }
+  // No `query_only` here on purpose. It was meant to stop a read from writing, but
+  // measuring showed it does not: in WAL mode a read-only open still creates
+  // `-wal`/`-shm` with `query_only` set. The guarantee comes from `immutable=1` in
+  // `openRead`, and a pragma that does not buy the guarantee would only mislead the
+  // next reader.
 }
 
 async function openRead(store: MapStore, id: string): Promise<DatabaseSync | undefined> {
   const path = dynSqlitePath(store, id);
   if (!(await store.safeFs.exists({ path, mode: 'stat', purpose: 'map' }))) return undefined;
   const resolved = await store.safeFs.resolve({ path, mode: 'read', purpose: 'map' });
-  const db = new DatabaseSync(resolved.realPath);
+  // Reading must not leave `-wal`/`-shm` behind. In WAL mode neither
+  // `readOnly: true` nor `PRAGMA query_only` prevents SQLite from creating them —
+  // measured: both still produce the sidecars. The only open that touches nothing
+  // is `immutable=1`, which tells SQLite the file cannot change underneath it.
+  //
+  // Two-step, because the claim has to be true before it is made:
+  //
+  // 1. Try `immutable=1`. On a store whose DYN files are not being written while
+  //    this process reads — the normal case, and the only case the read path
+  //    supports, since `MapStore` is single-writer per map — no sidecar is
+  //    created and no lock is taken.
+  // 2. If SQLite refuses (a writer holds the database, or the file changed), fall
+  //    back to a plain read-only open. A visible read beats an invisible failure;
+  //    the sidecar is the lesser problem and the caller still gets the data.
+  const immutable = openImmutable(resolved.realPath);
+  const db = immutable ?? new DatabaseSync(resolved.realPath, { readOnly: true });
   configure(db, false);
   return db;
+}
+
+/** Open with `immutable=1`, or return undefined when SQLite will not allow it. */
+function openImmutable(path: string): DatabaseSync | undefined {
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(`file:${path.replace(/\\/g, '/')}?immutable=1`, {
+      readOnly: true,
+    });
+    // Force a read so an unreadable/raced file fails here, inside the try.
+    db.prepare('SELECT count(*) AS n FROM sqlite_master').get();
+    return db;
+  } catch {
+    // A handle opened before the failure still holds the file; leaving it open
+    // makes the caller's cleanup fail with EBUSY on Windows.
+    try {
+      db?.close();
+    } catch {
+      // Already unusable; nothing to release.
+    }
+    return undefined;
+  }
 }
 
 async function openWrite(store: MapStore, id: string): Promise<DatabaseSync> {

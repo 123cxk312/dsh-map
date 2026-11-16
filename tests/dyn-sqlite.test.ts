@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DynActor, DynState, HashString } from '../src/core/hash/types.ts';
@@ -77,6 +78,74 @@ function update(
 function isConflict(error: unknown): boolean {
   return error instanceof Error && (error as { code?: string }).code === 'ERR_DYN_CONFLICT';
 }
+
+/**
+ * Checkpoint the WAL and close, leaving the database in WAL mode with no sidecars.
+ *
+ * The mode matters: in DELETE-journal mode neither a read-write nor a read-only
+ * open creates `-wal`/`-shm`, so the sidecar test would pass either way and prove
+ * nothing. Keeping `journal_mode = WAL` (which is how the store actually writes)
+ * makes the difference visible: a read-write open recreates the sidecars, a
+ * read-only one does not.
+ */
+async function checkpointToWal(dbPath: string): Promise<void> {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    db.exec('PRAGMA journal_mode = WAL');
+  } finally {
+    db.close();
+  }
+}
+
+test('a read-only DYN load leaves no sidecar files', async () => {
+  // A WAL database opened read-write creates `-wal`/`-shm` even for a plain read.
+  // That turns a query against a read-only mount into a failure, and leaves files
+  // in a directory the caller was told would not change.
+  //
+  // The migration's own write leaves `-wal`/`-shm` behind, so they must be
+  // checkpointed away first — otherwise the read inherits existing sidecars and
+  // the test cannot tell whether the read created any.
+  const { dir, store } = await seeded();
+  try {
+    await migrateDynToSqlite(store, ID);
+    const dynDir = join(dir, ID, 'dyn');
+    const dbPath = join(dynDir, 'dyn.sqlite');
+    await checkpointToWal(dbPath);
+
+    const before = (await readdir(dynDir)).sort();
+    assert.equal(
+      before.some((name) => name.endsWith('-wal') || name.endsWith('-shm')),
+      false,
+      `sidecars must be gone before the read under test: ${before.join(',')}`,
+    );
+
+    const loaded = await loadDynState(store, ID);
+    assert.ok(loaded, 'the read must succeed');
+
+    const after = (await readdir(dynDir)).sort();
+    assert.deepEqual(after, before, 'a read must not create WAL sidecars');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a write still commits after a read-only open', async () => {
+  // `readOnly` must apply to the read path only; the writer must still be able to
+  // open, migrate, and commit.
+  const { dir, store } = await seeded();
+  try {
+    await migrateDynToSqlite(store, ID);
+    const repository = await createDynRepository(store, ID);
+    const written = await repository.apply([update('A', [7, 7], 1)]);
+    assert.equal(written.rev, 2);
+    const reread = await loadDynState(store, ID);
+    assert.equal(reread?.state.rev, 2);
+  } finally {
+    await cleanup(dir);
+  }
+});
 
 test('SQLite migration preserves rev, actor order and dyn_hash', async () => {
   const { dir, store } = await seeded();
