@@ -10,7 +10,7 @@ import { writeDynState } from '../src/map/dyn-store.ts';
 import { contentHash, freezeHash, sha256 } from '../src/map/hash.ts';
 import { MapStore } from '../src/map/store.ts';
 import { visualHashFromBuffers } from '../src/map/visual-hash.ts';
-import { cleanup, fixture, tempDir } from './helpers.ts';
+import { cleanup, fixture, tempDir, writePassingValidation } from './helpers.ts';
 
 /**
  * The settings page must report the freeze hash the store actually wrote.
@@ -107,6 +107,7 @@ test('a map without visual data freezes to its content hash', async () => {
     const store = new MapStore(dir);
     const result = fixture('empty', { width: 8, height: 8, id: 'freeze_plain' });
     const saved = await store.save(result.base, result);
+    await writePassingValidation(store, 'freeze_plain');
 
     const actions = new MapAdminActions(store);
     const frozen = await actions.freeze('freeze_plain', 'test');
@@ -124,6 +125,7 @@ test('a visual map reports the stored freeze hash, not a dyn-derived one', async
   const dir = await tempDir();
   try {
     const { store, visual } = await visualMap(dir);
+    await writePassingValidation(store, 'freeze_visual');
     const actions = new MapAdminActions(store);
     const frozen = await actions.freeze('freeze_visual', 'test');
 
@@ -174,6 +176,7 @@ test('moving a DYN actor does not change the reported freeze hash', async () => 
     );
 
     const actions = new MapAdminActions(store);
+    await writePassingValidation(store, 'freeze_dyn');
     const frozen = await actions.freeze('freeze_dyn', 'test');
 
     // Move the player; the map itself is unchanged.

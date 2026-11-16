@@ -6,7 +6,7 @@ import { attachBinaryLayers, createBase } from '../src/import/common.ts';
 import { affineCalibration } from '../src/map/coord.ts';
 import { MapStore, MapStoreError } from '../src/map/store.ts';
 import { errorsOnly, validateBase } from '../src/map/validate.ts';
-import { cleanup, tempDir } from './helpers.ts';
+import { cleanup, tempDir, writePassingValidation } from './helpers.ts';
 
 function sideViewMap(): { base: ReturnType<typeof createBase>; solid: Uint8Array } {
   const base = createBase(8, 6, {
@@ -68,6 +68,7 @@ test('side-view solid layer is covered by freeze hashes', async () => {
     const store = new MapStore(dir);
     const { base, solid } = sideViewMap();
     await store.save(base, { solid });
+    await writePassingValidation(store, 'sideview_map');
     const frozen = await store.freeze('sideview_map', 'tester');
     assert.equal(frozen.meta.status, 'completed');
 

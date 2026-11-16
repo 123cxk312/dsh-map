@@ -14,7 +14,7 @@ import {
 import { MapAdminService, createMapAdminService } from '../src/host/admin-remote.ts';
 import { MapAdminServiceBase } from '../src/host/admin-service.ts';
 import { MapStore } from '../src/map/store.ts';
-import { cleanup, fixture, tempDir } from './helpers.ts';
+import { cleanup, fixture, tempDir, writePassingValidation } from './helpers.ts';
 
 async function seeded(): Promise<{ dir: string; store: MapStore }> {
   const dir = await tempDir();
@@ -221,6 +221,8 @@ test('rollback reports honestly when no version snapshot exists', async () => {
 test('freeze writes a freeze hash for the current version', async () => {
   const { dir, store } = await seeded();
   try {
+    // Freezing now requires a validation report for the current content hash.
+    await writePassingValidation(store, 'admin_map');
     const actions = new MapAdminActions(store);
     const frozen = await actions.freeze('admin_map', 'test');
     assert.match(frozen.freeze_hash, /^sha256:/);

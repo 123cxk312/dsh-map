@@ -17,6 +17,7 @@ import { validateSchema } from './schema.ts';
 import { assertNoPlayerInBase } from './static-boundary.ts';
 import { errorsOnly, formatIssues, ladderViolation, validateBase } from './validate.ts';
 import { layersOf } from './layers.ts';
+import { validationCodeHash } from './validation-code.ts';
 import { visualHashFromBuffers } from './visual-hash.ts';
 import type { VisualManifest } from '../image/types.ts';
 import type { BaseMap, BinaryLayers, Issue, LoadedMap, MapSummary } from './types.ts';
@@ -65,6 +66,25 @@ export interface VerifyReport {
   };
   issues: FileIssue[];
   files_checked: number;
+  /** Whether the last `validation.json` still describes this map. */
+  validation: ValidationState;
+}
+
+/**
+ * State of a map's validation report, reported independently of file integrity.
+ *
+ * `stale` is not a file problem: the map's bytes can be perfect while the quality
+ * report measured a different content hash or a different checker. Keeping it out of
+ * `issues` is what lets `verify --all` stay green on healthy maps while still saying
+ * the report needs refreshing.
+ */
+export interface ValidationState {
+  readonly status: 'missing' | 'ok' | 'stale';
+  /** `code_hash` the report recorded, when it has one. */
+  readonly code_hash: string | null;
+  /** Whether the report's content hash matches the map. */
+  readonly report_hash_match: boolean;
+  readonly detail?: string;
 }
 
 function isCalibrationIssue(issue: Issue): boolean {
@@ -539,6 +559,7 @@ export class MapStore {
     if (loaded.base.meta.status === 'completed') {
       throw new MapStoreError('ALREADY_FROZEN', `map ${id} is already completed`);
     }
+    await this.assertValidationAllowsFreeze(id, loaded);
     const base = loaded.base;
     base.meta.hash_profile = HASH_PROFILE;
     base.meta.status = 'completed';
@@ -1022,6 +1043,10 @@ export class MapStore {
           });
         }
       }
+      // Validation is reported separately from file integrity: a stale quality
+      // report is not a missing or mismatched file, and folding it into `issues`
+      // would make `verify` fail for a map whose bytes are all correct.
+      const validation = await this.probeValidation(mapId, content);
       return {
         ok: issues.length === 0,
         map_id: mapId,
@@ -1034,6 +1059,7 @@ export class MapStore {
         },
         issues,
         files_checked: Object.keys(files).length,
+        validation,
       };
     });
   }
@@ -1079,6 +1105,147 @@ export class MapStore {
         await this.writeAtomic(join(dir, relative), encoded);
         files[relative] = sha256(encoded);
       }
+    }
+  }
+
+  /**
+   * Read a map's `validation.json` and say whether it still applies.
+   *
+   * Read-only and never throws: `verify` reports what it finds, including a report
+   * that cannot be parsed. The freeze gate is the one that refuses.
+   *
+   * @param id - map id.
+   * @param contentHash - the map's current content hash.
+   * @returns the state, with a reason when it is not `ok`.
+   */
+  private async probeValidation(id: string, contentHash: string): Promise<ValidationState> {
+    const path = join(this.dirFor(id), 'validation.json');
+    let payload: Buffer | undefined;
+    try {
+      payload = await this.readFile(path);
+    } catch {
+      payload = undefined;
+    }
+    if (payload === undefined) {
+      return { status: 'missing', code_hash: null, report_hash_match: false };
+    }
+    let report: { hash?: unknown; code_hash?: unknown; map_id?: unknown };
+    try {
+      report = JSON.parse(payload.toString('utf8')) as typeof report;
+    } catch {
+      return {
+        status: 'stale',
+        code_hash: null,
+        report_hash_match: false,
+        detail: 'validation.json is not valid JSON',
+      };
+    }
+    const reportHashMatch = report.hash === contentHash;
+    const codeHash = typeof report.code_hash === 'string' ? report.code_hash : null;
+    const expectedCode = await validationCodeHash();
+    if (report.map_id !== id) {
+      return {
+        status: 'stale',
+        code_hash: codeHash,
+        report_hash_match: reportHashMatch,
+        detail: `report belongs to ${String(report.map_id)}`,
+      };
+    }
+    if (!reportHashMatch) {
+      return {
+        status: 'stale',
+        code_hash: codeHash,
+        report_hash_match: false,
+        detail: `report measured ${String(report.hash)}, map is ${contentHash}`,
+      };
+    }
+    if (codeHash !== expectedCode) {
+      return {
+        status: 'stale',
+        code_hash: codeHash,
+        report_hash_match: true,
+        detail: `report produced by validation code ${codeHash ?? 'none'}, current is ${expectedCode}`,
+      };
+    }
+    return { status: 'ok', code_hash: codeHash, report_hash_match: true };
+  }
+
+  /**
+   * Refuse to freeze a map whose last validation does not describe it.
+   *
+   * Freezing is the format's only immutability primitive: after it, the content hash
+   * is what a reader trusts. Certifying a map on the strength of a report that
+   * measured a different content hash, a different checker, or a failing check would
+   * mint that trust for something never verified.
+   *
+   * Only failures block. `unmeasured` is a warning: most maps have checks whose
+   * evidence is not collected, and refusing every freeze over them would make the
+   * gate unusable rather than stricter.
+   *
+   * @param id - map id.
+   * @param loaded - the map about to be frozen.
+   * @throws {MapStoreError} `VALIDATION_MISSING`, `VALIDATION_STALE`, or
+   *   `VALIDATION_FAILED`, each with a `Next:` hint.
+   */
+  private async assertValidationAllowsFreeze(id: string, loaded: LoadedMap): Promise<void> {
+    const path = join(this.dirFor(id), 'validation.json');
+    let payload: Buffer | undefined;
+    try {
+      payload = await this.readFile(path);
+    } catch {
+      payload = undefined;
+    }
+    if (payload === undefined) {
+      throw new MapStoreError(
+        'VALIDATION_MISSING',
+        `map ${id} has no validation.json; run \`mapforge finalize ${id}\` first ` +
+          '(Next: node lib/mapforge.js finalize ' + id + ')',
+      );
+    }
+    let report: {
+      map_id?: unknown;
+      hash?: unknown;
+      code_hash?: unknown;
+      summary?: { fail?: unknown };
+    };
+    try {
+      report = JSON.parse(payload.toString('utf8')) as typeof report;
+    } catch {
+      throw new MapStoreError(
+        'VALIDATION_STALE',
+        `map ${id} validation.json is not valid JSON; re-run finalize ` +
+          `(Next: node lib/mapforge.js finalize ${id})`,
+      );
+    }
+    if (report.map_id !== id) {
+      throw new MapStoreError(
+        'VALIDATION_STALE',
+        `validation.json belongs to ${String(report.map_id)}, not ${id}; re-run finalize`,
+      );
+    }
+    if (report.hash !== loaded.base.hash) {
+      throw new MapStoreError(
+        'VALIDATION_STALE',
+        `validation.json measured ${String(report.hash)} but the map is ${loaded.base.hash}; ` +
+          `re-run finalize (Next: node lib/mapforge.js finalize ${id})`,
+      );
+    }
+    const expectedCode = await validationCodeHash();
+    if (report.code_hash !== expectedCode) {
+      throw new MapStoreError(
+        'VALIDATION_STALE',
+        `validation.json was produced by different validation code ` +
+          `(${String(report.code_hash ?? 'none')} != ${expectedCode}); ` +
+          `re-run finalize (Next: node lib/mapforge.js finalize ${id})`,
+      );
+    }
+    const failed = typeof report.summary?.fail === 'number' ? report.summary.fail : 0;
+    if (failed > 0) {
+      throw new MapStoreError(
+        'VALIDATION_FAILED',
+        `map ${id} has ${String(failed)} failing validation check(s); fix them or re-run finalize ` +
+          `after the map changes (Next: node lib/mapforge.js validate ${id})`,
+      );
     }
   }
 

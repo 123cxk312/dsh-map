@@ -18,6 +18,7 @@ import type { FileIssue, MapStore } from './store.ts';
 import type { BaseMap, LoadedMap, Pos } from './types.ts';
 import { errorsOnly, validateBase } from './validate.ts';
 import { layersOf } from './layers.ts';
+import { validationCodeHash } from './validation-code.ts';
 import { HASH_LAYER_ORDER } from '../core/hash/index.ts';
 
 /**
@@ -52,6 +53,13 @@ export interface ValidationReport {
   version: number;
   hash: string;
   hash_profile: string;
+  /**
+   * Identity of the validation code that produced this report.
+   *
+   * Absent in reports written before this field existed; `freeze` treats that as
+   * stale rather than optimistic.
+   */
+  code_hash?: string;
   hashes: {
     content: string;
     visual: string | null;
@@ -714,6 +722,10 @@ export async function runValidationReport(
     version: base.version,
     hash: content,
     hash_profile: profile,
+    // Which checker produced this verdict. A report whose code hash no longer
+    // matches the running code describes different logic, so `freeze` refuses it
+    // rather than certifying a map against a rule that has changed.
+    code_hash: await validationCodeHash(),
     hashes: {
       content,
       visual,

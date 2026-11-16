@@ -12,7 +12,7 @@ import { buildMapSetManifest, verifyMapSet } from '../src/map/manifest.ts';
 import { mergeVarSet } from '../src/map/merge.ts';
 import { runValidationReport } from '../src/map/validation-report.ts';
 import { parseVarPatch, varSetHash, type VarSet } from '../src/map/var.ts';
-import { cleanup, fixture, tempDir } from './helpers.ts';
+import { cleanup, fixture, tempDir, writePassingValidation } from './helpers.ts';
 
 /**
  * Every surface that hashes or rewrites the binary layers must agree on the
@@ -77,6 +77,7 @@ test('save and load keep the ladder layer and its file', async () => {
 test('freeze keeps ladders.bin and writes a hash that load accepts', async () => {
   const { dir, store, id } = await ladderMap();
   try {
+    await writePassingValidation(store, id);
     await store.freeze(id);
 
     // Before the fix `writeFiles` removed chunks/ and rewrote three layers, so
@@ -200,6 +201,7 @@ test('validation-report accepts a ladder map and counts ladders in its hash', as
 test('tampering with ladders.bin is detected by verify and load', async () => {
   const { dir, store, id } = await ladderMap('ladder_tamper');
   try {
+    await writePassingValidation(store, id);
     await store.freeze(id);
     const path = ladderChunkPath(dir, id);
     const raw = await readFile(path);
@@ -226,6 +228,7 @@ test('tampering with ladders.bin is detected by verify and load', async () => {
 test('tampering with walkable.bin under a ladder is detected', async () => {
   const { dir, store, id } = await ladderMap('ladder_walkable_tamper');
   try {
+    await writePassingValidation(store, id);
     await store.freeze(id);
     const path = join(dir, id, 'chunks', '0_0', 'walkable.bin');
     const raw = await readFile(path);

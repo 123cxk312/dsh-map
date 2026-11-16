@@ -129,7 +129,7 @@ Usage:
   mapforge migrate-layout <id> [--all] [--game ID] [--game-name S] [--out DIR]
   mapforge derive <id> [--all] [--out DIR]
   mapforge finalize <id> [--all] [--out DIR]
-  mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze] [--files] [--json] [--out DIR]
+  mapforge verify <id>|--all [--expect HASH] [--field content|visual|files|freeze] [--files] [--json] [--strict-validation] [--out DIR]
   mapforge verify <id> --dyn [--json] [--out DIR]
   mapforge verify --set ID [--manifest PATH] [--json] [--out DIR]
   mapforge dyn migrate <id> [--to sqlite] [--json] [--out DIR]   (omit --to: player → DYN)
@@ -1698,6 +1698,7 @@ async function main(): Promise<void> {
       'no-preview': { type: 'boolean' },
       all: { type: 'boolean' },
       'dry-run': { type: 'boolean' },
+      'strict-validation': { type: 'boolean' },
       'game-name': { type: 'string' },
       expect: { type: 'string' },
       field: { type: 'string' },
@@ -2362,6 +2363,7 @@ async function main(): Promise<void> {
       throw new Error('--expect requires a single map id');
     }
     let failed = false;
+    const strictValidation = values['strict-validation'] === true;
     for (const id of ids) {
       const report = await store.verify(id);
       if (values.json === true) {
@@ -2376,6 +2378,14 @@ async function main(): Promise<void> {
             `E ${issue.code} ${issue.path} expected=${issue.expected ?? '?'} actual=${issue.actual ?? 'missing'}`,
           );
         }
+        // The report state is printed on its own line and does not affect `ok`:
+        // integris files with an outdated quality report is a normal state after a
+        // checker change, not a corrupt map.
+        if (report.validation.status !== 'ok') {
+          const reason =
+            report.validation.detail === undefined ? '' : ` ${report.validation.detail}`;
+          console.log(`VALIDATION ${report.validation.status.toUpperCase()} ${id}${reason}`);
+        }
       }
       if (expected !== undefined) {
         const field = str(values.field) ?? 'content';
@@ -2389,8 +2399,17 @@ async function main(): Promise<void> {
         }
       }
       if (!report.ok) failed = true;
+      if (strictValidation && report.validation.status !== 'ok') failed = true;
     }
     if (failed) process.exitCode = 1;
+    // Say what this command does and does not check. `verify` was repeatedly read
+    // as a quality gate, which made a passing `--all` look stronger than it is.
+    if (all && values.json !== true) {
+      console.log(
+        'NOTE verify --all checks hashes and file integrity only; it does not judge map quality. ' +
+          'Quality is `mapforge validate` (B-01..B-26) and the freeze gate.',
+      );
+    }
     return;
   }
 

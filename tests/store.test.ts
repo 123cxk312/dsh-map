@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fixture, cleanup, tempDir } from './helpers.ts';
+import { fixture, cleanup, tempDir, writePassingValidation } from './helpers.ts';
 import { MapStore, MapStoreError } from '../src/map/store.ts';
 
 test('save/load round-trip', async () => {
@@ -50,6 +50,7 @@ test('freeze locks the base and detects tampering', async () => {
     const store = new MapStore(dir);
     const result = fixture('maze', { width: 21, height: 15, id: 'store_freeze' });
     await store.save(result.base, result);
+    await writePassingValidation(store, 'store_freeze');
     const frozen = await store.freeze('store_freeze', 'tester');
     assert.equal(frozen.meta.status, 'completed');
     assert.equal(frozen.meta.freeze_hash, frozen.hash);
@@ -114,6 +115,7 @@ test('freeze evidence cannot be downgraded to draft', async () => {
     const store = new MapStore(dir);
     const result = fixture('empty', { width: 10, height: 10, id: 'store_downgrade' });
     await store.save(result.base, result);
+    await writePassingValidation(store, 'store_downgrade');
     await store.freeze('store_downgrade', 'tester');
     const basePath = join(dir, 'store_downgrade', 'base.json');
 

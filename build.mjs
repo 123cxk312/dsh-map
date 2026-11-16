@@ -1,7 +1,20 @@
 import { build } from 'esbuild';
 import { readFile, rm, writeFile } from 'node:fs/promises';
+import { computeValidationCodeHash } from './src/map/validation-code.ts';
 
 await rm('lib', { recursive: true, force: true });
+
+/**
+ * Bake the validation-code hash into the bundle.
+ *
+ * A `validation.json` records which checker produced it, so that a verdict can be
+ * told apart from one produced by different logic. Reading the sources at runtime
+ * would tie a shipped bundle to files it may not have, so the value is computed
+ * here and injected as a define — the same recipe `computeValidationCodeHash`
+ * uses, so a test-run report and a bundled report agree.
+ */
+const validationCodeHash = await computeValidationCodeHash();
+console.log(`validation code hash ${validationCodeHash}`);
 
 await build({
   entryPoints: { index: 'src/index.ts', mapforge: 'src/cli/mapforge.ts', plugin: 'src/plugin.ts' },
@@ -12,6 +25,9 @@ await build({
   target: 'node22',
   sourcemap: true,
   external: ['fast-xml-parser', '@deepseek-ai/dsh-tools', 'sharp'],
+  define: {
+    'globalThis.__DSH_MAP_VALIDATION_CODE_HASH__': JSON.stringify(validationCodeHash),
+  },
   logLevel: 'info',
 });
 

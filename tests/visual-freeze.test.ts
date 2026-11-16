@@ -8,7 +8,7 @@ import { affineCalibration } from '../src/map/coord.ts';
 import { contentHash, freezeHash, sha256 } from '../src/map/hash.ts';
 import { MapStore } from '../src/map/store.ts';
 import { visualHashFromBuffers } from '../src/map/visual-hash.ts';
-import { cleanup, fixture, tempDir } from './helpers.ts';
+import { cleanup, fixture, tempDir, writePassingValidation } from './helpers.ts';
 
 function visualFiles(): { manifest: VisualManifest; binary: Buffer } {
   const record: StaticCharacterRecord = {
@@ -98,6 +98,7 @@ test('visual freeze hash covers visual.bin semantics and rejects semantic tamper
   try {
     const store = new MapStore(dir);
     const expected = await visualMap(dir);
+    await writePassingValidation(store, 'visual_freeze');
     const frozen = await store.freeze('visual_freeze', 'tester');
     assert.equal(frozen.meta.visual_hash, expected.visual);
     assert.equal(frozen.meta.freeze_hash, freezeHash(expected.content, expected.visual));

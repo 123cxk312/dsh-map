@@ -3,7 +3,17 @@ export * from './security/index.ts';
 export * as hashCore from './core/hash/index.ts';
 export * from './map/manifest.ts';
 export { MapStore, MapStoreError } from './map/store.ts';
-export type { FileIssue, StoreValidationOptions, VerifyReport } from './map/store.ts';
+export type {
+  FileIssue,
+  StoreValidationOptions,
+  ValidationState,
+  VerifyReport,
+} from './map/store.ts';
+export {
+  VALIDATION_CODE_FILES,
+  computeValidationCodeHash,
+  validationCodeHash,
+} from './map/validation-code.ts';
 export { errorsOnly, formatIssues, validateBase } from './map/validate.ts';
 export { validateSchema } from './map/schema.ts';
 export {
