@@ -247,6 +247,21 @@ export class MapStore {
     });
   }
 
+  /** List a directory, or return `[]` when it cannot be listed. */
+  private async listDir(path: string): Promise<Array<{ name: string; isDirectory: boolean }>> {
+    try {
+      const entries = await this.safeFs.readdir({
+        path,
+        mode: 'list',
+        purpose: 'map',
+        ...this.contextFields(),
+      });
+      return entries.map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory() }));
+    } catch {
+      return [];
+    }
+  }
+
   private async remove(
     path: string,
     options: { recursive?: boolean; force?: boolean } = {},
@@ -1085,6 +1100,24 @@ export class MapStore {
     return out;
   }
 
+  /**
+   * Write one bitboard/RLE layer chunk by chunk, skipping chunks whose bytes did not
+   * change.
+   *
+   * A save used to delete `chunks/` and rewrite every chunk of every layer, so
+   * editing one tile rewrote the whole map. That is wasteful for a large map and
+   * needlessly risky: a crash mid-rewrite leaves more to recover than a crash while
+   * writing one file.
+   *
+   * @param base - map being written.
+   * @param dir - map directory.
+   * @param layer - decoded tiles for this layer.
+   * @param file - file name inside each chunk directory.
+   * @param encode - encoder for one chunk.
+   * @param files - manifest entries to fill in, keyed by path relative to the map.
+   * @param previous - the manifest before this save, for skipping unchanged chunks.
+   * @returns the number of chunks actually written.
+   */
   private async writeChunkLayer(
     base: BaseMap,
     dir: string,
@@ -1092,20 +1125,28 @@ export class MapStore {
     file: string,
     encode: (chunk: Uint8Array, width: number, height: number) => Uint8Array,
     files: Record<string, string>,
-  ): Promise<void> {
+    previous?: Record<string, string>,
+  ): Promise<number> {
     const [chunkWidth, chunkHeight] = base.chunk.size;
     const [countX, countY] = base.chunk.count;
+    let written = 0;
     for (let cy = 0; cy < countY; cy++) {
       for (let cx = 0; cx < countX; cx++) {
         const chunk = this.chunkLayer(base, layer, cx, cy);
         const encoded = encode(chunk, chunkWidth, chunkHeight);
+        const digest = sha256(encoded);
+        const relative = `${CHUNK_DIR}/${cx}_${cy}/${file}`;
+        files[relative] = digest;
+        // Same bytes as last time: the file on disk already holds them. Comparing the
+        // digest rather than the mtime is what makes "unchanged" mean the content.
+        if (previous?.[relative] === digest) continue;
         const chunkDir = join(dir, CHUNK_DIR, `${cx}_${cy}`);
         await this.mkdir(chunkDir);
-        const relative = `${CHUNK_DIR}/${cx}_${cy}/${file}`;
         await this.writeAtomic(join(dir, relative), encoded);
-        files[relative] = sha256(encoded);
+        written += 1;
       }
     }
+    return written;
   }
 
   /**
@@ -1251,8 +1292,15 @@ export class MapStore {
 
   private async writeFiles(base: BaseMap, dir: string, layers: BinaryLayers): Promise<void> {
     await this.mkdir(dir);
+    // Read the previous manifest before writing anything: it says which chunks are
+    // already on disk with the bytes this save would produce.
+    const previous = await this.readManifest(dir, base.id);
+    const previousFiles = previous?.files ?? {};
     const files: Record<string, string> = {};
-    await this.remove(join(dir, CHUNK_DIR), { recursive: true, force: true });
+    // No `remove(chunks/)` here. Deleting the directory first forced a full rewrite
+    // and meant a crash between the removal and the rewrite left the map with no
+    // chunk data at all. Unchanged chunks stay; orphans are swept after the
+    // manifest is committed, so a failure before that point leaves a consistent map.
     if (layers.walkable) {
       await this.writeChunkLayer(
         base,
@@ -1261,6 +1309,7 @@ export class MapStore {
         'walkable.bin',
         (chunk, width, height) => encodeWalkable(chunk, width, height),
         files,
+        previousFiles,
       );
     }
     if (layers.solid) {
@@ -1271,6 +1320,7 @@ export class MapStore {
         'solid.bin',
         (chunk, width, height) => encodeWalkable(chunk, width, height),
         files,
+        previousFiles,
       );
     }
     if (layers.ladders) {
@@ -1281,6 +1331,7 @@ export class MapStore {
         'ladders.bin',
         (chunk, width, height) => encodeWalkable(chunk, width, height),
         files,
+        previousFiles,
       );
     }
     if (layers.terrain) {
@@ -1291,6 +1342,7 @@ export class MapStore {
         'terrain.rle',
         (chunk) => encodeRle(chunk),
         files,
+        previousFiles,
       );
     }
     for (const legacy of LEGACY_LAYER_FILES) {
@@ -1301,11 +1353,20 @@ export class MapStore {
     await this.writeAtomic(join(dir, 'base.json'), baseText);
     files['base.json'] = sha256(baseText);
 
-    const previous = await this.readManifest(dir, base.id);
     const now = new Date().toISOString();
-    const mergedFiles: Record<string, string> = { ...(previous?.files ?? {}) };
+    const mergedFiles: Record<string, string> = { ...previousFiles };
     for (const legacy of LEGACY_LAYER_FILES) delete mergedFiles[legacy];
     Object.assign(mergedFiles, files);
+    // A layer that is no longer part of this map must lose its chunk entries from
+    // the manifest, or its files stay "referenced" and the sweep has nothing to do.
+    // The reference lives in `base.layers`, so the set of live chunk paths is derived
+    // from it rather than from whatever the old manifest happened to contain.
+    const liveChunks = this.liveChunkPaths(base, files);
+    for (const relative of Object.keys(mergedFiles)) {
+      if (relative.startsWith(`${CHUNK_DIR}/`) && !liveChunks.has(relative)) {
+        delete mergedFiles[relative];
+      }
+    }
     for (const relative of Object.keys(mergedFiles)) {
       const path = this.safeManifestPath(dir, relative);
       if (!(await this.fileExists(path))) delete mergedFiles[relative];
@@ -1335,6 +1396,68 @@ export class MapStore {
       files: mergedFiles,
     };
     await this.writeAtomic(join(dir, 'meta.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    // Only now, with the new manifest on disk, is it safe to delete chunk files it
+    // does not mention: before this point a failure would leave the map pointing at
+    // chunks that had already been swept.
+    await this.sweepOrphanChunks(dir, mergedFiles);
+  }
+
+  /**
+   * The chunk paths a map's declared layers should have.
+   *
+   * Derived from `base.layers` rather than from the previous manifest, so dropping a
+   * layer also drops its entries and the sweep can delete the files. Without this, a
+   * removed layer kept its manifest entries, and the "delete files the manifest does
+   * not mention" sweep had nothing to act on.
+   *
+   * @param base - map being written; only `layers` and `chunk` are read.
+   * @param written - entries this save produced, used for the file name of each layer.
+   * @returns the set of live `chunks/...` paths.
+   */
+  private liveChunkPaths(base: BaseMap, written: Record<string, string>): Set<string> {
+    const live = new Set<string>();
+    const [countX, countY] = base.chunk.count;
+    const names: Array<[string, boolean]> = [
+      ['walkable', base.layers.walkable !== undefined],
+      ['solid', base.layers.solid !== undefined],
+      ['ladders', base.layers.ladders !== undefined],
+      ['terrain', base.layers.terrain !== undefined],
+    ];
+    for (const [layer, present] of names) {
+      if (!present) continue;
+      const file = layer === 'terrain' ? 'terrain.rle' : `${layer}.bin`;
+      for (let cy = 0; cy < countY; cy++) {
+        for (let cx = 0; cx < countX; cx++) {
+          const relative = `${CHUNK_DIR}/${cx}_${cy}/${file}`;
+          if (written[relative] !== undefined) live.add(relative);
+        }
+      }
+    }
+    return live;
+  }
+
+  /**
+   * Delete chunk files the current manifest does not mention.
+   *
+   * Runs after `meta.json` is committed, so an interrupted save leaves extra files
+   * rather than dangling references. `verify` reports orphans as a missing-file
+   * mismatch only when they are *referenced*, so leftovers are harmless until the
+   * next sweep.
+   *
+   * @param dir - map directory.
+   * @param files - the manifest's file map.
+   */
+  private async sweepOrphanChunks(dir: string, files: Record<string, string>): Promise<void> {
+    const chunkRoot = join(dir, CHUNK_DIR);
+    if (!(await this.fileExists(chunkRoot))) return;
+    for (const entry of await this.listDir(chunkRoot)) {
+      if (!entry.isDirectory) continue;
+      for (const inner of await this.listDir(join(chunkRoot, entry.name))) {
+        const relative = `${CHUNK_DIR}/${entry.name}/${inner.name}`;
+        if (files[relative] !== undefined) continue;
+        await this.remove(join(dir, relative), { force: true });
+      }
+    }
   }
 
   async migrateLayout(
