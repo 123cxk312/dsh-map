@@ -211,6 +211,20 @@ export interface InterpretOptions {
   readonly minZncc?: number;
   /** Abort signal, honoured between stages. */
   readonly signal?: AbortSignal;
+  /** Pose strategy. `anchored` (default) separates measurement from gauge; `propagate` is P2. */
+  readonly poseMode?: 'propagate' | 'anchored';
+  /** Texture repeat period in native pixels, for the gauge check. Default 32. */
+  readonly aliasPeriod?: number;
+  /** Longest plausible step between consecutive captures. Default half a frame width. */
+  readonly maxStep?: number;
+  /** ZNCC an edge needs before it may place a frame on its own. Default 0.7. */
+  readonly minAnchorScore?: number;
+  /** Canvas bounds in tiles; below the minimum the run refuses rather than shipping a collapse. */
+  readonly canvasMin?: { readonly w: number; readonly h: number };
+  /** Canvas bounds in tiles; above the maximum the run refuses rather than shipping a blowup. */
+  readonly canvasMax?: { readonly w: number; readonly h: number };
+  /** Maximum observations per observed cell before the run refuses. Default 8. */
+  readonly maxObservationDensity?: number;
 }
 
 /** Gate outcomes, named as in the design document so a report can be compared to it. */
@@ -229,6 +243,12 @@ export interface InterpretGates {
   readonly G12: GateStatus;
   readonly G13: GateStatus;
   readonly G14: GateStatus;
+  /** Loop closure: share of sampled cycles whose offsets sum to zero. */
+  readonly G15: GateStatus;
+  /** Observation density: observations per observed cell in `[1, 8]`. */
+  readonly G16: GateStatus;
+  /** Floor share of classified cells in `[0.35, 0.75]`. */
+  readonly G17: GateStatus;
 }
 
 export type GateStatus = 'pass' | 'fail' | 'skip';

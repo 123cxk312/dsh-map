@@ -1,5 +1,5 @@
 import { dedupeFrames } from './dedupe.ts';
-import { buildCanvas, type CanvasExtent } from './canvas.ts';
+import { assertObservationDensity, buildCanvas, observationDensity, type CanvasExtent } from './canvas.ts';
 import { collectEvidence, type EvidenceResult } from './evidence.ts';
 import { smoothBand } from './collapse.ts';
 import { defaultBudget, repairConnectivity } from './repair.ts';
@@ -12,9 +12,10 @@ import {
 } from './report.ts';
 import { estimateLattice, NATIVE_TILE } from './lattice.ts';
 import { loadFrames } from './frames.ts';
-import { solveGlobalPose, type Offset } from './pose.ts';
+import { solveGlobalPose, type Offset, type RelativePose } from './pose.ts';
 import { classifyVentBrick } from './classify.ts';
 import type { SafeFs } from '../../security/index.ts';
+import { codeToLabel } from './types.ts';
 import type {
   CellEvidence,
   FrameObs,
@@ -86,10 +87,20 @@ export async function interpretFrames(
     minZncc: options.minZncc ?? 0.55,
     maxIterations: 5,
     order: frames,
+    mode: options.poseMode ?? 'anchored',
+    ...(options.aliasPeriod === undefined ? {} : { aliasPeriod: options.aliasPeriod }),
+    ...(options.maxStep === undefined ? {} : { maxStep: options.maxStep }),
+    ...(options.minAnchorScore === undefined ? {} : { minAnchorScore: options.minAnchorScore }),
   });
-  const canvas = buildCanvas(solved.poses.values(), {
-    w: deduped.unique[0]!.width,
-    h: deduped.unique[0]!.height,
+  const footprint = { w: deduped.unique[0]!.width, h: deduped.unique[0]!.height };
+  const canvas = buildCanvas(solved.poses.values(), footprint, {
+    tile,
+    // The bounds are real: a canvas below 60x50 tiles means the poses collapsed, and silently
+    // accepting it is how P2 shipped a 30x21 map needing 19.4 observations per cell. They are
+    // overridable so a caller that *knows* the capture covers a small area can say so, but the
+    // default is to refuse.
+    ...(options.canvasMin === undefined ? {} : { minSize: options.canvasMin }),
+    ...(options.canvasMax === undefined ? {} : { maxSize: options.canvasMax }),
   });
 
   // The phase is searched, not derived from one statistic.
@@ -146,6 +157,18 @@ export async function interpretFrames(
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
 
+  // Observation density: the one check that catches a self-consistent but compressed layout.
+  //
+  // Every other gate here measures agreement between the layout and the measurements, and a
+  // layout that is uniformly wrong by a whole number of tiles agrees with them perfectly. What
+  // it cannot fake is how the observations distribute: 44 frames of 221 cells is 9724
+  // observations, and the ground truth spreads them over 2656 cells (3.66 each). A collapsed
+  // layout piles them into a few hundred (measured 19.4). The count comes from the evidence
+  // itself, so it is independent of the poses that produced it.
+  const observedCounts = evidenceResult.evidence.map((record) => record.obs);
+  const density = observationDensity(observedCounts);
+  assertObservationDensity(density.density, options.maxObservationDensity ?? 8);
+
   // P2: collapse, then repair.
   const smoothed = smoothBand(evidenceResult.grid, evidenceResult.evidence);
   const budget = Math.max(
@@ -183,6 +206,17 @@ export async function interpretFrames(
   const provenance = buildProvenance(repaired.grid, evidenceResult.evidence, repaired.repairs, {
     maxObs: Math.max(1, ...evidenceResult.evidence.map((record) => record.obs)),
   });
+
+  // G17's floor share is over *classified* cells. Counting unknown cells in the denominator
+  // would make the ratio track coverage rather than the layout, and coverage is already G12's
+  // job.
+  const labelCounts = { floor: 0, wall: 0, void: 0, unknown: 0 };
+  for (const code of repaired.grid.labels) {
+    const label = codeToLabel(code);
+    labelCounts[label] += 1;
+  }
+  const classified = labelCounts.floor + labelCounts.wall;
+  const floorShare = classified === 0 ? 0 : labelCounts.floor / classified;
 
   const artefacts = buildReportArtifacts({
     lattice,
@@ -224,6 +258,9 @@ export async function interpretFrames(
       // honest: nothing in this stage can freeze a map or touch a legacy hash.
       lowConfidenceFreeze: undefined,
       legacyHashesUnchanged: options.legacyHashesUnchanged,
+      loopClosureShare: loopClosureShare(solved.edges, lattice.tile),
+      observationDensity: density.density,
+      floorShare,
     }),
   });
 
@@ -317,6 +354,63 @@ export function derivePhase(
     phase: [bx.residue, by.residue],
     spread: Math.max(bx.spread, by.spread),
   };
+}
+
+/**
+ * Gate G15: sample pose cycles and check that their offsets sum to zero.
+ *
+ * A layout can be self-consistent edge by edge and still close no loops, which means the frame
+ * positions were propagated from a spanning tree and the leftover edges were never checked. The
+ * check is a direct statement of what a correct layout must satisfy: going around any cycle and
+ * adding the relative offsets must return to where it started.
+ *
+ * Cycles are found by a deterministic walk — for each frame, for each pair of its neighbours,
+ * look for the direct edge between them — so the same input always samples the same cycles.
+ *
+ * @param edges - kept edges.
+ * @param tile - cell size, so the tolerance scales with the grid.
+ * @returns share of sampled cycles whose residual is at most a fraction of a tile.
+ */
+function loopClosureShare(edges: readonly RelativePose[], tile: number): number {
+  if (edges.length < 3) return 1;
+  const direct = new Map<string, RelativePose>();
+  for (const edge of edges) {
+    direct.set(`${edge.a}:${edge.b}`, edge);
+    direct.set(`${edge.b}:${edge.a}`, {
+      a: edge.b,
+      b: edge.a,
+      offset: [-edge.offset[0], -edge.offset[1]],
+      score: edge.score,
+    });
+  }
+  const adjacency = new Map<number, number[]>();
+  for (const edge of edges) {
+    (adjacency.get(edge.a) ?? adjacency.set(edge.a, []).get(edge.a)!).push(edge.b);
+    (adjacency.get(edge.b) ?? adjacency.set(edge.b, []).get(edge.b)!).push(edge.a);
+  }
+
+  let checked = 0;
+  let closed = 0;
+  const tolerance = Math.max(2, tile / 16);
+  for (const [start, neighbours] of [...adjacency].sort((p, q) => p[0] - q[0])) {
+    const sorted = [...neighbours].sort((p, q) => p - q);
+    for (let i = 0; i < sorted.length; i++) {
+      for (let j = i + 1; j < sorted.length; j++) {
+        const via = sorted[i]!;
+        const end = sorted[j]!;
+        const first = direct.get(`${start}:${via}`);
+        const second = direct.get(`${via}:${end}`);
+        const third = direct.get(`${start}:${end}`);
+        if (first === undefined || second === undefined || third === undefined) continue;
+        // The cycle start -> via -> end -> start must sum to zero.
+        const sumX = first.offset[0] + second.offset[0] - third.offset[0];
+        const sumY = first.offset[1] + second.offset[1] - third.offset[1];
+        checked += 1;
+        if (Math.hypot(sumX, sumY) <= tolerance) closed += 1;
+      }
+    }
+  }
+  return checked === 0 ? 1 : closed / checked;
 }
 
 /**

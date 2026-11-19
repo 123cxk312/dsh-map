@@ -147,6 +147,9 @@ test('the canvas is the union of every footprint', () => {
       [0, 50],
     ],
     { w: 40, h: 40 },
+    // The bounds are about the *capture*, not about this arithmetic, so they are stated
+    // explicitly here rather than inherited from the production defaults.
+    { minSize: { w: 1, h: 1 } },
   );
   assert.deepEqual(canvas.origin, [0, 0]);
   assert.deepEqual(canvas.size, [140, 90]);
@@ -159,6 +162,7 @@ test('the canvas handles negative origins', () => {
       [64, 64],
     ],
     { w: 32, h: 32 },
+    { minSize: { w: 1, h: 1 } },
   );
   assert.deepEqual(canvas.origin, [-32, -16]);
   assert.deepEqual(canvas.size, [128, 112]);

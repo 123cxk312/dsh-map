@@ -473,6 +473,12 @@ export function evaluateGates(input: {
   readonly lowConfidenceFreeze: boolean | undefined;
   /** `undefined` when this stage does not touch the legacy maps. */
   readonly legacyHashesUnchanged: boolean | undefined;
+  /** Share of sampled pose cycles whose offsets sum to zero. */
+  readonly loopClosureShare: number;
+  /** Observations per observed cell. */
+  readonly observationDensity: number;
+  /** Floor cells over floor plus wall cells. */
+  readonly floorShare: number;
 }): InterpretGates {
   // Thresholds are the design document's; they are compared here rather than at each call
   // site so the report and the tests cannot disagree about what "pass" means.
@@ -492,6 +498,14 @@ export function evaluateGates(input: {
     G12: status(input.provenanceComplete),
     G13: optional(input.lowConfidenceFreeze),
     G14: optional(input.legacyHashesUnchanged),
+    // A loop that does not close means the layout contradicts itself; 95% allows for the odd
+    // measurement that landed a pixel off.
+    G15: status(input.loopClosureShare >= 0.95),
+    // Below 1 would mean some observation counted nowhere; above 8 is a collapsed layout.
+    G16: status(input.observationDensity >= 1 && input.observationDensity <= 8),
+    // Measured ground truth is 63% floor (1676 of 2656). A map compressed by aliasing loses
+    // floor cells to conflicts, so its share collapses — P2 measured 14.6%.
+    G17: status(input.floorShare >= 0.35 && input.floorShare <= 0.75),
   };
 }
 

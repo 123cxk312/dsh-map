@@ -944,6 +944,7 @@ test('the report matches the schema and hashes its own artifacts', () => {
     gates: {
       G1: 'pass', G2: 'pass', G3: 'fail', G4: 'pass', G5: 'fail', G6: 'fail', G7: 'fail',
       G8: 'pass', G9: 'pass', G10: 'pass', G11: 'pass', G12: 'pass', G13: 'skip', G14: 'pass',
+      G15: 'pass', G16: 'pass', G17: 'pass',
     },
   });
 
@@ -991,6 +992,7 @@ test('two builds with the same input produce byte-identical artifacts', () => {
       G5: 'fail' as const, G6: 'fail' as const, G7: 'fail' as const, G8: 'pass' as const,
       G9: 'pass' as const, G10: 'pass' as const, G11: 'pass' as const, G12: 'pass' as const,
       G13: 'skip' as const, G14: 'pass' as const,
+      G15: 'pass' as const, G16: 'pass' as const, G17: 'pass' as const,
     },
   };
 
