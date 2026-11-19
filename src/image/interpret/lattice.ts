@@ -13,6 +13,61 @@ import type { FrameObs, Lattice } from './types.ts';
  */
 export const NATIVE_TILE = 32;
 
+/** A frame's content box, when the game window does not fill the file. */
+export interface ContentBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * Find the lit part of a frame.
+ *
+ * One frame of the shipped capture (`s0033.png`) has the game window occupying exactly
+ * 544x416 pixels in the top-left corner of a 1088x832 black canvas. Undoubling it is wrong
+ * — measured on its lit region, the within-block spread is 21.8 against an across-block
+ * spread of 23.5, which is a natural 1:1 image, not a doubled one. Treating the whole
+ * buffer as native is equally wrong: every coordinate past 544 would be black, and those
+ * cells would be recorded as observed `void` when nothing was there at all.
+ *
+ * So the frame is cropped to its lit box instead. The threshold is on luminance alone
+ * (`> 6`) and the box is snapped outward to even coordinates, because the undouble path
+ * expects to work on whole 2x2 blocks.
+ *
+ * @param gray - luminance, row-major.
+ * @param w - width.
+ * @param h - height.
+ * @returns the lit box, or `undefined` when the frame is lit edge to edge.
+ */
+export function contentBox(gray: Uint8Array, w: number, h: number): ContentBox | undefined {
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      if (gray[row + x]! <= 6) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  if (maxX < 0) return undefined;
+  // Nothing to crop when the frame is already edge to edge.
+  if (minX === 0 && minY === 0 && maxX === w - 1 && maxY === h - 1) return undefined;
+
+  const x0 = minX & ~1;
+  const y0 = minY & ~1;
+  const x1 = Math.min(w, (maxX + 2) & ~1);
+  const y1 = Math.min(h, (maxY + 2) & ~1);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 /**
  * Detect whether a frame was saved at 2x nearest-neighbour scale, and undo it.
  *
@@ -23,6 +78,13 @@ export const NATIVE_TILE = 32;
  * Both the stride *and the starting offset* must be even. Starting at an odd coordinate
  * samples the second pixel of a block, whose right neighbour already belongs to the next
  * block — the same frame then reads a within-block spread of 15.7 and looks natural.
+ *
+ * **Dark blocks are excluded, and that is not a detail.** One frame of the shipped capture
+ * (`s0033.png`) has the game window in its top-left corner and pure black everywhere else.
+ * Black is trivially constant inside a block, so counting it drags the within-block mean
+ * toward zero while adding nothing to the across-block mean. Its lit region measures 21.8
+ * within against 23.5 across — a natural 1:1 image — so it is correctly reported as scale
+ * 1 and then cropped to its lit box by {@link contentBox}, not treated as a doubled frame.
  *
  * @param gray - luminance of the file, row-major.
  * @param w - file width in pixels.
@@ -48,13 +110,17 @@ export function detectNativeScale(
       const p01 = gray[y * w + x + 1]!;
       const p10 = gray[(y + 1) * w + x]!;
       const p11 = gray[(y + 1) * w + x + 1]!;
+      // A block with no luminance carries no information about the upscale factor.
+      if (p00 + p01 + p10 + p11 <= 4) continue;
       within += Math.abs(p00 - p01) + Math.abs(p00 - p10) + Math.abs(p00 - p11);
       if (x + 2 < w) across += Math.abs(p00 - gray[y * w + x + 2]!);
       blocks += 1;
     }
   }
 
-  if (blocks === 0) return { scale: 1, native: { w, h } };
+  // Too few lit blocks to decide: report the file as-is rather than guessing `scale: 2`,
+  // which would halve a frame that might not be doubled.
+  if (blocks < 16) return { scale: 1, native: { w, h } };
   const withinMean = within / (blocks * 3);
   const acrossMean = across / blocks;
 

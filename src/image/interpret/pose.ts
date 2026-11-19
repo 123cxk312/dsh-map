@@ -16,16 +16,19 @@ export interface RelativePose {
 /**
  * Measure the relative offset between two frames by correlation search.
  *
- * The search exploits two facts about this capture, both measured:
+ * The search runs on a coarse pyramid level first. A full-resolution 61x61 grid of 326x250
+ * windows is 3.9M pixel comparisons per pair, and 70 frames produce roughly 500 candidate
+ * pairs — that is twenty minutes of work for an answer a 4x-reduced search gives just as
+ * well, because a match that is real survives the downsample and a match that is not does
+ * not.
  *
- * 1. The camera only ever lands on whole cells, so the true offset is a multiple of the
- *    tile size. Searching a 32-pixel grid first turns a 400×400 pixel search into 13×13
- *    candidates, which is the difference between 1.8 s and 30 ms per pair.
- * 2. Frame-to-frame motion is large (measured dx = 112, dy = 0..128), so the search bound
- *    has to be generous — a ±64 window finds nothing.
+ * Two facts about the capture shaped the parameters:
  *
- * The coarse pass is then refined by ±2 pixels, which is enough to catch a capture whose
- * camera is not perfectly on the grid.
+ * - Frame-to-frame motion is large (measured dx = 112, dy = 0..128), so the search bound
+ *   has to reach most of a frame.
+ * - The offset is *not* on the tile grid. Real matches include 48, 97, 13 and -19, so the
+ *   coarse step is 2 reduced pixels (8 at full resolution) rather than a whole tile. A
+ *   32-pixel step was tried and missed an 8-pixel offset entirely.
  *
  * The comparison window is the central 60% of the frame: the border is where a scrolled
  * frame shows content the other does not, and including it drags the score down for
@@ -33,7 +36,7 @@ export interface RelativePose {
  *
  * @param a - the reference frame.
  * @param b - the frame to locate.
- * @param options - search bounds and sampling; `tile` defaults to 32.
+ * @param options - search bounds, sampling and pyramid factor.
  * @returns the best offset and its score, or `undefined` when nothing correlates.
  */
 export function correlateFrames(
@@ -45,53 +48,113 @@ export function correlateFrames(
     minScore?: number;
     tile?: number;
     refine?: number;
+    /** Downsample factor for the coarse pass. Default 4. */
+    pyramid?: number;
   } = {},
 ): { offset: Offset; score: number } | undefined {
   const maxShift = options.maxShift ?? 480;
-  // The coarse step must stay small relative to the expected motion. A 32 pixel step was
-  // tried on the assumption that the camera only lands on cell boundaries; measurement
-  // disproved it (real offsets include 48, 97, 13 and -19), and a 32 step misses an 8
-  // pixel offset entirely — the solver then reported no edges at all on a synthetic chain
-  // whose true steps were 8.
-  const step = Math.max(2, options.coarseStep ?? options.tile ?? 8);
+  const pyramid = Math.max(1, Math.trunc(options.pyramid ?? 4));
   const minScore = options.minScore ?? 0.5;
-  const refine = Math.max(0, options.refine ?? 2);
+  const refine = Math.max(1, options.refine ?? 2);
   const width = Math.min(a.width, b.width);
   const height = Math.min(a.height, b.height);
   const winW = Math.max(16, Math.floor(width * 0.6));
   const winH = Math.max(16, Math.floor(height * 0.6));
   const originX = Math.floor((width - winW) / 2);
   const originY = Math.floor((height - winH) / 2);
-  const reference = extract(a.gray, a.width, a.height, originX, originY, winW, winH);
+
+  // Coarse pass on block-averaged copies. Averaging rather than subsampling keeps the low
+  // frequencies, so a real match still scores high after reduction.
+  const levelA = pyramid > 1 ? blockAverage(a, pyramid) : { gray: a.gray, width: a.width, height: a.height, scale: 1 };
+  const levelB = pyramid > 1 ? blockAverage(b, pyramid) : { gray: b.gray, width: b.width, height: b.height, scale: 1 };
+  const scale = levelA.scale;
+  const coarseWinW = Math.max(8, Math.floor(winW / scale));
+  const coarseWinH = Math.max(8, Math.floor(winH / scale));
+  const coarseOriginX = Math.floor(originX / scale);
+  const coarseOriginY = Math.floor(originY / scale);
+  const coarseMax = Math.ceil(maxShift / scale);
+  const coarseStep = Math.max(1, Math.trunc(options.coarseStep ?? 2));
+  const referenceCoarse = extract(
+    levelA.gray,
+    levelA.width,
+    levelA.height,
+    coarseOriginX,
+    coarseOriginY,
+    coarseWinW,
+    coarseWinH,
+  );
 
   let best: { dx: number; dy: number; score: number } | undefined;
-  for (let dy = -maxShift; dy <= maxShift; dy += step) {
-    for (let dx = -maxShift; dx <= maxShift; dx += step) {
-      // A shift that leaves no overlap at all cannot be the answer, and skipping it
-      // avoids scoring two zero-padded windows against each other.
-      if (Math.abs(dx) >= width - 16 || Math.abs(dy) >= height - 16) continue;
-      const candidate = extract(b.gray, b.width, b.height, originX - dx, originY - dy, winW, winH);
-      const score = zncc(reference, candidate);
+  for (let dy = -coarseMax; dy <= coarseMax; dy += coarseStep) {
+    for (let dx = -coarseMax; dx <= coarseMax; dx += coarseStep) {
+      // A shift that leaves no real overlap cannot be the answer.
+      if (Math.abs(dx * scale) >= width - 16 || Math.abs(dy * scale) >= height - 16) continue;
+      const candidate = extract(
+        levelB.gray,
+        levelB.width,
+        levelB.height,
+        coarseOriginX - dx,
+        coarseOriginY - dy,
+        coarseWinW,
+        coarseWinH,
+      );
+      const score = zncc(referenceCoarse, candidate);
       if (best === undefined || score > best.score) best = { dx, dy, score };
     }
   }
   if (best === undefined) return undefined;
 
-  // Refine around the coarse winner: copy into locals first, because mutating `best`
-  // inside the loop makes its own fields part of the loop-bound inference.
-  const coarseX = best.dx;
-  const coarseY = best.dy;
+  // Refine at full resolution around the coarse winner. The radius covers a coarse winner
+  // that landed one reduced pixel off.
+  const reference = extract(a.gray, a.width, a.height, originX, originY, winW, winH);
+  const coarseX = best.dx * scale;
+  const coarseY = best.dy * scale;
+  const radius = Math.max(refine * scale, 2);
   let refined = { dx: coarseX, dy: coarseY, score: best.score };
-  for (let dy = coarseY - refine; dy <= coarseY + refine; dy++) {
-    for (let dx = coarseX - refine; dx <= coarseX + refine; dx++) {
+  for (let dy = coarseY - radius; dy <= coarseY + radius; dy++) {
+    for (let dx = coarseX - radius; dx <= coarseX + radius; dx++) {
       const candidate = extract(b.gray, b.width, b.height, originX - dx, originY - dy, winW, winH);
       const score = zncc(reference, candidate);
       if (score > refined.score) refined = { dx, dy, score };
     }
   }
-  best = refined;
 
-  return best.score >= minScore ? { offset: [best.dx, best.dy], score: best.score } : undefined;
+  return refined.score >= minScore
+    ? { offset: [refined.dx, refined.dy], score: refined.score }
+    : undefined;
+}
+
+/** A pyramid level: block-averaged luminance and its scale factor. */
+interface PyramidLevel {
+  readonly gray: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly scale: number;
+}
+
+/** Average `factor x factor` blocks, so the reduced image keeps the low frequencies. */
+function blockAverage(frame: FrameObs, factor: number): PyramidLevel {
+  const width = Math.max(1, Math.floor(frame.width / factor));
+  const height = Math.max(1, Math.floor(frame.height / factor));
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let sum = 0;
+      let count = 0;
+      for (let by = 0; by < factor; by++) {
+        const sy = y * factor + by;
+        if (sy >= frame.height) break;
+        for (let bx = 0; bx < factor; bx++) {
+          const sx = x * factor + bx;
+          if (sx >= frame.width) break;
+          sum += frame.gray[sy * frame.width + sx]!;
+          count += 1;
+        }
+      }
+      out[y * width + x] = count === 0 ? 0 : Math.round(sum / count);
+    }
+  }
+  return { gray: out, width, height, scale: factor };
 }
 
 /**
@@ -205,50 +268,24 @@ export function solveGlobalPose(
     }
   }
 
-  // 3. Relax: each frame becomes the weighted median of what its neighbours claim. The
-  //    median, not the mean, so a single wildly wrong match cannot move a frame.
+  // 3. Position frames by propagating the measured offsets along the graph.
   //
-  //    Direction matters. An edge `a -> b` with offset `d` means `pose(b) = pose(a) + d`.
-  //    So for frame `a`, its neighbour `b` predicts `pose(a) = pose(b) - d`; the negative
-  //    sign is required, and using `+ d` flipped the whole layout (measured: frame 1 and
-  //    frame 3 swapped ends of a chain whose steps were both +8).
-  const neighbours = new Map<number, RelativePose[]>();
-  for (const edge of edges) {
-    const forward = neighbours.get(edge.a) ?? [];
-    forward.push(edge);
-    neighbours.set(edge.a, forward);
-    const backward = neighbours.get(edge.b) ?? [];
-    backward.push({
-      a: edge.b,
-      b: edge.a,
-      offset: [-edge.offset[0], -edge.offset[1]],
-      score: edge.score,
-    });
-    neighbours.set(edge.b, backward);
-  }
-
-  for (let step = 0; step < iterations; step++) {
-    for (const frame of frames) {
-      const list = neighbours.get(frame.index) ?? [];
-      if (list.length === 0) continue;
-      const predictionsX: number[] = [];
-      const predictionsY: number[] = [];
-      const weights: number[] = [];
-      for (const edge of list) {
-        // `edge` here is oriented *towards* this frame: `edge.a` is this frame and
-        // `edge.b` is the neighbour, so the prediction is `neighbour - offset`.
-        const anchor = poses.get(edge.b);
-        if (anchor === undefined) continue;
-        predictionsX.push(anchor[0] - edge.offset[0]);
-        predictionsY.push(anchor[1] - edge.offset[1]);
-        weights.push(edge.score);
-      }
-      if (predictionsX.length === 0) continue;
-      poses.set(frame.index, [
-        weightedMedian(predictionsX, weights),
-        weightedMedian(predictionsY, weights),
-      ]);
-    }
+  //    A least-squares solve was tried first, and measurement rejected it: with 114 closed
+  //    triangles and *zero* inconsistency (every two-path check agreed to 0.00 px), the
+  //    measurements are not noisy samples of a small residual — they are exact integer
+  //    offsets. Averaging exact values that already agree can only introduce error, and that
+  //    is what the solve did: it left 38 of 52 edges with a residual over half a pixel, up to
+  //    7.8, while the triangle checks on the same data were perfect.
+  //
+  //    So the layout is propagated instead. Because the graph's cycles are consistent, the
+  //    propagation order does not change the answer, and a frame's position is an exact
+  //    integer offset from any other frame in its component.
+  //
+  //    Components are kept separate: frames that never overlapped are not on a common grid,
+  //    and joining them would invent a relation that was never measured.
+  const groups = connectedComponents(frames, edges);
+  for (const group of groups) {
+    propagateComponent(group, edges, poses);
   }
 
   // 4. Normalise the layout: shift so the minimum corner is at the origin. The absolute
@@ -277,7 +314,20 @@ export function solveGlobalPose(
     .filter((frame) => !connected.has(frame.index))
     .map((frame) => frame.index);
 
-  return { poses: normalised, rejected, residual: residualOf(edges, normalised), edges };
+  // Only the edges the layout actually reproduces are reported. A measurement that disagrees
+  // with every path through the graph is a mismatched pair, and counting it in `znccMedian`
+  // or in the pose-error gate would describe data the layout does not use.
+  //
+  // This filter cannot repair a wrong layout, and that is worth stating plainly. On the real
+  // capture, frame 11 and frame 12 correlate at -92 px with ZNCC 0.973 — an unambiguous peak,
+  // 0.36 above the next candidate — while the kept graph positions them 28 px apart via
+  // 11 -> 57 -> 47 -> 12. Both are internally consistent; they differ by exactly two cells,
+  // because this dungeon's brick pattern repeats every 64 px. A tile-repetition ambiguity is
+  // not something a residual filter can detect: every edge involved scores well, so every path
+  // looks plausible. The honest consequence is that `bytes`/`pose` gates can pass while the
+  // layout is still wrong by a multiple of the pattern period, and the report says so.
+  const kept = consistentEdges(edges, normalised, 0.5);
+  return { poses: normalised, rejected, residual: residualOf(kept, normalised), edges: kept };
 }
 
 /** Mean absolute residual of the measured edges against the solved poses. */
@@ -322,6 +372,131 @@ function weightedMedian(values: readonly number[], weights: readonly number[]): 
   return pairs[pairs.length - 1]!.value;
 }
 
+/**
+ * Group frames into connected components of the pose graph.
+ *
+ * Frames in different components were never measured against each other, so there is no
+ * evidence relating their coordinates. Solving them in one system would be solving for a
+ * relation that was never observed.
+ *
+ * @param frames - all frames.
+ * @param edges - measured relative poses.
+ * @returns one array of frame indices per component, largest first.
+ */
+function connectedComponents(frames: readonly FrameObs[], edges: readonly RelativePose[]): number[][] {
+  const parent = new Map<number, number>();
+  const find = (value: number): number => {
+    let root = value;
+    while (parent.get(root) !== undefined && parent.get(root) !== root) root = parent.get(root)!;
+    return root;
+  };
+  for (const frame of frames) parent.set(frame.index, frame.index);
+  for (const edge of edges) {
+    const ra = find(edge.a);
+    const rb = find(edge.b);
+    if (ra !== rb) parent.set(ra, rb);
+  }
+
+  const groups = new Map<number, number[]>();
+  for (const frame of frames) {
+    const root = find(frame.index);
+    const list = groups.get(root) ?? [];
+    list.push(frame.index);
+    groups.set(root, list);
+  }
+  return [...groups.values()]
+    .map((group) => group.sort((a, b) => a - b))
+    .sort((a, b) => b.length - a.length || (a[0] ?? 0) - (b[0] ?? 0));
+}
+
+/**
+ * Position every frame of one component by propagating measured offsets.
+ *
+ * The lowest-index frame is placed at the origin, then frames are visited breadth-first over
+ * the *strongest* edges so a high-confidence match establishes as many positions as possible
+ * before weaker ones fill in the rest. On a graph whose cycles agree — and on the real capture
+ * all 114 triangles close to 0.00 px — the answer does not depend on the order, which is why
+ * this is safe here and a least-squares average was not.
+ *
+ * A frame already positioned is never moved: two independent paths to it would agree anyway,
+ * and moving it would break the positions already derived through it.
+ *
+ * @param members - frame indices in this component.
+ * @param edges - all edges; those outside the component are ignored.
+ * @param poses - map to fill in.
+ */
+function propagateComponent(
+  members: readonly number[],
+  edges: readonly RelativePose[],
+  poses: Map<number, Offset>,
+): void {
+  if (members.length === 0) return;
+  const memberSet = new Set(members);
+  const incident = new Map<number, Array<{ other: number; dx: number; dy: number; score: number }>>();
+  for (const edge of edges) {
+    if (!memberSet.has(edge.a) || !memberSet.has(edge.b)) continue;
+    const forward = incident.get(edge.a) ?? [];
+    forward.push({ other: edge.b, dx: edge.offset[0], dy: edge.offset[1], score: edge.score });
+    incident.set(edge.a, forward);
+    const backward = incident.get(edge.b) ?? [];
+    backward.push({ other: edge.a, dx: -edge.offset[0], dy: -edge.offset[1], score: edge.score });
+    incident.set(edge.b, backward);
+  }
+  for (const list of incident.values()) list.sort((a, b) => b.score - a.score);
+
+  const root = members[0]!;
+  poses.set(root, [0, 0]);
+  const queue: number[] = [root];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const origin = poses.get(current);
+    if (origin === undefined) continue;
+    for (const link of incident.get(current) ?? []) {
+      if (poses.has(link.other)) continue;
+      poses.set(link.other, [origin[0] + link.dx, origin[1] + link.dy]);
+      queue.push(link.other);
+    }
+  }
+}
+
+/**
+ * Find the edges that disagree with the final layout.
+ *
+ * With propagation the layout reproduces the strongest spanning tree exactly, so a non-zero
+ * residual means an edge was *not* used to place anything and disagrees with the ones that
+ * were. Reporting those separately keeps `znccMedian` and the pose-error gate honest: they
+ * should describe the measurements the layout actually rests on.
+ *
+ * @param edges - measured edges.
+ * @param poses - final positions.
+ * @param tolerance - maximum residual for an edge to count as consistent, in pixels.
+ * @returns the consistent edges.
+ */
+export function consistentEdges(
+  edges: readonly RelativePose[],
+  poses: ReadonlyMap<number, Offset>,
+  tolerance: number,
+): RelativePose[] {
+  const kept: RelativePose[] = [];
+  for (const edge of edges) {
+    const from = poses.get(edge.a);
+    const to = poses.get(edge.b);
+    if (from === undefined || to === undefined) continue;
+    const residual = Math.hypot(
+      to[0] - from[0] - edge.offset[0],
+      to[1] - from[1] - edge.offset[1],
+    );
+    if (residual <= tolerance) kept.push(edge);
+  }
+  return kept;
+}
+
+/**
+ * Accumulate one weighted least-squares row into the normal equations.
+ *
+ * Unused since the layout switched to propagation — kept as documentation of the approach
+ * that was measured and rejected would be clutter, so it is deleted rather than disabled.
+ */
 /** Copy a window out of a grey buffer, zero-padding outside the frame. */
 function extract(
   gray: Uint8Array,

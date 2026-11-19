@@ -1,18 +1,22 @@
 import { basename, join } from 'node:path';
 import type { SafeFs } from '../../security/index.ts';
 import { listImages, loadRgb } from '../io.ts';
-import { detectNativeScale, undouble } from './lattice.ts';
+import { contentBox, detectNativeScale, undouble } from './lattice.ts';
 import type { FrameObs } from './types.ts';
 
 /**
  * Load the capture directory and normalise every frame to native resolution.
  *
- * Two things happen here and nowhere else:
+ * Three things happen here and nowhere else:
  *
- * 1. The 2x nearest-neighbour scale is detected per frame rather than assumed, and the
+ * 1. A frame whose game window occupies only part of the file is cropped to its lit box
+ *    first. One frame of the shipped capture is a 544x416 native image in the top-left
+ *    corner of a 1088x832 black canvas; without the crop its right and bottom halves would
+ *    be sampled as observed `void` cells that were never on screen.
+ * 2. The 2x nearest-neighbour scale is detected per frame rather than assumed, and the
  *    frame is undoubled by taking the top-left pixel of each block. Averaging would blur
  *    the very seam the lattice depends on.
- * 2. `gray` and `rgb` are produced at the same native size, so a later stage cannot
+ * 3. `gray` and `rgb` are produced at the same native size, so a later stage cannot
  *    accidentally index a native coordinate into a doubled buffer. That mismatch is the
  *    "two units" fault in its most literal form.
  *
@@ -35,14 +39,27 @@ export async function loadFrames(
     const image = await loadRgb(path, {
       ...(options.safeFs === undefined ? {} : { safeFs: options.safeFs }),
     });
-    const fileGray = toGrayNative(image.width, image.height, image.data);
-    const detected = detectNativeScale(fileGray, image.width, image.height);
+    let fileGray = toGrayNative(image.width, image.height, image.data);
+    let fileWidth = image.width;
+    let fileHeight = image.height;
+    let fileRgb = image.data;
+
+    const box = contentBox(fileGray, image.width, image.height);
+    if (box !== undefined) {
+      const cropped = cropRgb(fileRgb, fileWidth, box);
+      fileRgb = cropped.rgb;
+      fileWidth = box.w;
+      fileHeight = box.h;
+      fileGray = toGrayNative(fileWidth, fileHeight, fileRgb);
+    }
+
+    const detected = detectNativeScale(fileGray, fileWidth, fileHeight);
     const native = detected.scale === 2
       ? {
-          ...undouble(fileGray, image.width, image.height),
-          rgb: undoubleRgb(image.data, image.width, image.height),
+          ...undouble(fileGray, fileWidth, fileHeight),
+          rgb: undoubleRgb(fileRgb, fileWidth, fileHeight),
         }
-      : { gray: fileGray, w: image.width, h: image.height, rgb: image.data };
+      : { gray: fileGray, w: fileWidth, h: fileHeight, rgb: fileRgb };
 
     frames.push({
       index: index + 1,
@@ -56,6 +73,20 @@ export async function loadFrames(
   }
 
   return frames;
+}
+
+/** Copy a sub-rectangle out of an RGB buffer. */
+function cropRgb(
+  rgb: Buffer,
+  sourceWidth: number,
+  box: { x: number; y: number; w: number; h: number },
+): { rgb: Buffer } {
+  const out = Buffer.allocUnsafe(box.w * box.h * 3);
+  for (let y = 0; y < box.h; y++) {
+    const source = ((box.y + y) * sourceWidth + box.x) * 3;
+    rgb.copy(out, y * box.w * 3, source, source + box.w * 3);
+  }
+  return { rgb: out };
 }
 
 /** Rec. 601 luminance, one byte per pixel. */

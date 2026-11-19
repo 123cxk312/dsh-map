@@ -65,24 +65,75 @@ export interface Lattice {
 export type CellLabel = 'void' | 'floor' | 'wall' | 'unknown';
 
 /**
+ * Numeric codes used inside `LabelGrid`.
+ *
+ * The grid is a `Uint8Array`, so a label has to be a byte. Keeping the mapping here
+ * means the repair pass, the report and the grid writer cannot drift apart.
+ */
+export const LABEL_CODE: Readonly<Record<CellLabel, number>> = {
+  void: 0,
+  floor: 1,
+  wall: 2,
+  unknown: 3,
+};
+
+/** Inverse of `LABEL_CODE`, indexed by code. */
+export const CODE_LABEL: readonly CellLabel[] = ['void', 'floor', 'wall', 'unknown'];
+
+/** One character per cell in `grid.txt`; `.` floor, `#` wall, `~` void, `?` unknown. */
+export const GRID_CHAR: Readonly<Record<CellLabel, string>> = {
+  void: '~',
+  floor: '.',
+  wall: '#',
+  unknown: '?',
+};
+
+/** Encode a label as the byte stored in a `LabelGrid`. */
+export function labelToCode(label: CellLabel): number {
+  return LABEL_CODE[label];
+}
+
+/** Decode a byte from a `LabelGrid`; an out-of-range byte reads as `unknown`. */
+export function codeToLabel(code: number): CellLabel {
+  return CODE_LABEL[code] ?? 'unknown';
+}
+
+/**
  * One cell's evidence, accumulated over every frame that saw it.
  *
  * `agreement` is the share of observations agreeing with the winning label, so a cell
  * seen twice with one vote each way has agreement 0.5 — not a 50/50 tie that silently
  * picks a side.
+ *
+ * Beyond the fields named in the design document's §5 contract, this carries `abstain`
+ * and the per-label frame lists. Both are additions the data forced:
+ *
+ * - `votes` has no bucket for "observed, but the verdict fell in the dead band". Without
+ *   `abstain`, three observations that all abstained would read as `agreement = 0/0` and a
+ *   single floor vote beside two abstentions would read as perfect agreement — which is
+ *   exactly the case D10's `obs < 2 || agreement < 0.8` gate exists to catch.
+ * - The repair pass may only flip a cell that at least two frames argued against. That is
+ *   a count of *frames*, not of weight, and `RepairRecord.objection_frames` has to name
+ *   them, so the frame indices per label are kept rather than only their weights.
  */
 export interface CellEvidence {
   /** How many frames observed this cell. */
   readonly obs: number;
   /** Weighted votes per label. */
   readonly votes: Readonly<Record<Exclude<CellLabel, 'unknown'>, number>>;
-  /** 0..1: winning weight divided by total weight. */
+  /** Weighted observations whose verdict supported no label (the dead band). */
+  readonly abstain: number;
+  /** 0..1: winning weight divided by total weight, abstentions included. */
   readonly agreement: number;
   readonly label: CellLabel;
-  /** 0..1: confidence in `label`. */
+  /** 0..1: `agreement` scaled by how strongly the frames supported their own verdicts. */
   readonly confidence: number;
   /** 1-based frame indices that observed the cell, ascending. */
   readonly frames: readonly number[];
+  /** Frames whose verdict was `floor`. */
+  readonly floor_frames: readonly number[];
+  /** Frames whose verdict was `wall`. */
+  readonly wall_frames: readonly number[];
 }
 
 /** A dense label grid, indexed `y * width + x`. */
@@ -125,6 +176,21 @@ export interface RepairRecord {
   readonly to: 'floor';
   readonly cost: number;
   readonly objection_frames: readonly number[];
+}
+
+/** How the run went, for the report and for the CLI's exit code. */
+export interface RepairOutcome {
+  readonly grid: LabelGrid;
+  readonly repairs: readonly RepairRecord[];
+  /** Cell groups that could not be joined inside the budget, as `[x, y]` pairs. */
+  readonly unresolved: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
+  /** Connected components of floor cells before and after repair. */
+  readonly componentsBefore: number;
+  readonly componentsAfter: number;
+  /** Share of floor cells belonging to the largest component after repair. */
+  readonly largestShare: number;
+  /** Cells the budget allowed but which no safe flip could reach. */
+  readonly budgetLeft: number;
 }
 
 /** Options for one interpretation run. */
