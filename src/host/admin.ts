@@ -261,7 +261,7 @@ export class MapAdmin {
   constructor(store: MapStore, options: MapAdminOptions = {}) {
     this.store = store;
     this.rootLabel = options.rootLabel ?? '.dsh/dsh-map/maps';
-    this.version = options.version ?? '0.1.0';
+    this.version = options.version ?? '0.2.0';
     this.initialMode = options.mode ?? 'lite';
   }
 

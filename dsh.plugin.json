@@ -1,7 +1,7 @@
 {
   "name": "dsh-map",
   "description": "2D map database + navigation for DSH",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "entry": {
     "name": "dsh-map",
     "inject": ["tools", "systemPrompt"]

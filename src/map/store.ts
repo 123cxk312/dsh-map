@@ -261,7 +261,7 @@ interface VisualArtifacts {
 }
 
 const TOOL_NAME = 'dsh-map';
-const TOOL_VERSION = '0.1.0';
+const TOOL_VERSION = '0.2.0';
 const CHUNK_DIR = 'chunks';
 /** Snapshot schema. Fixed on purpose: readers of old snapshots must not follow `schema.ts` as it evolves. */
 const VERSION_SNAPSHOT_SCHEMA = 'dsh-map/version/1';

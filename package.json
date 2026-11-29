@@ -1,12 +1,33 @@
 {
   "name": "dsh-map",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "license": "Apache-2.0",
+  "author": "刘东岭",
   "publishConfig": { "access": "public" },
   "type": "module",
   "engines": {
-    "node": ">=22.15"
+    "node": ">=24.0.0"
   },
   "description": "2D map database for DSH: BASE + VAR + DYN WorldSnapshot, append-only LOG, map/nav tools and mapforge CLI",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/123cxk312/dsh-map.git"
+  },
+  "homepage": "https://github.com/123cxk312/dsh-map#readme",
+  "bugs": {
+    "url": "https://github.com/123cxk312/dsh-map/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-map",
+    "2d-map",
+    "tilemap",
+    "pathfinding",
+    "navigation",
+    "rpg-maker",
+    "world-model",
+    "ai-agent"
+  ],
   "main": "./lib/plugin.js",
   "exports": {
     ".": "./lib/plugin.js",
