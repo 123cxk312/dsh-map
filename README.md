@@ -610,7 +610,7 @@ Host 侧暴露为 Typert Remote 命名空间 `mapAdmin`，走**显式 strict 注
 
 ```powershell
 # 验证 Host 是否真的暴露了端点（无需浏览器）
-$env:DSH_HOME='D:\opencode\MAP\.dsh-dev'
+$env:DSH_HOME = "$PWD\.dsh-dev"
 dsh --profile web --no-open
 # 启动日志后访问 http://127.0.0.1:<port>/?token=...
 # 设置 → 地图
