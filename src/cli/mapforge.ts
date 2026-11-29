@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { DynActor, DynState } from '../core/hash/types.ts';
 import { createSafeFs, resolveSecurityConfig } from '../security/index.ts';
 import type { RootGrant, SafeFs } from '../security/index.ts';
@@ -98,11 +98,17 @@ import {
   verifyMapSet,
   writeMapSetManifest,
 } from '../map/manifest.ts';
-import type { BaseMap, LoadedMap, Pos } from '../map/types.ts';
+import type { BaseMap, FreezeAuthorization, LoadedMap, Pos } from '../map/types.ts';
+import { refreshMapSetAfterFreeze } from '../map/mapset-refresh.ts';
+import { mapSetPath } from '../map/manifest-store.ts';
 import { formatIssues, validateBase } from '../map/validate.ts';
 import { buildVisionMapFromVideo } from '../vision/index.ts';
 import type { CropSpec, OriginSpec, TileLabel, TileSize, VisionConfig } from '../vision/types.ts';
 import { buildImageMap, parseCharacterSeeds } from '../image/build.ts';
+import { interpretFrames } from '../image/interpret/pipeline.ts';
+import { writeInterpretReport } from '../image/interpret/report.ts';
+import { emitBase } from '../image/interpret/emit-base.ts';
+import { checkWriteTargets } from './write-base-guard.ts';
 
 const HELP = `mapforge - dsh-map BASE tool
 
@@ -117,7 +123,7 @@ Usage:
                        [--name S] [--game S] [--tile auto|N]
                        [--characters "C1:player:7,6;C2:npc:screen:510,447"]
                        [--no-characters] [--no-crop] [--dedup 0|50-100] [--source-scale N]
-                       [--max-shift N] [--out DIR]
+                       [--max-shift N] [--freeze] [--out DIR]
 
   mapforge vision <video> --id <id> [--name S] [--game S]
                       [--crop WxH+X+Y] [--tile WxH] [--origin X,Y]
@@ -127,6 +133,10 @@ Usage:
                       [--ffmpeg PATH] [--freeze] [--no-preview] [--out DIR]
 
   mapforge calibrate <id> [--all] [--dry-run] [--out DIR]
+  mapforge interpret <dir> [--id S] [--tile N] [--dedupe] [--out DIR] [--json] [--report-on-refused]
+                        [--write-base --maps-root DIR [--replace] [--name S] [--game S]]
+                        (report goes to --out; --write-base stores a BASE under --maps-root, which is
+                         required and must be outside this repository — including its maps/ subdirs)
   mapforge migrate-layout <id> [--all] [--game ID] [--game-name S] [--out DIR]
   mapforge derive <id> [--all] [--out DIR]
   mapforge finalize <id> [--all] [--out DIR]
@@ -177,7 +187,9 @@ mapforge log repair <map_id> [--apply] [--json] [--out DIR]
   mapforge manifest verify [--set ID] [--manifest PATH] [--json] [--out DIR]
   mapforge rehash <id> [--all] [--dry-run] [--out DIR]
   mapforge validate <id> [--out DIR]
-  mapforge freeze <id> [--by S] [--out DIR]
+  mapforge freeze <id> [--by S] [--allow-low-confidence] [--allow-unresolved]
+                     [--allow-limited-coverage] [--out DIR]
+                     (freezing rebuilds <out>/mapset.json so manifest verify stays valid)
   mapforge view <id> [--view top_down|isometric|hex|side_view|grid_fp|point_click] [--scale N] [--padding N]
                        [--from REF --to REF] [--at T] [--svg|--json] [--out DIR]
   mapforge viewer <id> [--view ID] [--scale N] [--padding N] [--from REF --to REF] [--at T] [--out DIR]
@@ -306,7 +318,11 @@ function buildCliSafeFs(
     storeRoot: outDir,
     mode: 'strict',
     inputRoots: readRoots,
-    audit: { enabled: false },
+    // The audit sink is on for `freeze`, because a `--allow-*` bypass there is a security decision
+    // someone has to be able to find later. Other commands keep it off so a routine build does not
+    // grow a log. The sink appends through Node directly, which is why the `.audit/**` deny rule —
+    // which exists to stop the *store* from reading or writing that directory — does not block it.
+    audit: values.audit === true ? { enabled: true } : { enabled: false },
   });
   return createSafeFs({
     ...base,
@@ -323,6 +339,55 @@ function printMap(base: BaseMap): void {
   console.log(
     `MAP ${base.id} v${base.version} ${base.meta.status} ${base.coord.size[0]}x${base.coord.size[1]} hash=${base.hash}`,
   );
+}
+
+/**
+ * Freeze a map and, right after it, rebuild the mapset index.
+ *
+ * The two steps are one user-visible operation: a freeze changes the map's `status`, `hashes.freeze` and
+ * `hashes.files`, so an index built before it fails `manifest verify` from then on. The rebuild is here,
+ * in the caller, because doing it inside `store.freeze()` deadlocks on the store's per-id lock.
+ *
+ * @param store - the store holding the map.
+ * @param id - map id.
+ * @param values - parsed CLI flags, for the `--allow-*` options and `--by`.
+ * @param authorization - which channel authorised this freeze; a literal at each call site, never a flag.
+ */
+async function printFrozen(
+  store: MapStore,
+  id: string,
+  values: Record<string, unknown>,
+  authorization: FreezeAuthorization,
+): Promise<void> {
+  printMap(
+    await store.freeze(id, str(values.by) ?? 'mapforge', {
+      allowLowConfidence: values['allow-low-confidence'] === true,
+      allowUnresolved: values['allow-unresolved'] === true,
+      allowLimitedCoverage: values['allow-limited-coverage'] === true,
+      authorization,
+    }),
+  );
+  await reportMapSetRefresh(store, id);
+}
+
+/**
+ * Rebuild the mapset index and print what happened.
+ *
+ * A failure is a warning, never an error: the map is already `completed` and retrying the freeze can only
+ * fail with `ALREADY_FROZEN`. The stale index is recoverable and visible through `manifest verify`.
+ */
+async function reportMapSetRefresh(store: MapStore, id: string): Promise<void> {
+  const result = await refreshMapSetAfterFreeze(store, id);
+  if (result.status === 'rebuilt') {
+    console.log(`MAPSET ${result.set_id ?? 'default'} maps=${String(result.maps ?? 0)} set=${result.set_hash ?? 'none'}`);
+    console.log(`WROTE ${mapSetPath(store, result.set_id ?? 'default')}`);
+    return;
+  }
+  if (result.status === 'skipped') {
+    console.log(`W MAPSET_MAP_NOT_IN_SET: ${result.message ?? ''}`);
+    return;
+  }
+  console.error(`W ${result.code ?? 'MAPSET_REFRESH_FAILED'}: ${result.message ?? ''}`);
 }
 
 async function listMapIds(store: MapStore): Promise<string[]> {
@@ -1708,6 +1773,14 @@ async function main(): Promise<void> {
       'no-characters': { type: 'boolean' },
       'no-crop': { type: 'boolean' },
       dedup: { type: 'string' },
+      dedupe: { type: 'boolean' },
+      'report-on-refused': { type: 'boolean' },
+      'write-base': { type: 'boolean' },
+      'maps-root': { type: 'string' },
+      replace: { type: 'boolean' },
+      'allow-low-confidence': { type: 'boolean' },
+      'allow-unresolved': { type: 'boolean' },
+      'allow-limited-coverage': { type: 'boolean' },
       'source-scale': { type: 'string' },
       freeze: { type: 'boolean' },
       by: { type: 'string' },
@@ -1796,7 +1869,12 @@ async function main(): Promise<void> {
   }
   const outDir = str(values.out) ?? 'maps';
   const store = new MapStore(outDir, {
-    safeFs: buildCliSafeFs(outDir, values, explicitInputFor(command, positionals)),
+    // `freeze` always records its decisions: a bypass there is a security event, not a routine write.
+    safeFs: buildCliSafeFs(
+      outDir,
+      command === 'freeze' ? { ...values, audit: true } : values,
+      explicitInputFor(command, positionals),
+    ),
   });
 
   if (command === 'dyn') {
@@ -2086,7 +2164,7 @@ async function main(): Promise<void> {
     printMap(saved);
     for (const warning of result.warnings) console.log(`W ${warning}`);
     if (values.freeze) {
-      printMap(await store.freeze(id));
+      await printFrozen(store, id, values as Record<string, unknown>, 'cli-pipeline');
     }
     return;
   }
@@ -2121,7 +2199,7 @@ async function main(): Promise<void> {
     printMap(saved);
     for (const warning of result.warnings) console.log(`W ${warning}`);
     if (values.freeze) {
-      printMap(await store.freeze(id));
+      await printFrozen(store, id, values as Record<string, unknown>, 'cli-pipeline');
     }
     return;
   }
@@ -2173,6 +2251,11 @@ async function main(): Promise<void> {
         : `DYN ${player.id} pos=${player.pos[0]},${player.pos[1]} hash=${result.dyn?.dyn_hash ?? 'none'}`,
     );
     for (const warning of result.warnings) console.log(`W ${warning}`);
+    // `build-image` was the one `--freeze` path that never read its own flag: the command returned here and
+    // the map stayed a draft, so a pipeline that asked for a frozen map silently got an editable one.
+    if (values.freeze === true) {
+      await printFrozen(store, id, values as Record<string, unknown>, 'cli-pipeline');
+    }
     return;
   }
 
@@ -2255,7 +2338,7 @@ async function main(): Promise<void> {
     console.log(
       `VISION ${saved.coord.size[0]}x${saved.coord.size[1]} solid=${result.summary.solidTiles} unknown=${result.summary.unknownTiles} platforms=${result.summary.platforms} pipes=${result.summary.pipes} jumps=${result.summary.jumpLinks} flagpole=${result.summary.flagpole?.detected ? 'yes' : 'no'} time=${Math.round(elapsedMs)}ms`,
     );
-    if (values.freeze) printMap(await store.freeze(id));
+    if (values.freeze) await printFrozen(store, id, values as Record<string, unknown>, 'cli-pipeline');
     return;
   }
 
@@ -2486,7 +2569,7 @@ async function main(): Promise<void> {
 
   if (command === 'freeze') {
     const id = requirePositional(positionals, 1, 'map id');
-    printMap(await store.freeze(id, str(values.by) ?? 'mapforge'));
+    await printFrozen(store, id, values as Record<string, unknown>, 'cli-explicit');
     return;
   }
 
@@ -2652,6 +2735,139 @@ async function main(): Promise<void> {
       console.log(
         `${map.id} v${map.version} ${map.status} ${map.size[0]}x${map.size[1]} ${map.name}`,
       );
+    }
+    return;
+  }
+
+  if (command === 'interpret') {
+    // P2/P2.5 write artifacts to a scratch directory and never touch `maps/`. P4 adds `--write-base`,
+    // which is the one path that stores a map — and it only accepts an `_interpret_` id, so a script
+    // cannot overwrite `maps/rpg_dungeon_2` by accident while this pipeline is under verification.
+    const inputDir = positionals[1];
+    if (inputDir === undefined) {
+      console.error('E INTERPRET_NO_INPUT: mapforge interpret <dir> [--id S] [--tile N] [--dedupe] [--out DIR] [--json] [--report-on-refused] [--write-base] [--name S] [--game S]');
+      process.exitCode = 1;
+      return;
+    }
+    const reportOnRefused = values['report-on-refused'] === true;
+    const tileArg = str(values.tile);
+    const tile = tileArg === undefined ? 32 : Number.parseInt(tileArg, 10);
+    if (!Number.isFinite(tile) || tile <= 0) {
+      console.error(`E INTERPRET_BAD_TILE: --tile must be a positive integer, got ${JSON.stringify(tileArg)}`);
+      process.exitCode = 1;
+      return;
+    }
+
+    const writeBase = values['write-base'] === true;
+    const baseId = str(values.id);
+    if (writeBase && baseId === undefined) {
+      console.error('E INTERPRET_NO_ID: --write-base requires --id');
+      process.exitCode = 1;
+      return;
+    }
+    if (writeBase && baseId !== undefined && !baseId.startsWith('_interpret_')) {
+      console.error(
+        `E INTERPRET_ID_PREFIX: --write-base only writes ids beginning with "_interpret_" while the ` +
+          `pipeline is under verification (got ${JSON.stringify(baseId)}). ` +
+          `Next: pass --id _interpret_<something>`,
+      );
+      process.exitCode = 1;
+      return;
+    }
+
+    // Both write roots are decided before any frame is read. Runs after the id checks so an id typo
+    // reports INTERPRET_ID_PREFIX rather than a path error.
+    const targets = checkWriteTargets({
+      writeBase,
+      mapsRoot: str(values['maps-root']),
+      out: str(values.out),
+      cwd: process.cwd(),
+    });
+    if (!targets.ok) {
+      console.error(`E ${targets.code}: ${targets.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    const target = targets.out;
+
+    const safeFs = createSafeFs({
+      ...resolveSecurityConfig({
+        storeRoot: target,
+        mode: 'strict',
+        inputRoots: [inputDir],
+        audit: { enabled: false },
+      }),
+    });
+
+    const started = Date.now();
+    try {
+      const run = await interpretFrames({
+        inputDir,
+        tile,
+        dedupe: values.dedupe === true,
+        safeFs,
+        onRefused: reportOnRefused ? 'report' : 'throw',
+        // The only path that needs a texture layer pays for it here, while the frame buffers are alive.
+        textures: writeBase,
+      });
+      const written = await writeInterpretReport(target, run.artifacts, { safeFs });
+      console.log(
+        `INTERPRET ${run.grid.width}x${run.grid.height} cells=${run.grid.width * run.grid.height} frames=${run.report.extent.frames_placed}/${run.report.extent.frames_total} covered=${(run.report.extent.covered_ratio * 100).toFixed(1)}% ${((Date.now() - started) / 1000).toFixed(1)}s`,
+      );
+      if (run.refused !== undefined) {
+        console.log(`REFUSED ${run.refused.reason}: ${run.refused.measured.w.toFixed(1)}x${run.refused.measured.h.toFixed(1)} tiles, density ${run.refused.density.toFixed(2)}`);
+      }
+      console.log(`WROTE ${written.gridPath}`);
+      console.log(`WROTE ${written.reportPath}`);
+      console.log(`WROTE ${written.provenancePath}`);
+
+      if (writeBase && baseId !== undefined) {
+        // A refused layout must never become a stored map, whatever the flags say.
+        if (run.refused !== undefined) {
+          console.error(
+            `E INTERPRET_REFUSED: refusing to write BASE ${baseId} from a refused layout (${run.refused.reason})`,
+          );
+          process.exitCode = 2;
+          return;
+        }
+        if (run.textures === undefined) {
+          throw Object.assign(
+            new Error('internal: interpretFrames({ textures: true }) returned no textures for --write-base'),
+            { code: 'INTERPRET_TEXTURES_MISSING' },
+          );
+        }
+        // No `?? 'maps'`. `checkWriteTargets` already refused a missing or in-repository root.
+        const storeRoot = targets.root;
+        const store = new MapStore(storeRoot, {
+          safeFs: buildCliSafeFs(storeRoot, values as Record<string, unknown>),
+        });
+        const emitted = await emitBase(store, run, {
+          id: baseId,
+          tile,
+          textures: run.textures,
+          allowReplace: values.replace === true,
+          ...(str(values.name) === undefined ? {} : { name: str(values.name)! }),
+          ...(str(values.game) === undefined ? {} : { game: str(values.game)! }),
+        });
+        console.log(
+          `BASE ${emitted.base.id} cells=${String(emitted.summary.cells)} observed=${String(emitted.summary.observed)} ` +
+            `low_conf=${String(emitted.summary.lowConfidence)} unresolved=${String(emitted.summary.unresolvedComponents)} ` +
+            `coverage=${(emitted.summary.coverageRatio * 100).toFixed(1)}% frames_covered=${(emitted.summary.framesCovered * 100).toFixed(1)}%`,
+        );
+        console.log(`STORE ${storeRoot}`);
+        console.log(`WROTE ${resolve(storeRoot, baseId, 'base.json')}`);
+        console.log(`WROTE ${resolve(storeRoot, baseId, emitted.provenancePath)}`);
+        console.log(`WROTE ${resolve(storeRoot, baseId, emitted.reportPath)}`);
+      }
+
+      if (values.json === true) console.log(run.artifacts.json);
+      // A refusal reported through `--report-on-refused` is still a refusal: the artifacts are
+      // written for diagnosis, but the exit code says the map is not usable.
+      if (run.refused !== undefined) process.exitCode = 2;
+    } catch (error) {
+      const typed = error as { code?: string; message?: string };
+      console.error(`E ${typed.code ?? 'INTERPRET_FAILED'}: ${typed.message ?? String(error)}`);
+      process.exitCode = 1;
     }
     return;
   }
