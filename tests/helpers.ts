@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { generateFixture } from '../src/fixtures/generate.ts';
 import type { FixtureKind, FixtureOptions } from '../src/fixtures/generate.ts';
 import type { ImportResult } from '../src/import/common.ts';
@@ -8,12 +8,39 @@ import { computeValidationCodeHash } from '../src/map/validation-code.ts';
 
 process.env.NODE_ENV ??= 'test';
 
+const TEMP_ROOT = resolve(tmpdir());
+
 export async function tempDir(prefix = 'dsh-map-test-'): Promise<string> {
   return mkdtemp(join(tmpdir(), prefix));
 }
 
 export async function cleanup(dir: string): Promise<void> {
   await rm(dir, { recursive: true, force: true });
+}
+
+/**
+ * Remove a parent directory created by `tempDir()`/`mkdtemp()`.
+ *
+ * Refuses `%TEMP%` itself, anything outside it, and `%TEMP%\mapwork`.
+ *
+ * On 2026-11-27 a cleanup passed `dirname(tempDir())`, which is `%TEMP%`; the recursive delete destroyed 70
+ * real capture frames (`%TEMP%\mapwork\seq`) irrecoverably. `rm` reports success on a partly deleted tree, so
+ * the only safe place to fail is here — before the delete starts.
+ *
+ * @param parent - the per-test parent directory, not the test's own scratch directory.
+ */
+export async function cleanupParent(parent: string): Promise<void> {
+  const target = resolve(parent);
+  if (target === TEMP_ROOT) {
+    throw new Error(`refusing to delete ${TEMP_ROOT} itself; pass the per-test parent, not %TEMP%`);
+  }
+  if (!target.startsWith(TEMP_ROOT + sep)) {
+    throw new Error(`refusing to delete ${target}: not inside ${TEMP_ROOT}`);
+  }
+  if (target === join(TEMP_ROOT, 'mapwork')) {
+    throw new Error('refusing to delete %TEMP%\\mapwork');
+  }
+  await rm(target, { recursive: true, force: true });
 }
 
 export function fixture(kind: FixtureKind, options: FixtureOptions = {}): ImportResult {
