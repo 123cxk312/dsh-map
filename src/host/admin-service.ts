@@ -28,6 +28,8 @@ export interface FreezeSummary {
   readonly map_id: string;
   readonly hash: string;
   readonly freeze_hash: string;
+  /** Which channel authorised the freeze. Decided by the host, never by the caller. */
+  readonly authorization: string;
 }
 
 /**
@@ -83,8 +85,8 @@ export class MapAdminServiceBase {
     return this.actions.rollback(mapId, targetHash);
   }
 
-  freeze(mapId: string, by?: string): Promise<FreezeSummary> {
-    return this.actions.freeze(mapId, by);
+  freeze(mapId: string): Promise<FreezeSummary> {
+    return this.actions.freeze(mapId);
   }
 
   selfcheck(): Promise<SelfCheckReport> {

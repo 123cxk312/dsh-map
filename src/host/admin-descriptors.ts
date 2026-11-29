@@ -124,7 +124,7 @@ export const REMOTE_DESCRIPTORS: readonly RemoteDescriptor[] = [
   descriptor('commitImport', [param('planId')], codec('ImportResult', (value) => value)),
   descriptor('rollbackTargets', [param('mapId')], codec('RollbackTargetList', (value) => value)),
   descriptor('rollback', [param('mapId'), param('targetHash')], codec('RollbackResult', (value) => value)),
-  descriptor('freeze', [param('mapId'), param('by', true)], codec('FreezeResult', (value) => value)),
+  descriptor('freeze', [param('mapId')], codec('FreezeResult', (value) => value)),
   descriptor('selfcheck', [], codec('SelfCheckReport', (value) => value)),
 ];
 

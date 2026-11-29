@@ -98,6 +98,13 @@ export interface MapDetailSummary {
     readonly unmeasuredDetails: readonly ValidationFailure[];
   };
   readonly conflicts: readonly DynConflictRecord[];
+  /**
+   * Everything `freeze()` would refuse right now, with no allowance applied.
+   *
+   * The settings page shows these before asking for confirmation: a button that opens a dialog and then
+   * fails is worse than a button that says why it cannot proceed.
+   */
+  readonly freeze_blockers: readonly { readonly code: string; readonly message: string }[];
 }
 
 /**
@@ -414,6 +421,7 @@ export class MapAdmin {
           .map(toValidationFailure),
       },
       conflicts,
+      freeze_blockers: await this.store.freezeBlockers(mapId),
     };
   }
 
@@ -463,24 +471,37 @@ export class MapAdmin {
   }
 
   /**
-   * Rollback candidates. A BASE version is immutable once completed, so the
-   * only honest source is the recorded hash history in `meta.json` plus the
-   * current frozen version: a version without a stored copy cannot be restored.
+   * Rollback candidates: the current version, then every stored snapshot.
+   *
+   * A version with no stored copy cannot be restored, so the snapshot directory — not `meta.json`'s hash
+   * history — is the only honest source. Current version first, newest snapshot next.
    */
   async rollbackTargets(mapId: string): Promise<RollbackTarget[]> {
     const loaded = await this.store.load(mapId);
     const base = loaded.base;
-    const targets: RollbackTarget[] = [
-      {
-        version: base.version,
-        hash: base.hash,
-        freeze_hash: base.meta.freeze_hash ?? null,
-        status: base.meta.status,
-        updated_at: base.meta.completed_at ?? null,
-        note: 'current version',
-      },
-    ];
-    return targets;
+    const current: RollbackTarget = {
+      version: base.version,
+      hash: base.hash,
+      freeze_hash: base.meta.freeze_hash ?? null,
+      status: base.meta.status,
+      updated_at: base.meta.completed_at ?? null,
+      note: 'current version',
+    };
+    const snapshots = await this.store.versionSnapshots(mapId);
+    const targets: RollbackTarget[] = [current];
+    for (const snapshot of snapshots) {
+      // `versionSnapshots` already sorts and caps; re-checking keeps this list honest if that changes.
+      if (snapshot.hash === base.hash) continue;
+      targets.push({
+        version: snapshot.version,
+        hash: snapshot.hash,
+        freeze_hash: snapshot.freeze_hash,
+        status: snapshot.status,
+        updated_at: snapshot.saved_at,
+        note: 'snapshot',
+      });
+    }
+    return targets.slice(0, 10);
   }
 
   async archivedMetrics(): Promise<ReturnType<typeof summariseMetrics>> {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { MapAdminActions } from '../src/host/admin-actions.ts';
 import { encodeVisualBinary } from '../src/image/visual-format.ts';
 import type { StaticCharacterRecord, VisualManifest } from '../src/image/types.ts';
@@ -10,7 +10,20 @@ import { writeDynState } from '../src/map/dyn-store.ts';
 import { contentHash, freezeHash, sha256 } from '../src/map/hash.ts';
 import { MapStore } from '../src/map/store.ts';
 import { visualHashFromBuffers } from '../src/map/visual-hash.ts';
-import { cleanup, fixture, tempDir, writePassingValidation } from './helpers.ts';
+import { cleanup, cleanupParent, fixture, tempDir, writePassingValidation } from './helpers.ts';
+
+/**
+ * A store in its own parent directory, mirroring the real `maps/` + `config/` layout.
+ *
+ * `refreshMapSetAfterFreeze` resolves the spec at `dirname(root)/config/mapset.json`, so a store created
+ * directly in `%TEMP%` would share one config tree with every other test.
+ */
+async function isolatedStore(): Promise<string> {
+  const parent = await tempDir('f10-freeze-hash-');
+  const dir = join(parent, 'maps');
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
 
 /**
  * The settings page must report the freeze hash the store actually wrote.
@@ -102,7 +115,7 @@ async function visualMap(dir: string): Promise<{ store: MapStore; visual: string
 }
 
 test('a map without visual data freezes to its content hash', async () => {
-  const dir = await tempDir();
+  const dir = await isolatedStore();
   try {
     const store = new MapStore(dir);
     const result = fixture('empty', { width: 8, height: 8, id: 'freeze_plain' });
@@ -110,31 +123,31 @@ test('a map without visual data freezes to its content hash', async () => {
     await writePassingValidation(store, 'freeze_plain');
 
     const actions = new MapAdminActions(store);
-    const frozen = await actions.freeze('freeze_plain', 'test');
+    const frozen = await actions.freeze('freeze_plain');
 
     const loaded = await store.load('freeze_plain');
     assert.equal(frozen.freeze_hash, loaded.base.meta.freeze_hash);
     assert.equal(frozen.freeze_hash, saved.hash, 'without visual data freeze == content');
     assert.equal(frozen.hash, loaded.base.hash);
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
 test('a visual map reports the stored freeze hash, not a dyn-derived one', async () => {
-  const dir = await tempDir();
+  const dir = await isolatedStore();
   try {
     const { store, visual } = await visualMap(dir);
     await writePassingValidation(store, 'freeze_visual');
     const actions = new MapAdminActions(store);
-    const frozen = await actions.freeze('freeze_visual', 'test');
+    const frozen = await actions.freeze('freeze_visual');
 
     const loaded = await store.load('freeze_visual');
     assert.equal(frozen.freeze_hash, loaded.base.meta.freeze_hash);
     assert.equal(frozen.freeze_hash, freezeHash(loaded.base.hash, visual));
     assert.notEqual(frozen.freeze_hash, loaded.base.hash, 'visual data must change the freeze hash');
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -142,7 +155,7 @@ test('moving a DYN actor does not change the reported freeze hash', async () => 
   // DYN is intentionally outside the freeze: actors move without the map
   // changing, so a freeze hash that followed them would falsify every map after
   // the first step. The old implementation fed `dyn_hash` into it.
-  const dir = await tempDir();
+  const dir = await isolatedStore();
   try {
     const store = new MapStore(dir);
     const result = fixture('empty', { width: 8, height: 8, id: 'freeze_dyn' });
@@ -177,7 +190,7 @@ test('moving a DYN actor does not change the reported freeze hash', async () => 
 
     const actions = new MapAdminActions(store);
     await writePassingValidation(store, 'freeze_dyn');
-    const frozen = await actions.freeze('freeze_dyn', 'test');
+    const frozen = await actions.freeze('freeze_dyn');
 
     // Move the player; the map itself is unchanged.
     await writeDynState(
@@ -221,6 +234,6 @@ test('moving a DYN actor does not change the reported freeze hash', async () => 
       'without visual data the freeze hash is the content hash, whatever DYN says',
     );
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });

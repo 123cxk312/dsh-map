@@ -75,8 +75,7 @@ declare namespace DshClient {
     ) => Promise<RemoteResult<import('../host/admin-actions.ts').RollbackResult>>;
     readonly freeze: (
       mapId: string,
-      by?: string,
-    ) => Promise<RemoteResult<{ map_id: string; hash: string; freeze_hash: string }>>;
+    ) => Promise<RemoteResult<{ map_id: string; hash: string; freeze_hash: string; authorization: string }>>;
     readonly selfcheck: () => Promise<RemoteResult<import('../host/admin.ts').SelfCheckReport>>;
   }
 

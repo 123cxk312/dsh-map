@@ -18,8 +18,10 @@ export interface ElementOptions {
   readonly value?: string;
   readonly placeholder?: string;
   readonly disabled?: boolean;
+  readonly checked?: boolean;
   readonly onClick?: (event: MouseEvent) => void;
   readonly onChange?: (event: Event) => void;
+  readonly onKeyDown?: (event: KeyboardEvent) => void;
   readonly style?: Partial<CSSStyleDeclaration>;
 }
 
@@ -45,12 +47,21 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   if (options.disabled !== undefined && 'disabled' in node) {
     (node as HTMLButtonElement).disabled = options.disabled;
   }
+  // The freeze confirmation keeps the tick across re-renders, and a re-render happens on every state
+  // change, so the checked flag has to be part of the element description rather than something set after
+  // the fact.
+  if (options.checked !== undefined && 'checked' in node) {
+    (node as HTMLInputElement).checked = options.checked;
+  }
   if (options.style !== undefined) Object.assign(node.style, options.style);
   if (options.onClick !== undefined) {
     node.addEventListener('click', options.onClick as unknown as EventListener);
   }
   if (options.onChange !== undefined) {
     node.addEventListener('change', options.onChange as unknown as EventListener);
+  }
+  if (options.onKeyDown !== undefined) {
+    node.addEventListener('keydown', options.onKeyDown as unknown as EventListener);
   }
   for (const child of children) {
     if (child === null || child === undefined || child === false) continue;
@@ -224,6 +235,14 @@ export function injectStyle(): void {
   box-shadow:inset 2px 0 0 var(--dsw-alias-brand-primary,transparent);
 }
 .dsh-map-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dsh-map-confirm{
+  display:flex;flex-direction:column;gap:8px;align-items:flex-start;
+  border:1px solid var(--dsw-alias-border-l3,currentColor);
+  background:var(--dsw-alias-bg-layer-2,transparent);
+  padding:10px;border-radius:6px;
+}
+.dsh-map-check{display:flex;gap:6px;align-items:center}
+.dsh-map-check input{accent-color:var(--dsw-static-red-600,#c92a2a)}
 `;
   document.head.append(style);
 }

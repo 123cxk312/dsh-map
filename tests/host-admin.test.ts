@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { join } from 'node:path';
 import { MapAdmin } from '../src/host/admin.ts';
 import { MapAdminActions } from '../src/host/admin-actions.ts';
@@ -14,10 +16,21 @@ import {
 import { MapAdminService, createMapAdminService } from '../src/host/admin-remote.ts';
 import { MapAdminServiceBase } from '../src/host/admin-service.ts';
 import { MapStore } from '../src/map/store.ts';
-import { cleanup, fixture, tempDir, writePassingValidation } from './helpers.ts';
+import { buildMapSetManifest } from '../src/map/manifest.ts';
+import { loadMapSetSpec, writeMapSetManifest } from '../src/map/manifest-store.ts';
+import { cleanup, cleanupParent, fixture, tempDir, writePassingValidation } from './helpers.ts';
 
+/**
+ * A store in its own parent directory.
+ *
+ * `refreshMapSetAfterFreeze` resolves the spec at `dirname(store.root)/config/mapset.json`, mirroring the
+ * real layout where `maps/` and `config/` are siblings. A store created directly in `%TEMP%` would share one
+ * `%TEMP%/config` with every other test — so one test's spec would decide another test's rebuild.
+ */
 async function seeded(): Promise<{ dir: string; store: MapStore }> {
-  const dir = await tempDir();
+  const parent = await tempDir('f10-host-admin-');
+  const dir = join(parent, 'maps');
+  await mkdir(dir, { recursive: true });
   const store = new MapStore(dir);
   const result = fixture('empty', { width: 8, height: 8, id: 'admin_map' });
   await store.save(result.base, result);
@@ -51,7 +64,7 @@ test('admin overview and detail report store facts', async () => {
     assert.ok(detail.validation.pass > 0);
     assert.deepEqual(detail.conflicts, []);
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -72,7 +85,7 @@ test('a corrupt sqlite DYN backend is reported as an error too', async () => {
     assert.ok(detail.dyn.error !== null);
     assert.ok(detail.validation.failureDetails.some((item) => item.id === 'B-25'));
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -90,7 +103,7 @@ test('admin preview returns SVG without writing files', async () => {
     const fallback = await admin.preview('admin_map', 'not-a-view');
     assert.ok(fallback.view.length > 0);
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -146,7 +159,7 @@ test('a screenshot plan writes nothing until it is committed', async () => {
     const loaded = await store.load('shot_map');
     assert.equal(loaded.base.id, 'shot_map');
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -178,7 +191,7 @@ test('import plan validates then commits exactly once', async () => {
       /already used/,
     );
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -194,7 +207,7 @@ test('import plan reports a bad source in its warnings', async () => {
     assert.ok(plan.warnings.length > 0);
     await assert.rejects(() => actions.commitImport(plan.plan_id));
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -203,6 +216,7 @@ test('rollback reports honestly when no version snapshot exists', async () => {
   try {
     const actions = new MapAdminActions(store);
     const targets = await actions.rollbackTargets('admin_map');
+    // `seeded()` saves once, and the first save replaces nothing, so there is no snapshot yet.
     assert.equal(targets.length, 1);
     assert.equal(targets[0]?.note, 'current version');
 
@@ -210,11 +224,34 @@ test('rollback reports honestly when no version snapshot exists', async () => {
     assert.equal(same.restored, false);
     assert.equal(same.reason, 'already at this version');
 
+    // The old text pointed at `mapforge freeze`, which does not write snapshots — a dead end for the user.
     const other = await actions.rollback('admin_map', `sha256:${'0'.repeat(64)}`);
     assert.equal(other.restored, false);
-    assert.match(other.reason ?? '', /version history is not stored/);
+    assert.match(other.reason ?? '', /no snapshot for this hash/);
+    assert.match(other.reason ?? '', /snapshots are written on save/);
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
+  }
+});
+
+test('T10b: the host freeze also rebuilds the mapset entry', async () => {
+  // The settings path has its own rebuild call; a unit test of the refresh would pass with the call removed.
+  const { dir, store } = await seeded();
+  try {
+    await writePassingValidation(store, 'admin_map');
+    const spec = await loadMapSetSpec(store, 'default');
+    await writeMapSetManifest(store, await buildMapSetManifest(store, spec));
+
+    const actions = new MapAdminActions(store);
+    await actions.freeze('admin_map');
+
+    const index = JSON.parse(readFileSync(join(dir, 'mapset.json'), 'utf8')) as {
+      maps: Record<string, { status?: string; hashes?: { freeze?: string | null } }>;
+    };
+    assert.equal(index.maps.admin_map!.status, 'completed', 'the index must show the map as completed');
+    assert.notEqual(index.maps.admin_map!.hashes!.freeze ?? null, null, 'the index must carry the freeze hash');
+  } finally {
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -224,13 +261,17 @@ test('freeze writes a freeze hash for the current version', async () => {
     // Freezing now requires a validation report for the current content hash.
     await writePassingValidation(store, 'admin_map');
     const actions = new MapAdminActions(store);
-    const frozen = await actions.freeze('admin_map', 'test');
+    const frozen = await actions.freeze('admin_map');
     assert.match(frozen.freeze_hash, /^sha256:/);
     const loaded = await store.load('admin_map');
     assert.equal(loaded.base.meta.status, 'completed');
-    assert.equal(loaded.base.meta.completed_by, 'test');
+    // Both the actor and the authorisation channel are set by the host, not passed in: an RPC parameter
+    // that carries the authorisation lets the caller authorise itself.
+    assert.equal(loaded.base.meta.completed_by, 'settings-page');
+    assert.equal(loaded.base.meta.freeze_authorization, 'human-settings');
+    assert.equal(frozen.authorization, 'human-settings');
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -254,7 +295,7 @@ test('selfcheck reports store and nav entries', async () => {
     assert.match(nav?.detail ?? '', /1024²/);
     assert.match(nav?.detail ?? '', /bench:nav/);
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -279,7 +320,7 @@ test('a corrupt DYN backend is reported as an error, not as absence', async () =
     const b25 = detail.validation.failureDetails.find((item) => item.id === 'B-25');
     assert.ok(b25 !== undefined, 'B-25 must fail when the backend cannot be read');
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -324,7 +365,7 @@ test('remote descriptors cover the whole settings API', async () => {
     assert.equal((await service.overview()).maps, 1);
     assert.match(await service.card('admin_map', 'brief'), /^\[MAP admin_map/);
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });
 
@@ -366,6 +407,6 @@ test('remote receiver binds its own service key and namespace', async () => {
       assert.equal(typeof findMethod(method), 'function', `${method} must be a prototype method`);
     }
   } finally {
-    await cleanup(dir);
+    await cleanupParent(dirname(dir));
   }
 });

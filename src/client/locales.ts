@@ -105,6 +105,16 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'history.notRestored': '未回滚:',
     'history.frozen': '已冻结',
 
+    'freeze.warning': '冻结不可撤销：完成后这张图不能再改（BASE_FROZEN）。',
+    'freeze.state': '将冻结的版本',
+    'freeze.blockers': '阻断项',
+    'freeze.noBlockers': '检测不到缺陷不等于这张图就是你要的那张。',
+    'freeze.acknowledge': '我确认冻结不可逆',
+    'freeze.confirm': '确认冻结',
+    'freeze.cancel': '取消',
+    'freeze.done': '已冻结',
+    'freeze.blocked': '存在阻断项，网页不会绕过；请用 CLI 的 --allow-* 显式放行。',
+
     'diagnostics.title': '诊断',
     'diagnostics.hint': '运行 selfcheck 检查存储、文件 hash 与导航性能。',
     'diagnostics.run': '运行 selfcheck',
@@ -206,6 +216,16 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'history.rolledBack': 'Rolled back to',
     'history.notRestored': 'Not restored:',
     'history.frozen': 'Frozen',
+
+    'freeze.warning': 'Freezing is irreversible: the map cannot be modified afterwards (BASE_FROZEN).',
+    'freeze.state': 'Version to freeze',
+    'freeze.blockers': 'Blockers',
+    'freeze.noBlockers': 'No detected defect does not mean this is the map you intended.',
+    'freeze.acknowledge': 'I understand freezing is irreversible',
+    'freeze.confirm': 'Confirm freeze',
+    'freeze.cancel': 'Cancel',
+    'freeze.done': 'Frozen',
+    'freeze.blocked': 'Blockers present; the page will not bypass them. Use the CLI --allow-* flags explicitly.',
 
     'diagnostics.title': 'Diagnostics',
     'diagnostics.hint': 'Run selfcheck to verify the store, file hashes, and navigation budget.',

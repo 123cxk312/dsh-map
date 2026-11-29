@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { MapStore } from '../map/store.ts';
 import { importFile } from '../import/index.ts';
 import { buildImageMap } from '../image/build.ts';
+import { refreshMapSetAfterFreeze } from '../map/mapset-refresh.ts';
 import type { BaseMap } from '../map/types.ts';
 import type { ImportPlan, ImportPlanStep, ImportRequest, RollbackTarget } from './admin.ts';
+import { MapAdmin } from './admin.ts';
 
 export interface ImportPlanRecord {
   readonly plan: ImportPlan;
@@ -185,15 +187,26 @@ export class MapAdminActions {
   }
 
   /**
-   * Freeze the current map. This is the only "rollback" primitive the format
-   * actually supports: BASE versions are immutable and copied on write, so
-   * restoring means writing a NEW version whose content matches an older hash.
-   * Until version history storage exists, `rollbackTargets` reports only the
-   * current version and this method explains why.
+   * Restore an earlier version by writing a NEW version whose content matches an older hash.
+   *
+   * BASE versions are immutable and copied on write: nothing is deleted, so "rollback" means appending a draft
+   * that reproduces the old content and records its origin in `meta.parent_version`. Refusals are honest rather
+   * than best-effort — a partially restored map would be worse than none.
    */
   async rollback(mapId: string, targetHash: string): Promise<RollbackResult> {
     const loaded = await this.store.load(mapId);
     const current = loaded.base;
+    if (current.meta.status === 'completed') {
+      // Same rule as `save`'s BASE_FROZEN, and not a special case for this method: a completed map is immutable.
+      return {
+        map_id: mapId,
+        from_version: current.version,
+        to_version: current.version,
+        hash: current.hash,
+        restored: false,
+        reason: 'map is completed; a frozen BASE cannot be replaced',
+      };
+    }
     if (targetHash === current.hash) {
       return {
         map_id: mapId,
@@ -204,12 +217,8 @@ export class MapAdminActions {
         reason: 'already at this version',
       };
     }
-    const payload = await this.store.safeFs.tryReadFile({
-      path: `${this.store.dirFor(mapId)}/versions/${targetHash}.json`,
-      mode: 'read',
-      purpose: 'map',
-    });
-    if (payload === undefined) {
+    const snapshot = await this.store.readVersionSnapshot(mapId, targetHash);
+    if (snapshot === undefined) {
       return {
         map_id: mapId,
         from_version: current.version,
@@ -217,17 +226,40 @@ export class MapAdminActions {
         hash: current.hash,
         restored: false,
         reason:
-          'version history is not stored yet; only the current version can be restored (run `mapforge freeze` to snapshot)',
+          'no snapshot for this hash; snapshots are written on save, so versions saved before this feature have no copy',
       };
     }
-    const parsed = JSON.parse(payload.toString('utf8')) as {
-      base: typeof current;
-      walkable?: Uint8Array;
+    // All four layers are passed explicitly. Omitting one would make `saveUnlocked` fall back to the *current*
+    // map's layer, so the restored base would keep the new terrain (or solid, or ladders) and hash differently.
+    const layers = {
+      ...(snapshot.walkable === undefined ? {} : { walkable: snapshot.walkable }),
+      ...(snapshot.solid === undefined ? {} : { solid: snapshot.solid }),
+      ...(snapshot.terrain === undefined ? {} : { terrain: snapshot.terrain }),
+      ...(snapshot.ladders === undefined ? {} : { ladders: snapshot.ladders }),
     };
     const restored = await this.store.save(
-      { ...parsed.base, version: current.version + 1, meta: { ...parsed.base.meta, status: 'draft' } },
-      parsed.walkable === undefined ? {} : { walkable: parsed.walkable },
+      {
+        ...snapshot.base,
+        version: current.version + 1,
+        meta: { ...snapshot.base.meta, status: 'draft' },
+      },
+      layers,
+      { parentVersion: targetHash },
     );
+    if (restored.hash !== targetHash) {
+      // Either a `/1` snapshot was silently upgraded to `/2`, or a layer was not reproduced. Both are failures,
+      // so this must not return `restored: true`; the caller gets the two hashes and can see the difference.
+      return {
+        map_id: mapId,
+        from_version: current.version,
+        to_version: restored.version,
+        hash: restored.hash,
+        restored: false,
+        reason:
+          `restored content hashed to ${restored.hash} instead of ${targetHash}; ` +
+          'the snapshot could not be reproduced byte-for-byte (a pre-/2 snapshot, or a missing layer)',
+      };
+    }
     return {
       map_id: mapId,
       from_version: current.version,
@@ -238,18 +270,7 @@ export class MapAdminActions {
   }
 
   async rollbackTargets(mapId: string): Promise<RollbackTarget[]> {
-    const loaded = await this.store.load(mapId);
-    const base = loaded.base;
-    return [
-      {
-        version: base.version,
-        hash: base.hash,
-        freeze_hash: base.meta.freeze_hash ?? null,
-        status: base.meta.status,
-        updated_at: base.meta.completed_at ?? null,
-        note: 'current version',
-      },
-    ];
+    return new MapAdmin(this.store).rollbackTargets(mapId);
   }
 
   /**
@@ -260,12 +281,33 @@ export class MapAdminActions {
    * stored that value; recomputing it here from the DYN hash returned a number
    * that equalled neither the stored one nor the documented recipe.
    */
-  async freeze(mapId: string, by = 'settings'): Promise<{ map_id: string; hash: string; freeze_hash: string }> {
-    const frozen = await this.store.freeze(mapId, by);
+  /**
+   * Freeze a draft at a human's request.
+   *
+   * The actor label and the authorisation channel are set HERE, not taken from the caller: an RPC parameter
+   * that decides who authorised a freeze means the authorised party fills in their own authorisation. The
+   * `by` parameter was exactly that and has been removed from the descriptor.
+   */
+  async freeze(mapId: string): Promise<{
+    map_id: string;
+    hash: string;
+    freeze_hash: string;
+    authorization: string;
+  }> {
+    const frozen = await this.store.freeze(mapId, 'settings-page', { authorization: 'human-settings' });
+    // Outside `store.freeze` on purpose: the store takes a per-id lock that reloading every map would queue
+    // on, so rebuilding inside it deadlocks rather than merely being slow.
+    const refreshed = await refreshMapSetAfterFreeze(this.store, mapId);
+    if (refreshed.status === 'failed') {
+      // The map is already completed; a stale index is recoverable and visible through `manifest verify`, so
+      // it must not read as "the freeze failed" — a retry could only hit ALREADY_FROZEN.
+      console.warn(`[dsh-map] W ${refreshed.code ?? 'MAPSET_REFRESH_FAILED'}: ${refreshed.message ?? ''}`);
+    }
     return {
       map_id: mapId,
       hash: frozen.hash,
       freeze_hash: frozen.meta.freeze_hash ?? frozen.hash,
+      authorization: frozen.meta.freeze_authorization ?? 'library',
     };
   }
 

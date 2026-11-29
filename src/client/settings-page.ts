@@ -74,7 +74,26 @@ interface ViewState {
   error?: string;
   notice?: string;
   busy: boolean;
+  /**
+   * The freeze confirmation, when open.
+   *
+   * A rendered state rather than a `window.confirm()` or an appended overlay: `confirm()` returns
+   * `undefined` under jsdom, so the accept path would be untestable, and `render()` starts with
+   * `clear(this.root)`, which erases anything appended outside the state tree.
+   */
+  confirmFreeze?: {
+    mapId: string;
+    status: string;
+    version: number;
+    hash: string;
+    validation: MapDetailSummary['validation'];
+    blockers: readonly { readonly code: string; readonly message: string }[];
+    acknowledged: boolean;
+  };
 }
+
+/** The cancel button's id, so focus can be placed on the safe choice when the panel opens. */
+const FREEZE_CANCEL_ID = 'dsh-map-freeze-cancel';
 
 /**
  * Render the checks that did not run, split by *why* they did not run.
@@ -436,6 +455,13 @@ export class MapSettingsPage {
         this.root.append(this.renderDiagnostics());
         break;
     }
+    // The panel is part of the same render pass, not an overlay: `render()` starts with `clear(this.root)`,
+    // so anything appended outside the state tree would vanish on the next busy tick.
+    if (this.state.confirmFreeze !== undefined) {
+      this.root.append(this.renderFreezeConfirm(this.state.confirmFreeze));
+      // Focus the safe choice. Confirm is reachable by Tab, not by hitting Enter on a reflex.
+      this.root.querySelector<HTMLElement>(`#${FREEZE_CANCEL_ID}`)?.focus();
+    }
   }
 
   /** Switch display density. Only changes what is painted, never what exists. */
@@ -794,8 +820,8 @@ export class MapSettingsPage {
             void this.loadRollbackTargets(detail.id);
           }),
           button(t('history.freeze'), () => {
-            void this.freeze(detail.id);
-          }),
+            this.openFreezeConfirm(detail.id);
+          }, { disabled: detail.status === 'completed' }),
         ]),
       ]),
     );
@@ -836,13 +862,121 @@ export class MapSettingsPage {
     });
   }
 
-  private async freeze(mapId: string): Promise<void> {
+  /**
+   * Open the freeze confirmation. Pure local state: this must never freeze anything.
+   *
+   * The first click is deliberately harmless — it can be cancelled, and the confirm button stays disabled
+   * until the irreversible-warning checkbox is ticked. A single misclick cannot destroy a map.
+   */
+  private openFreezeConfirm(mapId: string): void {
+    const detail = this.state.detail;
+    if (detail === undefined || detail.id !== mapId) return;
+    this.state = {
+      ...this.state,
+      confirmFreeze: {
+        mapId,
+        status: detail.status,
+        version: detail.version,
+        hash: detail.hash,
+        validation: detail.validation,
+        blockers: detail.freeze_blockers,
+        acknowledged: false,
+      },
+      error: undefined,
+      notice: undefined,
+    };
+    this.render();
+  }
+
+  private closeFreezeConfirm(): void {
+    this.state = { ...this.state, confirmFreeze: undefined };
+    this.render();
+  }
+
+  private async confirmFreeze(): Promise<void> {
+    const pending = this.state.confirmFreeze;
+    // Both gates are checked here, not only in the button's `disabled`: a stale render must not be able to
+    // freeze, and `disabled` is a property of one DOM node, not of the operation.
+    if (pending === undefined || !pending.acknowledged || pending.blockers.length > 0) return;
+    this.state = { ...this.state, confirmFreeze: undefined };
     await this.withBusy(async () => {
       const remote = this.requireRemote();
-      const result = await unwrap(remote.freeze(mapId, 'settings'));
-      this.state.notice = `${t('history.frozen')} ${result.map_id} freeze=${result.freeze_hash.slice(0, 19)}…`;
-      this.state.detail = await unwrap(remote.detail(mapId));
+      const result = await unwrap(remote.freeze(pending.mapId));
+      this.state.notice = `${t('freeze.done')} ${result.map_id} freeze=${result.freeze_hash.slice(0, 19)}…`;
+      this.state.detail = await unwrap(remote.detail(pending.mapId));
     });
+  }
+
+  /**
+   * The confirmation panel.
+   *
+   * Four sections in a fixed order: what freezing means, what is about to be frozen, every blocker, and the
+   * actions. The measured validation summary is shown because "no defect detected" and "this is the map you
+   * meant" are different claims, and the second one is not a thing a checker can make.
+   */
+  private renderFreezeConfirm(pending: NonNullable<ViewState['confirmFreeze']>): HTMLElement {
+    const blocked = pending.blockers.length > 0;
+    const summary =
+      `pass=${String(pending.validation.pass)} fail=${String(pending.validation.fail)} ` +
+      `skip=${String(pending.validation.skipped)} unmeasured=${String(pending.validation.unmeasured)}`;
+
+    const panel = section(t('history.freeze'), [
+      el('p', { className: 'dsh-map-notice', text: t('freeze.warning') }),
+      row(t('freeze.state'), `${pending.mapId} v${String(pending.version)} ${pending.status}`),
+      row(t('detail.contentHash'), pending.hash),
+      row(t('detail.validation'), summary),
+      ...(blocked
+        ? [
+            el('p', { className: 'dsh-map-row-label', text: t('freeze.blockers') }),
+            ...pending.blockers.map((blocker) =>
+              el('p', { className: 'dsh-map-error', text: `${blocker.code}: ${blocker.message}` }),
+            ),
+            el('p', { className: 'dsh-map-error', text: t('freeze.blocked') }),
+          ]
+        : [el('p', { className: 'dsh-map-row-label', text: t('freeze.noBlockers') })]),
+      el('div', { className: 'dsh-map-actions dsh-map-confirm' }, [
+        el('button', {
+          className: 'dsh-map-button',
+          id: FREEZE_CANCEL_ID,
+          text: t('freeze.cancel'),
+          onClick: () => {
+            this.closeFreezeConfirm();
+          },
+        }),
+        el('label', { className: 'dsh-map-row-label dsh-map-check' }, [
+          el('input', {
+            type: 'checkbox',
+            checked: pending.acknowledged,
+            onChange: (event: Event) => {
+              const current = this.state.confirmFreeze;
+              if (current === undefined) return;
+              // Read the box's own value rather than flipping the stored one: the DOM has already applied the
+              // click, and inverting a possibly-stale flag makes the state disagree with what is on screen.
+              const target = event.target as HTMLInputElement | null;
+              const acknowledged = target !== null && 'checked' in target ? target.checked : !current.acknowledged;
+              this.state = { ...this.state, confirmFreeze: { ...current, acknowledged } };
+              this.render();
+            },
+          }),
+          el('span', { text: t('freeze.acknowledge') }),
+        ]),
+        button(t('freeze.confirm'), () => {
+          void this.confirmFreeze();
+        }, { disabled: blocked || !pending.acknowledged }),
+      ]),
+    ]);
+
+    // Escape closes the panel. Bound on the panel itself, not on `document` or `this.root`: a listener on either
+    // outlives this render (they are never re-created), so after the panel closed, Escape would also clear an
+    // import form the user is filling in. The panel is built fresh on every render, so this listener goes with
+    // it. `stopPropagation` keeps the key from reaching a form above; there is no `preventDefault` because a
+    // `<section>` has no cancelable default action.
+    panel.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      this.closeFreezeConfirm();
+    });
+    return panel;
   }
 
   private async runSelfCheck(): Promise<void> {
