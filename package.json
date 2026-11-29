@@ -1,12 +1,13 @@
 {
   "name": "dsh-map",
   "version": "0.1.0",
-  "private": true,
+  "publishConfig": { "access": "public" },
   "type": "module",
   "engines": {
     "node": ">=22.15"
   },
   "description": "2D map database for DSH: BASE + VAR + DYN WorldSnapshot, append-only LOG, map/nav tools and mapforge CLI",
+  "main": "./lib/plugin.js",
   "exports": {
     ".": "./lib/plugin.js",
     "./library": "./lib/index.js",
@@ -28,7 +29,8 @@
     "cordis.patch.yml",
     "dsh.plugin.json",
     "README.md",
-    "PROJECT_OVERVIEW.md"
+    "PROJECT_OVERVIEW.md",
+    "!lib/**/*.map"
   ],
   "dsh": {
     "bundle": {
@@ -47,8 +49,9 @@
     "@deepseek-ai/dsh-tools": "0.2.2-rc.1"
   },
   "scripts": {
+    "prepack": "npm run build",
     "build": "node build.mjs",
-    "test": "node --test \"tests/**/*.test.ts\"",
+    "test": "node --test --test-global-setup=./tests/global-setup.ts \"tests/**/*.test.ts\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "verify": "node tools/verify-map.mjs",
     "verify:set": "node lib/mapforge.js verify --set default",

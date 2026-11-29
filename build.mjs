@@ -24,6 +24,10 @@ await build({
   format: 'esm',
   target: 'node22',
   sourcemap: true,
+  // Keep the maps for line numbers but drop the embedded sources: without this every `.js.map` carries a
+  // full copy of `src/` (measured 935k / 928k / 1.26M characters), so the tarball would ship the source
+  // it is meant to bundle.
+  sourcesContent: false,
   external: ['fast-xml-parser', '@deepseek-ai/dsh-tools', 'sharp'],
   define: {
     'globalThis.__DSH_MAP_VALIDATION_CODE_HASH__': JSON.stringify(validationCodeHash),
@@ -50,6 +54,8 @@ await build({
   target: 'es2020',
   globalName: '__dshMapClient',
   sourcemap: false,
+  // Symmetry with the node build: if a sourcemap is ever turned on here, it must not embed `src/` either.
+  sourcesContent: false,
   external: ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'],
   logLevel: 'info',
 });
