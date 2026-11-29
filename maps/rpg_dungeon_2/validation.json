@@ -1,0 +1,288 @@
+{
+  "schema": "dsh-map/validation/2",
+  "map_id": "rpg_dungeon_2",
+  "version": 12,
+  "hash": "sha256:5f4463a125216349a81035513d2f5d07a1ce77de2c4b2c310203129e3bb4ef6e",
+  "hash_profile": "dsh-map/hash/2",
+  "code_hash": "sha256:482ffb1cf0b95abb981ea576966a2becf0690a867aff95d50a6616a308b72cc9",
+  "hashes": {
+    "content": "sha256:5f4463a125216349a81035513d2f5d07a1ce77de2c4b2c310203129e3bb4ef6e",
+    "visual": "sha256:ab5ed1a9453e507c33d71f88f686b0cf8236758d7f1f5b6ee7ed7b7c03f99946",
+    "files": "sha256:1e47ca1773548f94c1f571ba0b2858bb6cd35ca0ce28490ea91d970ba7f2c350",
+    "freeze": null
+  },
+  "hash_spec": {
+    "profile": "dsh-map/hash/2",
+    "canonical_json": {
+      "key_order": "UTF-16 code unit ascending, recursive",
+      "whitespace": "none",
+      "arrays": "preserve element order",
+      "object_undefined": "delete key",
+      "array_undefined": "null",
+      "numbers": "ECMAScript JSON.stringify; NaN/Infinity rejected",
+      "strings": "JSON escaping; UTF-8 bytes"
+    },
+    "excluded_top_level": [
+      "hash",
+      "meta",
+      "version",
+      "name",
+      "ext",
+      "dependencies",
+      "assets"
+    ],
+    "extra_excluded_top_level": [
+      "dependencies",
+      "assets"
+    ],
+    "excluded_meta_keys": [
+      "status",
+      "verified_at",
+      "completed_at",
+      "completed_by",
+      "freeze_hash",
+      "confidence",
+      "source",
+      "author"
+    ],
+    "deleted_meta_keys": [
+      "status",
+      "verified_at",
+      "completed_at",
+      "completed_by",
+      "freeze_hash"
+    ],
+    "metadata_excluded": [
+      "confidence",
+      "source",
+      "author"
+    ],
+    "delete_not_null": [
+      "status",
+      "verified_at",
+      "completed_at",
+      "completed_by",
+      "freeze_hash"
+    ],
+    "layer_order": [
+      "walkable",
+      "solid",
+      "terrain",
+      "ladders"
+    ],
+    "layer_encoding": {
+      "walkable": "width*height bytes, row-major, 0=blocked, 1=walkable",
+      "solid": "width*height bytes, row-major, 0=empty, 1=solid",
+      "terrain": "width*height bytes, row-major, 0=void, 1=floor, 2=wall",
+      "ladders": "width*height bytes, row-major, 0=not a ladder, 1=ladder; every ladder tile is also walkable=1",
+      "bit_order": "hash consumes decoded per-tile bytes; raw bitboard LSB-first packing (bit = x & 7) and chunk padding are storage-only"
+    },
+    "content_preimage": "utf8(\"dsh-map/hash/2\\n\") + utf8(canonicalJson(delete hash,meta,version,name,ext,dependencies,assets)) + for each layer: utf8(name+\"\\0\"+byteLength+\"\\0\") + decoded bytes",
+    "content_preimage_exclude_audit": "utf8(\"dsh-map/hash/3\\n\") + utf8(canonicalJson(delete hash,meta,version,name,ext,dependencies,assets, and every nested audit)) + for each layer: utf8(name+\"\\0\"+byteLength+\"\\0\") + decoded bytes",
+    "geometry_preimage": "utf8(\"dsh-map/geometry/1\\n\") + utf8(canonicalJson(delete hash,meta,version,name,ext,dependencies,assets,id,game)) + for each layer: utf8(name+\"\\0\"+byteLength+\"\\0\") + decoded bytes",
+    "effective_preimage": "visual==null && deps==null ? base_hash : sha256(\"dsh-map/effective/1\\n\"+base_hash+\"\\n\"+(visual??\"-\")+\"\\n\"+(deps??\"-\"))",
+    "visual_preimage": "canonicalJson({schema:\"dsh-map/visual-hash/2\",tileSize,origin,grid,screen,calibration,terrain:textureHashes[],characters[{id,kind:\"npc\",pos,confidence,sprite}]})",
+    "visual_note": "static characters are NPCs only; the player lives in dyn/state.json and never enters visual_hash",
+    "freeze_preimage": "visual==null ? content_hash : sha256(\"dsh-map/freeze/2\\n\"+content_hash+\"\\n\"+visual_hash)",
+    "sealed_preimage": "sha256(\"dsh-map/seal/1\\n\"+base_hash+\"\\n\"+(visual??\"-\")+\"\\n\"+(deps??\"-\"))",
+    "dyn_preimage": "sha256(\"<dyn_schema>\\n\"+base_hash+\"\\n\"+canonicalJson({schema,map_id,base_hash,rev,tick,actors,changes})+for each asset: name+\"\\0\"+byteLength+\"\\0\"+bytes); dyn/2 for new writes, dyn/1 remains readable",
+    "var_set_preimage": "sha256(\"dsh-map/var-set/1\\n\"+canonicalJson({schema,map_id,vars:[{var_id,scope,priority,when,chunks,entities,portals,regions,version}]}))",
+    "snapshot_preimage": "sha256(\"dsh-map/snapshot/1\\n\"+canonicalJson({base_hash,var_set_hash}))",
+    "files_preimage": "for each meta.files path except meta.json/validation.json/README.md/preview.*/dyn/**/var/**/log/**: utf8(path+\"\\0\"+sha256+\"\\n\"), sorted by path"
+  },
+  "file_issues": [],
+  "generated_at": "2026-11-29T04:51:59.228Z",
+  "summary": {
+    "pass": 16,
+    "fail": 0,
+    "skip": 6,
+    "unmeasured": 4
+  },
+  "checks": [
+    {
+      "id": "B-01",
+      "name": "schema",
+      "status": "pass",
+      "metric": "0 errors",
+      "expected": "100%"
+    },
+    {
+      "id": "B-02",
+      "name": "coordinate round-trip",
+      "status": "unmeasured",
+      "metric": "max=0.000 p95=0.000 samples=1004",
+      "expected": "max <= 1, p95 <= 0.5",
+      "details": "project/unproject is an algebraic identity: it proves the matrix is invertible and numerically stable, not that the origin or tile size are correct"
+    },
+    {
+      "id": "B-03",
+      "name": "entity bounds",
+      "status": "pass",
+      "metric": "0 out of bounds",
+      "expected": "0"
+    },
+    {
+      "id": "B-04",
+      "name": "duplicate ids",
+      "status": "pass",
+      "metric": "0 duplicates",
+      "expected": "0"
+    },
+    {
+      "id": "B-05",
+      "name": "key POI reachability",
+      "status": "pass",
+      "metric": "1/1 reachable",
+      "expected": "100%"
+    },
+    {
+      "id": "B-06",
+      "name": "critical chokepoints",
+      "status": "unmeasured",
+      "metric": "7 chokes",
+      "expected": "no missing critical passages",
+      "details": "derived chokes are compared against themselves; no golden chokepoint list exists"
+    },
+    {
+      "id": "B-07",
+      "name": "region boundaries",
+      "status": "pass",
+      "metric": "4 regions, 0 bad, 0 overlaps",
+      "expected": "bounds ok, overlap <= 1 tile"
+    },
+    {
+      "id": "B-08",
+      "name": "route wall penetration",
+      "status": "pass",
+      "metric": "0/1 bad",
+      "expected": "0"
+    },
+    {
+      "id": "B-09",
+      "name": "distance matrix",
+      "status": "pass",
+      "metric": "worst=0.00%",
+      "expected": "<= 1%"
+    },
+    {
+      "id": "B-10",
+      "name": "load performance",
+      "status": "pass",
+      "metric": "12.5ms",
+      "expected": "<= 200ms"
+    },
+    {
+      "id": "B-11",
+      "name": "memory",
+      "status": "unmeasured",
+      "metric": "0.00MB decoded layers + base JSON",
+      "expected": "process peak memory <= 100MB (not measured here)",
+      "details": "layer bytes are not peak memory; the threshold cannot be evaluated from this number"
+    },
+    {
+      "id": "B-12",
+      "name": "readability and audit",
+      "status": "pass",
+      "metric": "preview=true auditMissing=0",
+      "expected": "preview exists, audit complete"
+    },
+    {
+      "id": "B-13",
+      "name": "jump links",
+      "status": "skip",
+      "metric": "0 links",
+      "expected": "references valid, dx/dy within limits"
+    },
+    {
+      "id": "B-14",
+      "name": "first-person rays",
+      "status": "skip",
+      "metric": "not a first-person map",
+      "expected": "every hotspot reachable by a 2D ray from a walkable cell"
+    },
+    {
+      "id": "B-15",
+      "name": "point-click hotspots",
+      "status": "skip",
+      "metric": "not a point-click map",
+      "expected": "unique ids, valid shapes, at least one verb"
+    },
+    {
+      "id": "B-16",
+      "name": "chunk locality",
+      "status": "pass",
+      "metric": "chunked layout",
+      "expected": "chunks/ + stride 8"
+    },
+    {
+      "id": "B-17",
+      "name": "lane graph",
+      "status": "skip",
+      "details": "not a lane map"
+    },
+    {
+      "id": "B-18",
+      "name": "multi-view consistency",
+      "status": "unmeasured",
+      "expected": "views agree on tile identity",
+      "details": "no cross-view comparison is implemented"
+    },
+    {
+      "id": "B-19",
+      "name": "hash profile",
+      "status": "pass",
+      "metric": "dsh-map/hash/2",
+      "expected": "dsh-map/hash/2"
+    },
+    {
+      "id": "B-20",
+      "name": "content hash",
+      "status": "pass",
+      "metric": "sha256:5f4463a12521",
+      "expected": "sha256:5f4463a12521"
+    },
+    {
+      "id": "B-21",
+      "name": "visual hash",
+      "status": "pass",
+      "metric": "sha256:ab5ed1a9453e",
+      "expected": "semantic visual projection"
+    },
+    {
+      "id": "B-22",
+      "name": "file integrity",
+      "status": "pass",
+      "metric": "0 issues",
+      "expected": "0"
+    },
+    {
+      "id": "B-23",
+      "name": "static/dyn boundary",
+      "status": "pass",
+      "metric": "base=0 visual=0 dyn=0",
+      "expected": "0 player in base/visual; dyn bound to current base",
+      "details": "dyn actors=1"
+    },
+    {
+      "id": "B-24",
+      "name": "VAR overlay",
+      "status": "skip",
+      "details": "no --context supplied",
+      "expected": "VAR set hash matches; merge changes base without mutating it"
+    },
+    {
+      "id": "B-25",
+      "name": "DYN facts",
+      "status": "pass",
+      "metric": "schema=dsh-map/dyn/2 actors=1 issues=0",
+      "expected": "kind/state/conf/ttl/timestamps/ids valid; actor cells walkable"
+    },
+    {
+      "id": "B-26",
+      "name": "LOG integrity",
+      "status": "skip",
+      "details": "no log/events.jsonl",
+      "expected": "append-only JSONL; seq contiguous; event schema valid"
+    }
+  ]
+}

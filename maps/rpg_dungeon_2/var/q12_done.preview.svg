@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="144" viewBox="0 0 112 144">
+<rect width="100%" height="100%" fill="#2b2b2b"/>
+<rect x="0" y="16" width="40" height="8" fill="#e9e9e9"/>
+<rect x="48" y="16" width="64" height="8" fill="#e9e9e9"/>
+<rect x="0" y="24" width="56" height="8" fill="#e9e9e9"/>
+<rect x="64" y="24" width="48" height="8" fill="#e9e9e9"/>
+<rect x="0" y="32" width="56" height="8" fill="#e9e9e9"/>
+<rect x="64" y="32" width="48" height="8" fill="#e9e9e9"/>
+<rect x="0" y="40" width="40" height="8" fill="#e9e9e9"/>
+<rect x="64" y="40" width="48" height="8" fill="#e9e9e9"/>
+<rect x="8" y="48" width="8" height="8" fill="#e9e9e9"/>
+<rect x="72" y="48" width="8" height="8" fill="#e9e9e9"/>
+<rect x="8" y="56" width="8" height="8" fill="#e9e9e9"/>
+<rect x="72" y="56" width="8" height="8" fill="#e9e9e9"/>
+<rect x="8" y="64" width="8" height="8" fill="#e9e9e9"/>
+<rect x="72" y="64" width="8" height="8" fill="#e9e9e9"/>
+<rect x="8" y="72" width="8" height="8" fill="#e9e9e9"/>
+<rect x="72" y="72" width="16" height="8" fill="#e9e9e9"/>
+<rect x="8" y="80" width="8" height="8" fill="#e9e9e9"/>
+<rect x="80" y="80" width="8" height="8" fill="#e9e9e9"/>
+<rect x="8" y="88" width="8" height="8" fill="#e9e9e9"/>
+<rect x="80" y="88" width="8" height="8" fill="#e9e9e9"/>
+<rect x="8" y="96" width="8" height="8" fill="#e9e9e9"/>
+<rect x="80" y="96" width="8" height="8" fill="#e9e9e9"/>
+<rect x="0" y="104" width="40" height="8" fill="#e9e9e9"/>
+<rect x="64" y="104" width="48" height="8" fill="#e9e9e9"/>
+<rect x="0" y="112" width="40" height="8" fill="#e9e9e9"/>
+<rect x="48" y="112" width="64" height="8" fill="#e9e9e9"/>
+<rect x="0" y="120" width="40" height="8" fill="#e9e9e9"/>
+<rect x="48" y="120" width="8" height="8" fill="#e9e9e9"/>
+<rect x="64" y="120" width="48" height="8" fill="#e9e9e9"/>
+<rect x="0" y="128" width="56" height="8" fill="#e9e9e9"/>
+<rect x="64" y="128" width="48" height="8" fill="#e9e9e9"/>
+<rect x="0" y="136" width="40" height="8" fill="#e9e9e9"/>
+<rect x="64" y="136" width="48" height="8" fill="#e9e9e9"/>
+<circle cx="12" cy="28" r="2.24" fill="#1a9850"/>
+<text x="12.8" y="26" font-size="6" font-family="monospace" fill="#111111">S1</text>
+<circle cx="68" cy="124" r="2.24" fill="#f08c00"/>
+<text x="68.8" y="122" font-size="6" font-family="monospace" fill="#111111">C2</text>
+<circle cx="12" cy="28" r="2.24" fill="#d6336c"/>
+<text x="12.8" y="26" font-size="6" font-family="monospace" fill="#111111">K1</text>
+<circle cx="76" cy="28" r="2.24" fill="#d6336c"/>
+<text x="76.8" y="26" font-size="6" font-family="monospace" fill="#111111">K2</text>
+<circle cx="12" cy="76" r="2.24" fill="#d6336c"/>
+<text x="12.8" y="74" font-size="6" font-family="monospace" fill="#111111">K3</text>
+<circle cx="84" cy="76" r="2.24" fill="#d6336c"/>
+<text x="84.8" y="74" font-size="6" font-family="monospace" fill="#111111">K4</text>
+<circle cx="12" cy="132" r="2.24" fill="#d6336c"/>
+<text x="12.8" y="130" font-size="6" font-family="monospace" fill="#111111">K5</text>
+<circle cx="100" cy="132" r="2.24" fill="#d6336c"/>
+<text x="100.8" y="130" font-size="6" font-family="monospace" fill="#111111">K6</text>
+<circle cx="52" cy="124" r="2.24" fill="#d6336c"/>
+<text x="52.8" y="122" font-size="6" font-family="monospace" fill="#111111">K7</text>
+<polygon points="8,24 32,24 32,40 8,40" fill="none" stroke="#4dabf7" stroke-width="1" opacity="0.7"/>
+<polygon points="72,24 96,24 96,40 72,40" fill="none" stroke="#4dabf7" stroke-width="1" opacity="0.7"/>
+<polygon points="8,104 32,104 32,128 8,128" fill="none" stroke="#4dabf7" stroke-width="1" opacity="0.7"/>
+<polygon points="64,104 96,104 96,128 64,128" fill="none" stroke="#4dabf7" stroke-width="1" opacity="0.7"/>
+<polyline points="12,28 12,36 12,44 12,52 12,60 12,68 12,76 12,84 12,92 12,100 12,108 20,108 28,108 28,116 36,116 36,124 36,132 44,132 52,132 52,124 52,116 60,116 68,116 68,124" fill="none" stroke="#ffffff" stroke-width="1" stroke-dasharray="3,2"/>
+</svg>

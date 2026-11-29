@@ -1,0 +1,40 @@
+{
+  "schema": "dsh-map/dyn/2",
+  "map_id": "rpg_dungeon_2",
+  "base_hash": "sha256:5f4463a125216349a81035513d2f5d07a1ce77de2c4b2c310203129e3bb4ef6e",
+  "rev": 2,
+  "actors": [
+    {
+      "id": "C1",
+      "kind": "player",
+      "pos": [
+        1,
+        3
+      ],
+      "sprite": {
+        "file": "player.png",
+        "width": 64,
+        "height": 64,
+        "hash": "sha256:024d26b8250452d6e06771b49deed812d258d5d30964f83598a9b5daa012d753"
+      },
+      "state": "current",
+      "conf": 1,
+      "version": 1,
+      "origin": {
+        "kind": "seed",
+        "coords": "screen",
+        "pixel": [
+          510,
+          447
+        ],
+        "tile": [
+          1,
+          3
+        ],
+        "path": "samples/rpg-dungeon-2/stitched.png"
+      }
+    }
+  ],
+  "changes": [],
+  "dyn_hash": "sha256:0aae90f621be49ad4c235d167238eb3aaf86ec215b1ab276a3ecd69ae204d3ff"
+}

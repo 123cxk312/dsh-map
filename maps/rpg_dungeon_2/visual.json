@@ -1,0 +1,384 @@
+{
+  "schema": "dsh-map/visual/3",
+  "canvas": [
+    896,
+    1152
+  ],
+  "tileSize": 64,
+  "origin": [
+    0,
+    0
+  ],
+  "grid": [
+    14,
+    18
+  ],
+  "screen": [
+    1660,
+    1725
+  ],
+  "calibration": {
+    "type": "affine2d",
+    "matrix": [
+      64,
+      0,
+      446,
+      0,
+      64,
+      255
+    ],
+    "rmse": 0,
+    "method": "grid"
+  },
+  "sourceBounds": [
+    446,
+    255,
+    896,
+    1152
+  ],
+  "contentBounds": [
+    424,
+    237,
+    944,
+    1196
+  ],
+  "rawTextures": 201,
+  "uniqueTextures": 22,
+  "mergedTextures": 179,
+  "dedupAuditPairs": 0,
+  "atlas": {
+    "file": "visual.png",
+    "width": 1024,
+    "height": 128,
+    "terrainCount": 22,
+    "entries": [
+      {
+        "index": 0,
+        "kind": "terrain",
+        "rect": [
+          0,
+          0,
+          64,
+          64
+        ],
+        "hash": "4f393561394920b43fa9a9ac52abea0239c725179489086e2bebdfe6c652a6c1"
+      },
+      {
+        "index": 1,
+        "kind": "terrain",
+        "rect": [
+          64,
+          0,
+          64,
+          64
+        ],
+        "hash": "fb86f8650a7f455d2b481543c06fbe584ebc563084cb889011bbc1b8580b1d20"
+      },
+      {
+        "index": 2,
+        "kind": "terrain",
+        "rect": [
+          128,
+          0,
+          64,
+          64
+        ],
+        "hash": "a3f38f5f0daa39dd82902a0204aa2c0a1054ea7cdf6ca7acc8bbce4c886f85bd"
+      },
+      {
+        "index": 3,
+        "kind": "terrain",
+        "rect": [
+          192,
+          0,
+          64,
+          64
+        ],
+        "hash": "5aba812e3f54d34975ecb5535cbcc75e3d10aa1e29cd414df05f074c26054943"
+      },
+      {
+        "index": 4,
+        "kind": "terrain",
+        "rect": [
+          256,
+          0,
+          64,
+          64
+        ],
+        "hash": "e23c01557693582f89cf09fc5184adb40fe75eb62c1294b5ced4dc250e7a809b"
+      },
+      {
+        "index": 5,
+        "kind": "terrain",
+        "rect": [
+          320,
+          0,
+          64,
+          64
+        ],
+        "hash": "2e07d66a7288e59e808834d59f3909a5b2179b661ce02d3aba7b5f5ad99e6c60"
+      },
+      {
+        "index": 6,
+        "kind": "terrain",
+        "rect": [
+          384,
+          0,
+          64,
+          64
+        ],
+        "hash": "d34ab7dd7b7b1844922fbd3a8daeb02728745bdde548d8523582239ecea0ce95"
+      },
+      {
+        "index": 7,
+        "kind": "terrain",
+        "rect": [
+          448,
+          0,
+          64,
+          64
+        ],
+        "hash": "d3b4a818aa13996c22ac90c21dc05e11214a60f04ebf092b83d674fd54d45b18"
+      },
+      {
+        "index": 8,
+        "kind": "terrain",
+        "rect": [
+          512,
+          0,
+          64,
+          64
+        ],
+        "hash": "31c0b64520e6f43d0843c0e427537b36b6afdea3030b2411b8f158b3554b5b4c"
+      },
+      {
+        "index": 9,
+        "kind": "terrain",
+        "rect": [
+          576,
+          0,
+          64,
+          64
+        ],
+        "hash": "143c6195a8b6a793235b08b48c8e0321b722345b83c90c65f3ba89a38fadc44f"
+      },
+      {
+        "index": 10,
+        "kind": "terrain",
+        "rect": [
+          640,
+          0,
+          64,
+          64
+        ],
+        "hash": "32b88db025a023f9ae1e37baa7c561d2a54f2d2152160c9d8438e089f3a850df"
+      },
+      {
+        "index": 11,
+        "kind": "terrain",
+        "rect": [
+          704,
+          0,
+          64,
+          64
+        ],
+        "hash": "0514f620e0a3fef9c7689fb6fc79178e2296501c77738bf371bbcb344d7a55c0"
+      },
+      {
+        "index": 12,
+        "kind": "terrain",
+        "rect": [
+          768,
+          0,
+          64,
+          64
+        ],
+        "hash": "33338c4592feb4142d4805723fc18b32b2848a29208d8b3924173b612cfad0e2"
+      },
+      {
+        "index": 13,
+        "kind": "terrain",
+        "rect": [
+          832,
+          0,
+          64,
+          64
+        ],
+        "hash": "cb0c47b2f65ac7bb4e85fe584c4244d06b7244d5727e8d93e6f467ab12797e9a"
+      },
+      {
+        "index": 14,
+        "kind": "terrain",
+        "rect": [
+          896,
+          0,
+          64,
+          64
+        ],
+        "hash": "e67a75143c4d38c8af5517fd918b44834690a95202dec426662835b118830677"
+      },
+      {
+        "index": 15,
+        "kind": "terrain",
+        "rect": [
+          960,
+          0,
+          64,
+          64
+        ],
+        "hash": "9310749d46db4efc2b41854fc4d381fcb39527cbc1c9e6270188d7a4d4c6a7ed"
+      },
+      {
+        "index": 16,
+        "kind": "terrain",
+        "rect": [
+          0,
+          64,
+          64,
+          64
+        ],
+        "hash": "a8dc0976a5447099e12bf1b0c5c02e69adfe1dd3a623eb1d42a3bde8ff019c6e"
+      },
+      {
+        "index": 17,
+        "kind": "terrain",
+        "rect": [
+          64,
+          64,
+          64,
+          64
+        ],
+        "hash": "e83eda54d7bfbb3a78c279a6d7109924d9cc3078a13bbb7e37b0987827ffbc6f"
+      },
+      {
+        "index": 18,
+        "kind": "terrain",
+        "rect": [
+          128,
+          64,
+          64,
+          64
+        ],
+        "hash": "91a39144ed5bbad2255b674ad8d99cbb25340f9eeee753e12d41b7387f4d3719"
+      },
+      {
+        "index": 19,
+        "kind": "terrain",
+        "rect": [
+          192,
+          64,
+          64,
+          64
+        ],
+        "hash": "734492c11b751f4a7ac9d631682187473bda276d3782250f5d6502c29c863089"
+      },
+      {
+        "index": 20,
+        "kind": "terrain",
+        "rect": [
+          256,
+          64,
+          64,
+          64
+        ],
+        "hash": "e53057d0c94dfff59ef6e2fda19235601c657aa4fedfdde75b8331b83d33917c"
+      },
+      {
+        "index": 21,
+        "kind": "terrain",
+        "rect": [
+          320,
+          64,
+          64,
+          64
+        ],
+        "hash": "6de6ab0f0e9f13094aac75898fe2771949e5c26ab652ed697eddd89571b59040"
+      },
+      {
+        "index": 22,
+        "kind": "character",
+        "rect": [
+          384,
+          64,
+          64,
+          64
+        ],
+        "hash": "dd65193d2c9d66cfd164b3b963736a3256f8b90be99203c8c4b5acb848978cd3",
+        "characterId": "C2"
+      }
+    ]
+  },
+  "binary": {
+    "file": "visual.bin",
+    "terrainOffset": 64,
+    "characterOffset": 568,
+    "characterCount": 1,
+    "terrainCount": 22
+  },
+  "coverage": {
+    "canvas": 1,
+    "content": 0.7976190476190477,
+    "walkable": 0.6169154228855721
+  },
+  "characters": [
+    {
+      "id": "C2",
+      "kind": "npc",
+      "pos": [
+        8,
+        15
+      ],
+      "atlasIndex": 22,
+      "rect": [
+        384,
+        64,
+        64,
+        64
+      ],
+      "draw": [
+        512,
+        960
+      ],
+      "source": {
+        "kind": "seed",
+        "coords": "screen",
+        "pixel": [
+          958,
+          1215
+        ],
+        "tile": [
+          8,
+          15
+        ],
+        "path": "samples\\rpg-dungeon-2\\stitched.png"
+      },
+      "confidence": 0.9
+    }
+  ],
+  "renders": {
+    "withCharacters": "map.characters.png"
+  },
+  "source": {
+    "kind": "stitched",
+    "images": [
+      "stitched.png"
+    ],
+    "stitched": "stitched.png",
+    "pixelScale": 2,
+    "nativeTileSize": 32
+  },
+  "timings": {
+    "load": 18.84,
+    "crop": 26.03,
+    "grid": 20.69,
+    "characters": 4.19,
+    "terrain": 347.72,
+    "visual": 5.83,
+    "render": 17.4,
+    "dyn": 15.72,
+    "write": 24.98,
+    "finalize": 421.55,
+    "total": 940.18
+  },
+  "warnings": []
+}

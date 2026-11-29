@@ -1,0 +1,42 @@
+{
+  "schema": "dsh-map/var/1",
+  "var_id": "q12_done",
+  "map_id": "rpg_dungeon_2",
+  "scope": "quest",
+  "priority": 10,
+  "when": {
+    "quest": "Q12",
+    "state": "done"
+  },
+  "chunks": [
+    {
+      "cx": 0,
+      "cy": 0,
+      "tiles": [
+        {
+          "x": 5,
+          "y": 3,
+          "layer": "terrain",
+          "from": "wall",
+          "to": "floor"
+        },
+        {
+          "x": 5,
+          "y": 3,
+          "layer": "walkable",
+          "from": 0,
+          "to": 1
+        }
+      ]
+    }
+  ],
+  "entities": [],
+  "portals": [],
+  "regions": [],
+  "meta": {
+    "source": "human",
+    "confidence": 0.98,
+    "version": 1,
+    "reason": "Q12 completed: open the east wall"
+  }
+}

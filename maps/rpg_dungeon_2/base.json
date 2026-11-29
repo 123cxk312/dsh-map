@@ -1,0 +1,441 @@
+{
+  "schema": "dsh-map/1",
+  "id": "rpg_dungeon_2",
+  "game": "rpg_maker_vxace_dungeon",
+  "name": "rpg_dungeon_2",
+  "version": 12,
+  "hash": "sha256:5f4463a125216349a81035513d2f5d07a1ce77de2c4b2c310203129e3bb4ef6e",
+  "profile": {
+    "perspective": "top_down",
+    "movement": "grid4",
+    "gravity": false,
+    "abilities": [],
+    "interaction": "proximity",
+    "view": "top_down",
+    "canonical": "grid2d"
+  },
+  "chunk": {
+    "size": [
+      64,
+      64
+    ],
+    "count": [
+      1,
+      1
+    ]
+  },
+  "coord": {
+    "type": "grid2d",
+    "unit": "tile",
+    "size": [
+      14,
+      18
+    ],
+    "origin": [
+      0,
+      0
+    ],
+    "calibration": {
+      "type": "affine2d",
+      "matrix": [
+        64,
+        0,
+        446,
+        0,
+        64,
+        255
+      ],
+      "rmse": 0,
+      "method": "grid"
+    },
+    "screen": [
+      1660,
+      1725
+    ]
+  },
+  "layers": {
+    "walkable": {
+      "format": "bitboard",
+      "path": "chunks",
+      "chunked": true,
+      "stride": 8
+    },
+    "terrain": {
+      "format": "rle",
+      "path": "chunks",
+      "chunked": true,
+      "legend": [
+        "void",
+        "floor",
+        "wall"
+      ]
+    },
+    "regions": [
+      {
+        "id": "R1",
+        "name": "room_1",
+        "polygon": [
+          [
+            1,
+            3
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            5
+          ],
+          [
+            1,
+            5
+          ]
+        ],
+        "tags": [
+          "indoor"
+        ],
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "erode+component"
+        }
+      },
+      {
+        "id": "R2",
+        "name": "room_2",
+        "polygon": [
+          [
+            9,
+            3
+          ],
+          [
+            12,
+            3
+          ],
+          [
+            12,
+            5
+          ],
+          [
+            9,
+            5
+          ]
+        ],
+        "tags": [
+          "indoor"
+        ],
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "erode+component"
+        }
+      },
+      {
+        "id": "R3",
+        "name": "room_3",
+        "polygon": [
+          [
+            1,
+            13
+          ],
+          [
+            4,
+            13
+          ],
+          [
+            4,
+            16
+          ],
+          [
+            1,
+            16
+          ]
+        ],
+        "tags": [
+          "indoor"
+        ],
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "erode+component"
+        }
+      },
+      {
+        "id": "R4",
+        "name": "room_4",
+        "polygon": [
+          [
+            8,
+            13
+          ],
+          [
+            12,
+            13
+          ],
+          [
+            12,
+            16
+          ],
+          [
+            8,
+            16
+          ]
+        ],
+        "tags": [
+          "indoor"
+        ],
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "erode+component"
+        }
+      }
+    ]
+  },
+  "entities": {
+    "spawns": [
+      {
+        "id": "S1",
+        "pos": [
+          1,
+          3
+        ],
+        "audit": {
+          "source": "vision",
+          "confidence": 0.85,
+          "version": 1,
+          "evidence": "image-build"
+        }
+      }
+    ],
+    "pois": [
+      {
+        "id": "C2",
+        "pos": [
+          8,
+          15
+        ],
+        "kind": "npc",
+        "name": "C2",
+        "audit": {
+          "source": "vision",
+          "confidence": 0.85,
+          "version": 1,
+          "evidence": "image-build"
+        }
+      }
+    ],
+    "portals": []
+  },
+  "rules": {
+    "fog": false,
+    "team_size": 1,
+    "build_grid": 1,
+    "movement": "grid4",
+    "corner_cutting": false,
+    "gravity": false,
+    "abilities": [],
+    "interaction": "proximity"
+  },
+  "meta": {
+    "status": "draft",
+    "source": "vision",
+    "confidence": 0.85,
+    "verified_at": "2026-11-23T11:03:30.996Z",
+    "author": "mapforge",
+    "freeze_hash": null,
+    "completed_at": null,
+    "completed_by": null,
+    "hash_profile": "dsh-map/hash/2"
+  },
+  "ext": {
+    "game": {
+      "name": "rpg_maker_vxace_dungeon",
+      "source": "stitched"
+    },
+    "visual": {
+      "manifest": "visual.json",
+      "binary": "visual.bin",
+      "atlas": "visual.png",
+      "renders": {
+        "withCharacters": "map.characters.png"
+      }
+    }
+  },
+  "derived": {
+    "chokes": [
+      {
+        "id": "K1",
+        "pos": [
+          1,
+          3
+        ],
+        "width": 3,
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "distance-transform"
+        }
+      },
+      {
+        "id": "K2",
+        "pos": [
+          9,
+          3
+        ],
+        "width": 3,
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "distance-transform"
+        }
+      },
+      {
+        "id": "K3",
+        "pos": [
+          1,
+          9
+        ],
+        "width": 1,
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "distance-transform"
+        }
+      },
+      {
+        "id": "K4",
+        "pos": [
+          10,
+          9
+        ],
+        "width": 1,
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "distance-transform"
+        }
+      },
+      {
+        "id": "K5",
+        "pos": [
+          1,
+          16
+        ],
+        "width": 3,
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "distance-transform"
+        }
+      },
+      {
+        "id": "K6",
+        "pos": [
+          12,
+          16
+        ],
+        "width": 3,
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "distance-transform"
+        }
+      },
+      {
+        "id": "K7",
+        "pos": [
+          6,
+          15
+        ],
+        "width": 1,
+        "audit": {
+          "source": "ai",
+          "confidence": 0.8,
+          "version": 1,
+          "evidence": "distance-transform"
+        }
+      }
+    ],
+    "routes": [
+      {
+        "id": "R.S1_C2",
+        "from": "S1",
+        "to": "C2",
+        "landmarks": [
+          "K1",
+          "K3",
+          "K7"
+        ],
+        "time": 23,
+        "risk": 0.1,
+        "audit": {
+          "source": "ai",
+          "confidence": 0.9,
+          "version": 1,
+          "evidence": "route-derive"
+        }
+      }
+    ],
+    "distances": {
+      "nodes": [
+        "S1",
+        "C2"
+      ],
+      "matrix": [
+        [
+          null,
+          23
+        ],
+        [
+          23,
+          null
+        ]
+      ]
+    },
+    "region_adjacency": [
+      {
+        "a": "R1",
+        "b": "R2",
+        "chokes": [
+          "K1",
+          "K2"
+        ]
+      },
+      {
+        "a": "R1",
+        "b": "R3",
+        "chokes": [
+          "K3"
+        ]
+      },
+      {
+        "a": "R2",
+        "b": "R4",
+        "chokes": [
+          "K4"
+        ]
+      },
+      {
+        "a": "R3",
+        "b": "R4",
+        "chokes": [
+          "K5",
+          "K6",
+          "K7"
+        ]
+      }
+    ]
+  }
+}
