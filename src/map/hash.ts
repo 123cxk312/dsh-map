@@ -13,10 +13,19 @@ import {
 import { isAuditPath } from '../security/types.ts';
 import type { BaseMap, BinaryLayers } from './types.ts';
 
-export type HashProfile = 'dsh-map/hash/1' | 'dsh-map/hash/2';
+export type HashProfile = 'dsh-map/hash/1' | 'dsh-map/hash/2' | 'dsh-map/hash/3';
 
 export const HASH_PROFILE: HashProfile = 'dsh-map/hash/2';
 export const LEGACY_HASH_PROFILE: HashProfile = 'dsh-map/hash/1';
+/**
+ * Same content hash, with every nested `audit` block removed.
+ *
+ * `audit` records who observed an entity and how strongly. Two maps that agree on the world but disagree on
+ * that provenance should hash the same under this profile, which the default profile deliberately does not
+ * do. It is a distinct domain — its preimage carries its own prefix — so `hash/2` and `hash/3` can never
+ * collide even on identical input.
+ */
+export const HASH_PROFILE_EXCLUDE_AUDIT: HashProfile = 'dsh-map/hash/3';
 
 export { HASH_LAYER_ORDER };
 export const HASH_EXCLUDED_TOP_LEVEL = [
@@ -102,6 +111,7 @@ export function resolveHashProfile(value: unknown): HashProfile {
     return LEGACY_HASH_PROFILE;
   }
   if (value === HASH_PROFILE) return HASH_PROFILE;
+  if (value === HASH_PROFILE_EXCLUDE_AUDIT) return HASH_PROFILE_EXCLUDE_AUDIT;
   throw new HashProfileError(value);
 }
 
@@ -138,6 +148,9 @@ export function contentHash(
   options: ContentHashOptions = {},
 ): string {
   const profile = resolveHashProfile(options.profile ?? base.meta.hash_profile);
+  if (profile === HASH_PROFILE_EXCLUDE_AUDIT) {
+    return hashBase(base, layers, { profile, stripAudit: true });
+  }
   if (profile === HASH_PROFILE) return hashBase(base, layers);
   return hashCanonicalLegacy(legacyContentPreimage(base));
 }
@@ -211,6 +224,8 @@ export function hashSpec(): Record<string, unknown> {
     },
     content_preimage:
       'utf8("dsh-map/hash/2\\n") + utf8(canonicalJson(delete hash,meta,version,name,ext,dependencies,assets)) + for each layer: utf8(name+"\\0"+byteLength+"\\0") + decoded bytes',
+    content_preimage_exclude_audit:
+      'utf8("dsh-map/hash/3\\n") + utf8(canonicalJson(delete hash,meta,version,name,ext,dependencies,assets, and every nested audit)) + for each layer: utf8(name+"\\0"+byteLength+"\\0") + decoded bytes',
     geometry_preimage:
       'utf8("dsh-map/geometry/1\\n") + utf8(canonicalJson(delete hash,meta,version,name,ext,dependencies,assets,id,game)) + for each layer: utf8(name+"\\0"+byteLength+"\\0") + decoded bytes',
     effective_preimage:

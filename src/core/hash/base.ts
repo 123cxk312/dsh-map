@@ -50,6 +50,28 @@ export const BASE_EXCLUDED_TOP_LEVEL = [
 export interface NormalizeOptions {
   readonly geometry?: boolean;
   readonly exclude?: readonly string[];
+  /** Remove every nested `audit` block, for profiles that hash the world rather than its provenance. */
+  readonly stripAudit?: boolean;
+}
+
+/**
+ * Delete `audit` from every object in the tree, arrays included.
+ *
+ * `audit` is not a top-level field: on this corpus there are 505 occurrences spread across `jump_links`,
+ * `platforms`, `chokes`, `regions`, `routes`, `pois`, `spawns`, `objectives` and `pipes`. A per-field list
+ * would silently miss whichever entity type is added next, so this walks generically and deletes rather
+ * than nulling — `null` would still participate in the hash.
+ *
+ * @param value - already-cloned structure; the caller's `base` is never touched.
+ */
+function stripAuditDeep(value: unknown): void {
+  if (Array.isArray(value)) {
+    for (const entry of value) stripAuditDeep(entry);
+    return;
+  }
+  if (!isRecord(value)) return;
+  delete value.audit;
+  for (const key of Object.keys(value)) stripAuditDeep(value[key]);
 }
 
 export function normalizeBaseForHash(
@@ -57,6 +79,7 @@ export function normalizeBaseForHash(
   options: NormalizeOptions = {},
 ): Record<string, unknown> {
   const copy = structuredClone(base) as unknown as Record<string, unknown>;
+  if (options.stripAudit === true) stripAuditDeep(copy);
   const meta = copy.meta;
   if (isRecord(meta)) {
     for (const key of HASH_ALL_META_EXCLUDED) delete meta[key];
@@ -71,10 +94,25 @@ export function normalizeBaseForHash(
   return copy;
 }
 
-export function hashBase(base: BaseMap, layers: BinaryLayers = {}): HashString {
+/**
+ * Content hash.
+ *
+ * The domain prefix is part of the preimage, not decoration: two profiles that differ only in whether they
+ * strip `audit` produce byte-identical normalised JSON for an already-audit-free map. Writing the same
+ * prefix would make them collide, which is exactly the defect this profile split exists to avoid.
+ *
+ * @param base - the map.
+ * @param layers - decoded layer bytes, in `HASH_LAYER_ORDER`.
+ * @param options - `profile` names the domain; `stripAudit` must match it.
+ */
+export function hashBase(
+  base: BaseMap,
+  layers: BinaryLayers = {},
+  options: { profile?: string; stripAudit?: boolean } = {},
+): HashString {
   const hash = createHash('sha256');
-  hash.update(`${HASH_PROFILE}\n`);
-  hash.update(canonicalJson(normalizeBaseForHash(base)));
+  hash.update(`${options.profile ?? HASH_PROFILE}\n`);
+  hash.update(canonicalJson(normalizeBaseForHash(base, { stripAudit: options.stripAudit === true })));
   for (const name of HASH_LAYER_ORDER) {
     const bytes = layers[name];
     if (bytes === undefined) continue;

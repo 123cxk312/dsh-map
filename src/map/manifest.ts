@@ -25,7 +25,7 @@ import {
   type HashParts,
   type HashString,
 } from '../core/hash/index.ts';
-import { filesHash } from './hash.ts';
+import { contentHash, filesHash, hashProfileOf } from './hash.ts';
 import { layersOf } from './layers.ts';
 import { MapSetError, assetRootPath, loadMapSetManifest, loadMapSetSpec, writeMapSetManifest } from './manifest-store.ts';
 import type { MapStore } from './store.ts';
@@ -225,7 +225,9 @@ export async function buildMapSetManifest(
   for (const id of uniqueIds) {
     const loaded = await store.load(id, { verifyFiles: 'all' });
     const layers: BinaryLayers = layersOf(loaded);
-    const base = hashBase(loaded.base, layers);
+    // Uses the map's own profile: `hashBase` defaults to `/2`, which would merely *look* correct while every
+    // map happens to be `/2`. `manifest verify` has to be able to describe a `/3` map too.
+    const base = contentHash(loaded.base, layers, { profile: hashProfileOf(loaded.base) }) as HashString;
     const geometry = hashGeometry(loaded.base, layers);
     const visual = (loaded.visual_hash ?? null) as HashString | null;
     const dependencies: DependencyRef[] = [...(loaded.base.dependencies ?? [])];

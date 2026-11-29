@@ -4,7 +4,9 @@ import { validateProfile } from './profile.ts';
 import type { BaseMap, Calibration, CoordSpec, Issue, JumpLink, MapProfile } from './types.ts';
 import { SCHEMA_ID } from './types.ts';
 
-const MAP_ID = /^[a-z0-9][a-z0-9_]*$/;
+// Mirrors `store.ts`. The `_interpret_*` form is the candidate namespace for maps written by
+// `emitBase`, which is deliberately kept out of the real map name space.
+const MAP_ID = /^(?:[a-z0-9]|_[a-z])[a-z0-9_]*$/;
 const GAME_ID = /^[a-z0-9][a-z0-9_.-]*$/;
 const ENTITY_ID = /^[A-Z][A-Z0-9_]*$/;
 const CHUNK_SIZE = 64;
@@ -450,7 +452,11 @@ export function validateSchema(value: unknown): Issue[] {
     return issues;
   }
   if (typeof value.id !== 'string' || !MAP_ID.test(value.id)) {
-    issues.push({ path: 'id', message: 'id must match ^[a-z0-9][a-z0-9_]*$', level: 'error' });
+    issues.push({
+      path: 'id',
+      message: 'id must match ^(?:[a-z0-9]|_[a-z])[a-z0-9_]*$',
+      level: 'error',
+    });
   }
   if (typeof value.game !== 'string' || !GAME_ID.test(value.game)) {
     issues.push({
@@ -705,11 +711,28 @@ export function validateSchema(value: unknown): Issue[] {
     if (
       meta.hash_profile !== undefined &&
       meta.hash_profile !== 'dsh-map/hash/1' &&
-      meta.hash_profile !== 'dsh-map/hash/2'
+      meta.hash_profile !== 'dsh-map/hash/2' &&
+      meta.hash_profile !== 'dsh-map/hash/3'
     ) {
       issues.push({
         path: 'meta.hash_profile',
-        message: 'hash_profile must be dsh-map/hash/1 or dsh-map/hash/2',
+        message: 'hash_profile must be dsh-map/hash/1, dsh-map/hash/2 or dsh-map/hash/3',
+        level: 'error',
+      });
+    }
+    // The authorisation channel is a closed set on purpose: a free-form string here would let any caller
+    // claim any channel, which is the problem the field exists to prevent.
+    if (
+      meta.freeze_authorization !== undefined &&
+      meta.freeze_authorization !== null &&
+      meta.freeze_authorization !== 'human-settings' &&
+      meta.freeze_authorization !== 'cli-explicit' &&
+      meta.freeze_authorization !== 'cli-pipeline' &&
+      meta.freeze_authorization !== 'library'
+    ) {
+      issues.push({
+        path: 'meta.freeze_authorization',
+        message: 'freeze_authorization must be human-settings|cli-explicit|cli-pipeline|library|null',
         level: 'error',
       });
     }
@@ -719,6 +742,14 @@ export function validateSchema(value: unknown): Issue[] {
       typeof meta.visual_hash !== 'string'
     ) {
       typeIssue(issues, 'meta.visual_hash', 'string or null');
+    }
+    // A hash, not an enumerated set, so only the type is constrained.
+    if (
+      meta.parent_version !== undefined &&
+      meta.parent_version !== null &&
+      typeof meta.parent_version !== 'string'
+    ) {
+      typeIssue(issues, 'meta.parent_version', 'string or null');
     }
     if (meta.status === 'completed') {
       if (meta.freeze_hash !== undefined && meta.freeze_hash !== null && typeof meta.freeze_hash !== 'string') {

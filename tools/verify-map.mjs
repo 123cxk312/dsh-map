@@ -4,6 +4,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 
 const HASH_PROFILE = 'dsh-map/hash/2';
+const HASH_PROFILE_V3 = 'dsh-map/hash/3';
 const LEGACY_HASH_PROFILE = 'dsh-map/hash/1';
 const TOP_DELETE = ['hash', 'meta', 'version', 'name', 'ext'];
 const META_DELETE = [
@@ -119,9 +120,29 @@ async function readLayer(base, dir, name) {
   return decode(buffer, width, height, ref.stride ?? strideFor(width));
 }
 
+/**
+ * Delete every nested `audit` block. Mirrors `stripAuditDeep` in src/core/hash/base.ts.
+ *
+ * `audit` lives on entities, not at the top level, so a field list would go stale. The `delete` matters:
+ * setting `null` would still enter the preimage.
+ */
+function stripAuditDeep(value) {
+  if (Array.isArray(value)) {
+    for (const entry of value) stripAuditDeep(entry);
+    return;
+  }
+  if (value === null || typeof value !== 'object') return;
+  delete value.audit;
+  for (const key of Object.keys(value)) stripAuditDeep(value[key]);
+}
+
 function contentHash(base, layers, profile) {
+  // `/3` shares `/2`'s normalisation except that it drops `audit`, and shares `/2`'s framing (layer names and
+  // lengths). Guarding on `!== LEGACY` keeps the legacy preimage untouched.
+  const framed = profile !== LEGACY_HASH_PROFILE;
   const copy = structuredClone(base);
-  if (profile === HASH_PROFILE) {
+  if (framed) {
+    if (profile === HASH_PROFILE_V3) stripAuditDeep(copy);
     const meta = copy.meta;
     if (meta && typeof meta === 'object') {
       for (const key of META_DELETE) delete meta[key];
@@ -136,9 +157,10 @@ function contentHash(base, layers, profile) {
     }
   }
   const hash = createHash('sha256');
-  if (profile === HASH_PROFILE) hash.update(`${HASH_PROFILE}\n`);
+  // The prefix carries the profile: `/3` hashing with `/2`'s prefix would collide with a `/2` map that
+  // happens to contain no audit blocks.
+  if (framed) hash.update(`${profile}\n`);
   hash.update(canonical(copy));
-  const framed = profile === HASH_PROFILE;
   for (const name of LAYER_ORDER) {
     const bytes = layers[name];
     if (bytes === null || bytes === undefined) continue;
@@ -313,9 +335,11 @@ async function main() {
       ? LEGACY_HASH_PROFILE
       : rawProfile === HASH_PROFILE
         ? HASH_PROFILE
-        : (() => {
-            throw new Error(`unknown hash profile: ${String(rawProfile)}`);
-          })();
+        : rawProfile === HASH_PROFILE_V3
+          ? HASH_PROFILE_V3
+          : (() => {
+              throw new Error(`unknown hash profile: ${String(rawProfile)}`);
+            })();
   const layers = {
     walkable: await readLayer(base, dir, 'walkable'),
     solid: await readLayer(base, dir, 'solid'),
@@ -337,7 +361,7 @@ async function main() {
   const digest = filesHash(files);
   const completed = base.meta?.status === 'completed' || manifest?.status === 'completed';
   const freeze = completed
-    ? profile === HASH_PROFILE
+    ? profile !== LEGACY_HASH_PROFILE
       ? freezeHash(content, visual)
       : content
     : null;
