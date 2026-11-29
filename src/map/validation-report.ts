@@ -298,8 +298,21 @@ export async function runValidationReport(
     visualHash: loaded.visual_hash ?? null,
   });
   const errors = errorsOnly(allIssues);
+  // B-03 counts geometry that falls outside the map. The predicate is an explicit list of path shapes rather
+  // than a loosened regex: `schema.ts` reports seven kinds of out-of-bounds issue, and only six of them belong
+  // to B-03. Region polygons are the exception — `checkRegionBounds` already counts those as B-07, so including
+  // them here would report one defect twice. `validate.ts` also emits `entities:<id>.pos` issues for
+  // non-walkable/unreachable tiles with different wording; matching on the message keeps those out.
+  const BOUNDS_PATHS: readonly RegExp[] = [
+    /^entities\.[a-z_]+\[\d+\]\.pos$/, // schema.ts:182 (entity anchor), :377 (pipe pos, typed+bounds)
+    /^entities\.lanes\[\d+\]\.waypoints\[\d+\]$/, // schema.ts:236
+    /^entities\.platforms\[\d+\]$/, // schema.ts:334 (bbox)
+    /^entities\.pipes\[\d+\]$/, // schema.ts:386 (bbox)
+    /^derived\.chokes\[\d+\]\.pos$/, // schema.ts:417
+  ];
+  const BOUNDS_MESSAGE = /outside map bounds|integer point inside bounds/;
   const boundsErrors = errors.filter(
-    (issue) => issue.path.endsWith('.pos') && /outside map bounds/.test(issue.message),
+    (issue) => BOUNDS_MESSAGE.test(issue.message) && BOUNDS_PATHS.some((pattern) => pattern.test(issue.path)),
   );
   const duplicateErrors = errors.filter((issue) => /duplicate id/.test(issue.message));
   // A calibration that cannot be inverted makes the round-trip throw. That is a
@@ -469,6 +482,12 @@ export async function runValidationReport(
       {
         metric: `${regionCheck.total} regions, ${regionCheck.bad} bad, ${regionCheck.overlaps} overlaps`,
         expected: 'bounds ok, overlap <= 1 tile',
+        // The skip is not "nothing to check": `checkRegionBounds` still runs on a side-view map, but the shared
+        // perspective assumption (a top-down grid) does not hold, so whatever it found is not reported anywhere.
+        // Saying so is better than a bare "skip" that looks like a clean result.
+        details: hasPerspective(base, 'side_view')
+          ? 'region bounds are not checked on side-view maps'
+          : undefined,
       },
     ),
     check(

@@ -117,10 +117,13 @@ test('a save rewrites only the chunks that changed', async () => {
     reset();
     await store.save(loaded.base, { walkable });
 
-    const chunkWrites = writes.filter((path) => path.includes('/chunks/'));
+    const chunkWrites = writes.filter(
+      (path) => path.includes('/chunks/') && !path.includes('/versions/'),
+    );
     // Three chunks in a 130x70 map (2x2 grid minus the empty corner is still 4, but
     // only the touched one carries new bytes). Exactly one layer file changed, and
-    // only one chunk holds it.
+    // only one chunk holds it. Snapshot chunk copies are a separate concern — the rollback
+    // feature writes those under `versions/` — so they are excluded rather than counted here.
     assert.equal(chunkWrites.length, 1, `wrote ${chunkWrites.join(',')}`);
     assert.match(chunkWrites[0]!, /chunks\/1_1\/walkable\.bin$/);
     // Nothing may delete the whole chunk tree any more: that is what forced the

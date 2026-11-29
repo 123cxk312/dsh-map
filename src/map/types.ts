@@ -254,6 +254,15 @@ export interface Derived {
   region_adjacency?: RegionAdjacency[];
 }
 
+/**
+ * How a freeze was authorised.
+ *
+ * Enumerated on purpose: `completed_by` is free-form and four CLI paths all default to "mapforge",
+ * so it cannot tell a reviewed freeze from a flag. Excluded from the content hash because all of
+ * `meta` is. `null` means "never frozen".
+ */
+export type FreezeAuthorization = 'human-settings' | 'cli-explicit' | 'cli-pipeline' | 'library';
+
 export interface BaseMeta {
   status: MapStatus;
   source: SourceKind;
@@ -265,6 +274,15 @@ export interface BaseMeta {
   freeze_hash?: string | null;
   hash_profile?: string;
   visual_hash?: string | null;
+  /** Which channel authorised the freeze. Set by the host/CLI, never by an RPC parameter. */
+  freeze_authorization?: FreezeAuthorization | null;
+  /**
+   * Hash of the version this draft was rolled back from.
+   *
+   * Written only by `rollback`; cleared by `save` so an ordinary edit never inherits a stale parent. It lives in
+   * `meta`, and `core/hash/base.ts` deletes `meta` wholesale, so it cannot enter the content hash.
+   */
+  parent_version?: string | null;
 }
 
 export interface BaseRules {

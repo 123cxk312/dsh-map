@@ -31,14 +31,25 @@ test('save/load round-trip', async () => {
   }
 });
 
-test('draft saves increment version', async () => {
+test('saving unchanged content does not increment version, changing it does', async () => {
   const dir = await tempDir();
   try {
     const store = new MapStore(dir);
     const result = fixture('empty', { width: 12, height: 8, id: 'store_version' });
     const first = await store.save(result.base, result);
+    assert.equal(first.version, 1);
+
+    // Re-saving the same content is a no-op edit: the version must not advance, or every autosave inflates it.
     const second = await store.save(first);
-    assert.equal(second.version, 2);
+    assert.equal(second.version, 1, 'an unchanged save must keep the version');
+    assert.equal(second.hash, first.hash);
+
+    // A real change still advances it, exactly once.
+    const walkable = Uint8Array.from(result.walkable!);
+    walkable[0] = walkable[0] === 1 ? 0 : 1;
+    const third = await store.save(second, { walkable });
+    assert.equal(third.version, 2, 'a content change must increment the version');
+    assert.notEqual(third.hash, first.hash);
   } finally {
     await cleanup(dir);
   }
@@ -214,11 +225,28 @@ test('concurrent saves serialize per map', async () => {
     const store = new MapStore(dir);
     const result = fixture('empty', { width: 10, height: 10, id: 'store_concurrent' });
     await store.save(result.base, result);
+
+    // Two identical saves at once. The contract being tested is serialisation — no torn write, both succeed —
+    // not that the version number rises. Under the "unchanged content keeps its version" rule both are no-ops,
+    // so the stored map stays at 1.
     const [a, b] = await Promise.all([
       store.save(result.base, result),
       store.save(result.base, result),
     ]);
-    assert.deepEqual([a.version, b.version].sort((x, y) => x - y), [2, 3]);
+    assert.deepEqual([a.version, b.version], [1, 1]);
+    assert.equal((await store.load('store_concurrent')).base.version, 1);
+
+    // Serialisation is still proven by two *different* payloads: each sees the other's result, so the versions
+    // are consecutive rather than both deriving from the same previous state.
+    const one = Uint8Array.from(result.walkable!);
+    one[0] = one[0] === 1 ? 0 : 1;
+    const two = Uint8Array.from(one);
+    two[1] = two[1] === 1 ? 0 : 1;
+    const [c, d] = await Promise.all([
+      store.save(result.base, { walkable: one }),
+      store.save(result.base, { walkable: two }),
+    ]);
+    assert.deepEqual([c.version, d.version].sort((x, y) => x - y), [2, 3]);
     assert.equal((await store.load('store_concurrent')).base.version, 3);
   } finally {
     await cleanup(dir);

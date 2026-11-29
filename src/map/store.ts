@@ -10,6 +10,7 @@ import {
   freezeHash,
   hashProfileOf,
   HASH_PROFILE,
+  HASH_PROFILE_EXCLUDE_AUDIT,
   sha256,
 } from './hash.ts';
 import { decodeRle, encodeRle } from './rle.ts';
@@ -20,9 +21,13 @@ import { layersOf } from './layers.ts';
 import { validationCodeHash } from './validation-code.ts';
 import { visualHashFromBuffers } from './visual-hash.ts';
 import type { VisualManifest } from '../image/types.ts';
-import type { BaseMap, BinaryLayers, Issue, LoadedMap, MapSummary } from './types.ts';
+import type { BaseMap, BinaryLayers, FreezeAuthorization, Issue, LoadedMap, MapSummary } from './types.ts';
 
-const MAP_ID = /^[a-z0-9][a-z0-9_]*$/;
+// Map ids are normally `^[a-z0-9][a-z0-9_]*$`. The one exception is the interpreted-map
+// candidate namespace, which is written as `_interpret_*` so `--write-base` cannot collide with a
+// real map name while the interpreter is under verification. The underscore must be followed by a
+// letter, which keeps bare `_` and `__x` out.
+const MAP_ID = /^(?:[a-z0-9]|_[a-z])[a-z0-9_]*$/;
 const LAYER_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const CRITICAL_FILES = new Set(['base.json', 'visual.json', 'visual.bin', 'vision.json']);
 
@@ -31,11 +36,116 @@ export interface StoreValidationOptions {
   verifyFiles?: 'none' | 'critical' | 'all';
   /** Migration-only: load a legacy map that still has a player in base/visual. */
   allowPlayerInStatic?: boolean;
+  /**
+   * Provenance for the version being written: the hash this base was rolled back from.
+   *
+   * `rollback` passes it; every other caller omits it, and `save` then records `null`. It cannot come from
+   * `base.meta` because a caller re-saving a loaded map would otherwise carry a stale parent into a version
+   * that was not rolled back from anything.
+   */
+  parentVersion?: string | null;
 }
 
 export interface MapStoreOptions {
   readonly safeFs?: SafeFs;
   readonly context?: AccessContext;
+}
+
+/** One reason `freeze()` would refuse right now. */
+export interface FreezeBlocker {
+  readonly code: string;
+  /** Human-readable, and ends with a `Next:` when there is an action to take. */
+  readonly message: string;
+}
+
+/** Options for {@link MapStore.freeze}. */
+export interface FreezeOptions {
+  allowLowConfidence?: boolean;
+  allowUnresolved?: boolean;
+  allowLimitedCoverage?: boolean;
+  /**
+   * Which channel authorised this freeze.
+   *
+   * Defaults to `library` — honest: a direct `store.freeze()` cannot know whether a human, a CLI flag or
+   * another module called it. Callers that do know pass their own value; an RPC parameter never does.
+   */
+  authorization?: FreezeAuthorization;
+}
+
+/** Normalise an unknown throwable into a blocker, so a preview never itself throws. */
+function asBlocker(error: unknown): FreezeBlocker {
+  const typed = error as { code?: string; message?: string };
+  return {
+    code: typed.code ?? 'FREEZE_BLOCKED',
+    message: typed.message ?? String(error),
+  };
+}
+
+/**
+ * The interpret freeze gates as data instead of throws.
+ *
+ * Extracted so the refusal text has exactly one source: `freezeBlockers()` previews it and
+ * `assertInterpretAllowsFreeze()` throws the first entry. Two copies of these messages would drift, and
+ * the settings page would start advertising a freeze that then fails with different wording.
+ *
+ * @param id - map id, for the message text.
+ * @param base - the map being frozen; only `ext.interpret` is read.
+ * @param hasProvenance - whether `interpret/provenance.bin` exists.
+ * @returns every gate that would fire with no `--allow-*` set.
+ */
+function interpretGateFindings(id: string, base: BaseMap, hasProvenance: boolean): FreezeBlocker[] {
+  const interpret = (base.ext?.interpret ?? undefined) as
+    | {
+        low_confidence_cells?: number;
+        unresolved_components?: number;
+        frames_covered?: number;
+        provenance?: string;
+        report?: string;
+      }
+    | undefined;
+  if (interpret === undefined) return [];
+
+  const findings: FreezeBlocker[] = [];
+  if (!hasProvenance) {
+    findings.push({
+      code: 'INTERPRET_PROVENANCE_MISSING',
+      message:
+        `map ${id} declares interpret provenance but ${join('interpret', 'provenance.bin')} is absent; ` +
+        `re-run emitBase (Next: mapforge interpret ... --write-base)`,
+    });
+  }
+
+  const lowConfidence = Number(interpret.low_confidence_cells ?? 0);
+  if (lowConfidence > 0) {
+    findings.push({
+      code: 'INTERPRET_LOW_CONFIDENCE',
+      message:
+        `map ${id} has ${String(lowConfidence)} low-confidence cells; freeze refuses by default ` +
+        `(Next: mapforge freeze ${id} --allow-low-confidence, which writes an audit entry)`,
+    });
+  }
+
+  const unresolved = Number(interpret.unresolved_components ?? 0);
+  if (unresolved > 0) {
+    findings.push({
+      code: 'INTERPRET_UNRESOLVED',
+      message:
+        `map ${id} has ${String(unresolved)} unresolved components; freeze refuses by default ` +
+        `(Next: mapforge freeze ${id} --allow-unresolved)`,
+    });
+  }
+
+  const framesCovered = Number(interpret.frames_covered ?? 1);
+  if (framesCovered < 0.6) {
+    findings.push({
+      code: 'INTERPRET_LIMITED_COVERAGE',
+      message:
+        `map ${id} was independently verified on ${(framesCovered * 100).toFixed(1)}% of its frames; ` +
+        `freeze refuses below 60% (Next: mapforge freeze ${id} --allow-limited-coverage)`,
+    });
+  }
+
+  return findings;
 }
 
 export interface MapListResult {
@@ -52,6 +162,24 @@ export interface FileIssue {
   code: 'FILE_MISSING' | 'FILES_HASH_MISMATCH' | 'MAP_INVALID';
   expected?: string;
   actual?: string;
+}
+
+/** Header of one stored version snapshot; enough to offer it as a rollback target. */
+export interface VersionSnapshotHeader {
+  readonly version: number;
+  readonly hash: string;
+  readonly freeze_hash: string | null;
+  readonly status: string;
+  readonly saved_at: string | null;
+}
+
+/** A stored version snapshot, with the layer bytes needed to replay it. */
+export interface VersionSnapshot {
+  readonly base: BaseMap;
+  readonly walkable?: Uint8Array;
+  readonly solid?: Uint8Array;
+  readonly terrain?: Uint8Array;
+  readonly ladders?: Uint8Array;
 }
 
 export interface VerifyReport {
@@ -135,7 +263,37 @@ interface VisualArtifacts {
 const TOOL_NAME = 'dsh-map';
 const TOOL_VERSION = '0.1.0';
 const CHUNK_DIR = 'chunks';
+/** Snapshot schema. Fixed on purpose: readers of old snapshots must not follow `schema.ts` as it evolves. */
+const VERSION_SNAPSHOT_SCHEMA = 'dsh-map/version/1';
+/** How many snapshots one map keeps. Five covers "undo the last few edits" without unbounded growth. */
+const VERSION_SNAPSHOT_KEEP = 5;
 const LEGACY_LAYER_FILES = ['walkable.bin', 'solid.bin', 'terrain.rle'] as const;
+
+/**
+ * Whether two bases differ only in the fields a save is allowed to rewrite on its own.
+ *
+ * Version comparison alone is not enough to decide whether to bump: `contentHash` deliberately ignores
+ * `version`, `hash`, `meta`, and the dependency fields, so two bases can hash the same while genuinely
+ * different (a renamed map, a changed asset reference). Comparing the stored shape after dropping exactly
+ * those fields answers "would a reader see a different map?".
+ *
+ * `version` and `hash` are derived bookkeeping; `meta` is rewritten unconditionally by `save`, so treating it
+ * as a difference would make every save look like a change.
+ *
+ * @param a - the base being written.
+ * @param b - the base currently on disk.
+ * @returns true when the two are indistinguishable apart from version, hash and meta.
+ */
+function sameStoredBase(a: BaseMap, b: BaseMap): boolean {
+  const strip = (value: BaseMap): string => {
+    const copy = structuredClone(value) as unknown as Record<string, unknown>;
+    delete copy.version;
+    delete copy.hash;
+    delete copy.meta;
+    return JSON.stringify(copy);
+  };
+  return strip(a) === strip(b);
+}
 
 export class MapStoreError extends Error {
   readonly code: string;
@@ -441,9 +599,11 @@ export class MapStore {
     options: StoreValidationOptions = {},
   ): Promise<BaseMap> {
     const dir = this.dirFor(base.id);
+    // `parentVersion` belongs to `save`, not to `loadUnlocked`; passing it down would only be noise.
+    const { parentVersion, ...loadOptions } = options;
     const previous = (await this.exists(base.id))
       ? await this.loadUnlocked(base.id, {
-          ...options,
+          ...loadOptions,
           allowLegacySchema: true,
           allowPlayerInStatic: true,
         })
@@ -459,9 +619,26 @@ export class MapStore {
     next.meta.freeze_hash = null;
     next.meta.completed_at = null;
     next.meta.completed_by = null;
+    // A draft is not authorised to freeze: carrying the previous channel forward would make a fresh draft
+    // look reviewed. `meta` is reset as a group for exactly this reason.
+    next.meta.freeze_authorization = null;
+    // Provenance is opt-in: only `rollback` names a parent, and it does so through `options.parentVersion`
+    // rather than through `base.meta`, because a caller that re-saves a loaded base must not inherit the old
+    // parent by accident. Any `parent_version` already present on the input is therefore dropped here.
+    next.meta.parent_version = options.parentVersion ?? null;
+    // Refuse rather than downgrade: `hash/3` maps cannot be written yet, and silently rewriting the profile to
+    // `/2` would store a hash computed under a different domain than the one the caller asked for.
+    if (hashProfileOf(next) === HASH_PROFILE_EXCLUDE_AUDIT) {
+      throw new MapStoreError(
+        'HASH_PROFILE_UNSUPPORTED',
+        `map ${next.id} declares ${HASH_PROFILE_EXCLUDE_AUDIT}; the write path only produces ${HASH_PROFILE} ` +
+          `(Next: omit meta.hash_profile, or hash it yourself with contentHash({ profile }))`,
+      );
+    }
     next.meta.hash_profile = HASH_PROFILE;
     delete next.meta.visual_hash;
-    next.version = previous ? Math.max(next.version, previous.base.version + 1) : Math.max(1, next.version);
+    // Version is decided after the content hash is known (see the assignment below). Setting it here would
+    // mean comparing against a hash that has not been computed yet.
 
     const [width, height] = next.coord.size;
     if (layers.walkable) {
@@ -555,6 +732,25 @@ export class MapStore {
     // Ladders are hashed: they change which routes exist, so a map commits to
     // their shape rather than letting the tile layout drift undetected.
     next.hash = contentHash(next, { walkable, solid, terrain, ladders }, { profile: HASH_PROFILE });
+    // A version only advances when the stored map actually changed. "Changed" is content hash *or* stored
+    // shape: the hash ignores `name` / `dependencies` / `assets`, and those are real edits a reader can see.
+    // `meta` is excluded because `save` rewrites it unconditionally, so counting it would make every save a
+    // version bump again — the behaviour this replaces.
+    //
+    // Both branches use `Math.max(next.version, …)`, so a caller passing a larger version (rollback does) keeps
+    // it; the rule decides the floor, never lowers what the caller asked for.
+    if (previous === undefined) {
+      next.version = Math.max(1, next.version);
+    } else if (previous.base.hash === next.hash && sameStoredBase(next, previous.base)) {
+      next.version = Math.max(next.version, previous.base.version);
+    } else {
+      next.version = Math.max(next.version, previous.base.version + 1);
+    }
+    // Snapshot the version being replaced, and do it here: `writeFiles` below overwrites `chunks/` in place, so
+    // anything captured after it would store the new bytes under the old hash.
+    if (previous !== undefined && previous.base.hash !== next.hash) {
+      await this.writeVersionSnapshot(previous, dir);
+    }
     const issues = errorsOnly(validateBase(next, { walkable, solid, terrain, ladders }));
     if (issues.length > 0) {
       throw new MapStoreError('MAP_INVALID', formatIssues(issues));
@@ -564,22 +760,83 @@ export class MapStore {
     return next;
   }
 
-  async freeze(id: string, by = 'mapforge'): Promise<BaseMap> {
+  /**
+   * Everything that would stop `freeze()` right now, without freezing.
+   *
+   * Read-only and never throws: a settings page that 500s because a map is broken is useless exactly when
+   * somebody is trying to diagnose it. The order matches {@link freeze}, so the first entry is the error a
+   * freeze would raise.
+   *
+   * @param id - map id.
+   * @returns every blocker with no allowance applied; empty means the freeze would proceed.
+   */
+  async freezeBlockers(id: string): Promise<FreezeBlocker[]> {
     const mapId = checkMapId(id);
-    return this.withLock(mapId, () => this.freezeUnlocked(mapId, by));
+    return this.withLock(mapId, async () => {
+      let loaded: LoadedMap;
+      try {
+        loaded = await this.loadUnlocked(mapId, { verifyFiles: 'critical' });
+      } catch (error) {
+        return [asBlocker(error)];
+      }
+      if (loaded.base.meta.status === 'completed') {
+        return [{ code: 'ALREADY_FROZEN', message: `map ${mapId} is already completed` }];
+      }
+
+      const found: FreezeBlocker[] = [];
+      try {
+        await this.assertValidationAllowsFreeze(mapId, loaded);
+      } catch (error) {
+        found.push(asBlocker(error));
+      }
+      if (loaded.base.ext?.interpret !== undefined) {
+        const provenance = await this.safeFs.tryReadFile({
+          path: join(this.dirFor(mapId), 'interpret', 'provenance.bin'),
+          mode: 'read',
+          purpose: 'map',
+        });
+        found.push(...interpretGateFindings(mapId, loaded.base, provenance !== undefined));
+      }
+      return found;
+    });
   }
 
-  private async freezeUnlocked(id: string, by: string): Promise<BaseMap> {
+  async freeze(
+    id: string,
+    by = 'mapforge',
+    options: FreezeOptions = {},
+  ): Promise<BaseMap> {
+    const mapId = checkMapId(id);
+    return this.withLock(mapId, () => this.freezeUnlocked(mapId, by, options));
+  }
+
+  private async freezeUnlocked(
+    id: string,
+    by: string,
+    options: FreezeOptions = {},
+  ): Promise<BaseMap> {
     const loaded = await this.loadUnlocked(id, { verifyFiles: 'critical' });
     if (loaded.base.meta.status === 'completed') {
       throw new MapStoreError('ALREADY_FROZEN', `map ${id} is already completed`);
     }
     await this.assertValidationAllowsFreeze(id, loaded);
+    await this.assertInterpretAllowsFreeze(id, loaded, options);
     const base = loaded.base;
+    // Same refusal as `save`: freezing would stamp `/2` onto a map whose hash was computed as `/3`, leaving
+    // `base.hash` and the profile disagreeing for an artefact that can never be recomputed.
+    if (hashProfileOf(base) === HASH_PROFILE_EXCLUDE_AUDIT) {
+      throw new MapStoreError(
+        'HASH_PROFILE_UNSUPPORTED',
+        `map ${id} declares ${HASH_PROFILE_EXCLUDE_AUDIT}; freeze only completes ${HASH_PROFILE} maps`,
+      );
+    }
     base.meta.hash_profile = HASH_PROFILE;
     base.meta.status = 'completed';
     base.meta.completed_at = new Date().toISOString();
     base.meta.completed_by = by;
+    // The authorisation channel is written HERE, with the freeze, so a completed map always says how it
+    // was authorised. `library` is the honest default: a direct `store.freeze()` cannot know who called.
+    base.meta.freeze_authorization = options.authorization ?? 'library';
     // One layer bundle for hash, validation, and the files written to disk.
     // Listing layers by hand here is what let `freeze` drop `ladders.bin` and
     // compute a freeze hash that `load` immediately rejected.
@@ -905,6 +1162,14 @@ export class MapStore {
         throw new MapStoreError('BASE_FROZEN', `map ${mapId} is completed and cannot be rehashed`);
       }
       const base = loaded.base;
+      // Rehashing a `/3` map would recompute a `/2` hash over its content and rewrite the profile, which is the
+      // same silent downgrade `save` refuses.
+      if (hashProfileOf(base) === HASH_PROFILE_EXCLUDE_AUDIT) {
+        throw new MapStoreError(
+          'HASH_PROFILE_UNSUPPORTED',
+          `map ${mapId} declares ${HASH_PROFILE_EXCLUDE_AUDIT}; rehash only produces ${HASH_PROFILE}`,
+        );
+      }
       base.meta.hash_profile = HASH_PROFILE;
       delete base.meta.visual_hash;
       const layers = layersOf(loaded);
@@ -1290,6 +1555,324 @@ export class MapStore {
     }
   }
 
+  /**
+   * Refuse to freeze an interpreted map whose own report says it is not ready.
+   *
+   * Three separate facts, because they fail for different reasons and a caller needs to know which one:
+   *
+   * - **Provenance must exist.** A map that declares provenance but has no `provenance.bin` has lost the
+   *   per-cell record of what each cell was measured from. Freezing it would create an immutable map
+   *   whose cells cannot be traced back to any frame.
+   * - **Low confidence blocks.** On this capture 2532 of 4015 cells are guesses. D3 says a map that is
+   *   mostly guesses must not be frozen without someone saying so out loud.
+   * - **Limited coverage blocks.** G21 fails at `frames_covered = 0.2619`: the independent check saw 26%
+   *   of the frames. A map verified on a quarter of its frames is a different artefact from one verified
+   *   on all of them, and the difference has to be acknowledged rather than averaged away.
+   *
+   * Each is bypassable, but only by a named flag, and every bypass is recorded. A gate that can be passed
+   * silently is not a gate.
+   *
+   * A map with no `ext.interpret` is not an interpreted map and is left alone: this is a check on this
+   * pipeline's output, not a new condition on every map in the repository.
+   *
+   * @param id - map id, for messages and paths.
+   * @param loaded - the map as loaded, whose `ext.interpret` drives every check.
+   * @param options - the three explicit allowances, all defaulting to false.
+   */
+  private async assertInterpretAllowsFreeze(
+    id: string,
+    loaded: LoadedMap,
+    options: FreezeOptions,
+  ): Promise<void> {
+    const interpret = (loaded.base.ext?.interpret ?? undefined) as
+      | {
+          low_confidence_cells?: number;
+          unresolved_components?: number;
+          frames_covered?: number;
+          provenance?: string;
+          report?: string;
+        }
+      | undefined;
+    if (interpret === undefined) return;
+
+    const dir = this.dirFor(id);
+
+    const provenancePath = join(dir, 'interpret', 'provenance.bin');
+    const provenance = await this.safeFs.tryReadFile({
+      path: provenancePath,
+      mode: 'read',
+      purpose: 'map',
+    });
+
+    // One source for the refusal text: the preview a settings page shows and the error a freeze throws are
+    // the same list. Two copies would drift, and the page would start promising a freeze that then fails.
+    const findings = interpretGateFindings(id, loaded.base, provenance !== undefined);
+    const first = findings.find(
+      (blocker) =>
+        (blocker.code !== 'INTERPRET_LOW_CONFIDENCE' || options.allowLowConfidence !== true) &&
+        (blocker.code !== 'INTERPRET_UNRESOLVED' || options.allowUnresolved !== true) &&
+        (blocker.code !== 'INTERPRET_LIMITED_COVERAGE' || options.allowLimitedCoverage !== true),
+    );
+    if (first !== undefined) throw new MapStoreError(first.code, first.message);
+
+    // Record every allowance that was actually needed. Writing only when a flag was used keeps the audit
+    // free of entries that say "nothing was bypassed" for maps that need no bypass at all.
+    const lowConfidence = Number(interpret.low_confidence_cells ?? 0);
+    const unresolved = Number(interpret.unresolved_components ?? 0);
+    const framesCovered = Number(interpret.frames_covered ?? 1);
+    if (lowConfidence > 0 && options.allowLowConfidence === true) {
+      this.recordInterpretAllowance('INTERPRET_LOW_CONFIDENCE', `low_confidence_cells=${String(lowConfidence)}`);
+    }
+    if (unresolved > 0 && options.allowUnresolved === true) {
+      this.recordInterpretAllowance('INTERPRET_UNRESOLVED', `unresolved_components=${String(unresolved)}`);
+    }
+    if (framesCovered < 0.6 && options.allowLimitedCoverage === true) {
+      this.recordInterpretAllowance('INTERPRET_LIMITED_COVERAGE', `frames_covered=${String(framesCovered)}`);
+    }
+  }
+
+  /** Write one freeze-allowance line to the audit sink, so a bypass is never silent. */
+  private recordInterpretAllowance(code: string, reason: string): void {
+    // `FsErrorCode` has no interpret-specific members, and inventing one would make the audit claim a
+    // filesystem denial that did not happen. The gate's own code travels in `rootLabel`, which the sink
+    // copies verbatim: `relative` is rewritten from the resolved path by the file-operation logger, so a
+    // caller cannot rely on it surviving as written.
+    this.safeFs.record({
+      level: 'warn',
+      tool: this.context?.toolName,
+      callId: this.context?.callId,
+      op: 'write',
+      decision: 'degrade',
+      root: this.root,
+      rootLabel: `${code} ${reason}`,
+    });
+  }
+
+  /** Root of a map's version snapshots. */
+  private versionsDir(dir: string): string {
+    return join(dir, 'versions');
+  }
+
+  /**
+   * Directory/file name for a snapshot: the hash without its `sha256:` prefix.
+   *
+   * The prefix cannot appear in a filename. On Windows a colon is an alternate-data-stream separator, so
+   * `versions/sha256:abc.json` is not merely awkward — the security layer rejects it outright
+   * (`policy.ts` `FS_UNSUPPORTED_PATH`), and a native write would either fail or merge two snapshots into one
+   * file. Hex is also self-checking: the name must agree with `snapshot.hash`.
+   *
+   * @param hash - a `sha256:<64 lowercase hex>` string.
+   * @returns the 64-character hex body.
+   */
+  private snapshotHex(hash: string): string {
+    if (typeof hash !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(hash)) {
+      throw new MapStoreError('SNAPSHOT_INVALID', `not a sha256 hash: ${String(hash)}`);
+    }
+    return hash.slice('sha256:'.length);
+  }
+
+  /**
+   * Copy the previous version of a map aside before `writeFiles` overwrites it.
+   *
+   * Timing is the whole point: `writeFiles` overwrites `chunks/` in place and does not clear the directory, so
+   * a snapshot taken afterwards would record the *new* bytes under the *old* hash. That is why this runs
+   * between the new hash being computed and the write.
+   *
+   * Only `saveUnlocked` calls this. `freeze` re-stamps one existing version (no history is being replaced),
+   * `rehash` recomputes a hash for the same bytes, and `migrateLayout` rewrites a layout. None of them destroys
+   * a recoverable version, so none of them earns a snapshot — do not add them.
+   *
+   * @param previous - the map as loaded before this save, with its hash recomputed by `loadUnlocked`.
+   * @param dir - map directory.
+   */
+  private async writeVersionSnapshot(previous: LoadedMap, dir: string): Promise<void> {
+    // A `/1` map's hash lives in a different domain. Replaying its content through `save` would upgrade it to
+    // `/2` and produce a different hash, i.e. a snapshot that looks restorable but is not. Record the refusal
+    // instead of writing a misleading copy.
+    if (hashProfileOf(previous.base) !== HASH_PROFILE) {
+      this.recordInterpretAllowance(
+        'SNAPSHOT_PROFILE_UNSUPPORTED',
+        `version ${String(previous.base.version)} is ${String(previous.base.meta.hash_profile)}; snapshots are only written for ${HASH_PROFILE}`,
+      );
+      return;
+    }
+    const hex = this.snapshotHex(previous.base.hash);
+    const root = this.versionsDir(dir);
+    const snapshotDir = join(root, hex);
+    await this.mkdir(join(snapshotDir, CHUNK_DIR));
+
+    // Copy only the layers the map actually declares: an absent layer must stay absent, or the replay would
+    // invent bytes that the original hash never covered.
+    const [countX, countY] = previous.base.chunk.count;
+    const layerFiles: Array<[string, boolean]> = [
+      ['walkable.bin', previous.base.layers.walkable !== undefined],
+      ['solid.bin', previous.base.layers.solid !== undefined],
+      ['terrain.rle', previous.base.layers.terrain !== undefined],
+      ['ladders.bin', previous.base.layers.ladders !== undefined],
+    ];
+    for (const [file, present] of layerFiles) {
+      if (!present) continue;
+      for (let cy = 0; cy < countY; cy++) {
+        for (let cx = 0; cx < countX; cx++) {
+          const source = this.chunkedLayerPath(dir, cx, cy, file);
+          if (!(await this.fileExists(source))) continue;
+          const bytes = await this.readFile(source);
+          await this.writeAtomic(this.chunkedLayerPath(snapshotDir, cx, cy, file), bytes);
+        }
+      }
+    }
+
+    const snapshot = {
+      schema: VERSION_SNAPSHOT_SCHEMA,
+      map_id: previous.base.id,
+      version: previous.base.version,
+      hash: previous.base.hash,
+      visual_hash: previous.base.meta.visual_hash ?? null,
+      freeze_hash: previous.base.meta.freeze_hash ?? null,
+      status: previous.base.meta.status,
+      saved_at: new Date().toISOString(),
+      base: previous.base,
+    };
+    await this.writeAtomic(join(root, `${hex}.json`), `${JSON.stringify(snapshot, null, 2)}\n`);
+    await this.pruneVersionSnapshots(dir);
+  }
+
+  /**
+   * Keep only the newest snapshots for a map.
+   *
+   * Order is `version` descending, then `hash` ascending. The tie-break is plain string comparison, not
+   * `localeCompare`: locale rules differ between hosts, and a retention policy that keeps a different five
+   * files on a German machine than on an English one is not a policy.
+   *
+   * @param dir - map directory.
+   * @param keep - how many snapshots to retain.
+   */
+  private async pruneVersionSnapshots(dir: string, keep = VERSION_SNAPSHOT_KEEP): Promise<void> {
+    const root = this.versionsDir(dir);
+    if (!(await this.fileExists(root))) return;
+    const entries = await this.listDir(root);
+    const records: Array<{ hex: string; version: number }> = [];
+    for (const entry of entries) {
+      if (entry.isDirectory || !/^[0-9a-f]{64}\.json$/.test(entry.name)) continue;
+      const payload = await this.tryReadFile(join(root, entry.name));
+      if (payload === undefined) continue;
+      try {
+        const parsed = JSON.parse(payload.toString('utf8')) as { version?: unknown };
+        records.push({
+          hex: entry.name.slice(0, -'.json'.length),
+          version: typeof parsed.version === 'number' ? parsed.version : 0,
+        });
+      } catch {
+        continue;
+      }
+    }
+    records.sort((a, b) => (b.version - a.version) || (a.hex < b.hex ? -1 : a.hex > b.hex ? 1 : 0));
+    for (const stale of records.slice(keep)) {
+      await this.remove(join(root, `${stale.hex}.json`), { force: true });
+      await this.remove(join(root, stale.hex), { recursive: true, force: true });
+    }
+  }
+
+  private async tryReadFile(path: string): Promise<Buffer | undefined> {
+    return this.safeFs.tryReadFile({
+      path,
+      mode: 'read',
+      purpose: 'map',
+      ...this.contextFields(),
+    });
+  }
+
+  /**
+   * Snapshot headers for a map, newest first.
+   *
+   * Headers only: a caller deciding what to offer as a rollback target does not need the chunk bytes.
+   * Corrupt entries are skipped rather than thrown, because one bad file must not hide the rest.
+   *
+   * @param id - map id.
+   * @returns up to 10 snapshot headers.
+   */
+  async versionSnapshots(id: string): Promise<VersionSnapshotHeader[]> {
+    const mapId = checkMapId(id);
+    const root = this.versionsDir(this.dirFor(mapId));
+    if (!(await this.fileExists(root))) return [];
+    const entries = await this.listDir(root);
+    const out: VersionSnapshotHeader[] = [];
+    for (const entry of entries) {
+      if (entry.isDirectory || !/^[0-9a-f]{64}\.json$/.test(entry.name)) continue;
+      const payload = await this.tryReadFile(join(root, entry.name));
+      if (payload === undefined) continue;
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      const hex = entry.name.slice(0, -'.json'.length);
+      if (parsed.schema !== VERSION_SNAPSHOT_SCHEMA) continue;
+      if (parsed.map_id !== mapId) continue;
+      if (typeof parsed.hash !== 'string' || parsed.hash.slice('sha256:'.length) !== hex) continue;
+      if (typeof parsed.version !== 'number') continue;
+      out.push({
+        version: parsed.version,
+        hash: parsed.hash,
+        freeze_hash: typeof parsed.freeze_hash === 'string' ? parsed.freeze_hash : null,
+        status: typeof parsed.status === 'string' ? parsed.status : 'draft',
+        saved_at: typeof parsed.saved_at === 'string' ? parsed.saved_at : null,
+      });
+    }
+    out.sort((a, b) => (b.version - a.version) || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0));
+    return out.slice(0, 10);
+  }
+
+  /**
+   * Read a snapshot back, including the layer bytes needed to replay it.
+   *
+   * Deliberately not validated through `validateSchema`: a snapshot wraps a historical base, and refusing to
+   * read one because the current schema moved on would make exactly the old versions it exists to preserve
+   * unreadable. Structural checks are local and defensive; anything unexpected yields `undefined`.
+   *
+   * @param id - map id.
+   * @param targetHash - the hash the snapshot must carry.
+   * @returns the stored base plus its layers, or `undefined` when no valid snapshot exists.
+   */
+  async readVersionSnapshot(id: string, targetHash: string): Promise<VersionSnapshot | undefined> {
+    const mapId = checkMapId(id);
+    let hex: string;
+    try {
+      hex = this.snapshotHex(targetHash);
+    } catch {
+      return undefined;
+    }
+    const dir = this.dirFor(mapId);
+    const payload = await this.tryReadFile(join(this.versionsDir(dir), `${hex}.json`));
+    if (payload === undefined) return undefined;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(payload.toString('utf8')) as Record<string, unknown>;
+    } catch {
+      return undefined;
+    }
+    if (parsed.schema !== VERSION_SNAPSHOT_SCHEMA) return undefined;
+    if (parsed.map_id !== mapId) return undefined;
+    if (parsed.hash !== targetHash) return undefined;
+    const base = parsed.base as BaseMap | undefined;
+    if (base === undefined || base === null || typeof base !== 'object') return undefined;
+    if (base.id !== mapId) return undefined;
+
+    const snapshotDir = join(this.versionsDir(dir), hex);
+    const walkable = await this.readWalkable(base, snapshotDir);
+    const solid = await this.readSolid(base, snapshotDir);
+    const terrain = await this.readTerrain(base, snapshotDir);
+    const ladders = await this.readLadders(base, snapshotDir);
+    return {
+      base,
+      ...(walkable === undefined ? {} : { walkable }),
+      ...(solid === undefined ? {} : { solid }),
+      ...(terrain === undefined ? {} : { terrain }),
+      ...(ladders === undefined ? {} : { ladders }),
+    };
+  }
+
   private async writeFiles(base: BaseMap, dir: string, layers: BinaryLayers): Promise<void> {
     await this.mkdir(dir);
     // Read the previous manifest before writing anything: it says which chunks are
@@ -1572,6 +2155,13 @@ export class MapStore {
         };
       }
       base.version = Math.max(1, base.version + 1);
+      // Layout migration rewrites the hash, so it inherits `save`'s refusal for the same reason.
+      if (hashProfileOf(base) === HASH_PROFILE_EXCLUDE_AUDIT) {
+        throw new MapStoreError(
+          'HASH_PROFILE_UNSUPPORTED',
+          `map ${id} declares ${HASH_PROFILE_EXCLUDE_AUDIT}; migrate-layout only produces ${HASH_PROFILE}`,
+        );
+      }
       base.meta.hash_profile = HASH_PROFILE;
       base.meta.verified_at = new Date().toISOString();
       ensureEntityAudit(base, {
