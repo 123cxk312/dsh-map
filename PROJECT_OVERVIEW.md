@@ -205,7 +205,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 新增 `src/map/append-queue.ts`，LOG 与 token 追加共用同一个 per-key 队列；并发追加不再可能交错成半行。`token-accounting` 的注释改成「await 是为了面板立即可见，失败只 warn」，不再声称不延迟。
 - README 的只读措辞改为「不修改 BASE/VAR/DYN 及 `log/events.jsonl`；仅向 `log/tokens.jsonl` 追加遥测」；删除两处硬编码测试数；补全 `map`/`nav` 的 op 表、未实现 op 说明、单向平台/梯子/移动平台说明。
 - 设计文档 §7.10 按实际实现改为「原始观测 per-call，turn 聚合由读取侧完成」。
-- `test-resources/` 的 10 张已跟踪图片取消跟踪（本地保留），`.gitignore` 只放行说明文件；新增 `test-resources/README.md`。`progress.md` 已按决策删除。
+- `test-resources/` 已从全部提交历史移除（其中 10 张是第三方游戏截图），仓库不再包含该目录；工作副本中的截图仅本地使用，`.gitignore` 整目录忽略。`progress.md` 已按决策删除。
 - 493 tests；`verify --all` 12/12；静态哈希未变。
 
 **批次 7：审计发现的 P1/P3 修复**

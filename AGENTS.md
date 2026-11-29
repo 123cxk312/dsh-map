@@ -15,7 +15,7 @@
 
 - 进行大规划、选型或性能优化时，先用 anysearch 搜索相关论文、开源工具和资料。
 - 方案中记录检索到的关键结论与取舍，不要只凭经验。
-- anysearch 已配置在 `C:\Users\liudl\.config\opencode\opencode.json` 的 `mcp.anysearch`。
+- anysearch 已配置在 `~/.config/opencode/opencode.json` 的 `mcp.anysearch`。
 
 ## 角色
 

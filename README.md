@@ -20,7 +20,7 @@
 
 ## 快速开始
 
-需要 Node.js 22.15+（`zstd` 导入与 `.ts` 测试依赖该版本）。
+需要 Node.js **24.0+**。`npm test` 使用 `--test-global-setup`，该参数在 Node 24 才可用；Node 22 会在启动测试前报错。`zstd` 解码同样需要较新的 Node。
 
 ```powershell
 npm install
@@ -28,6 +28,23 @@ npm test
 npm run typecheck
 npm run build
 ```
+
+## 从零克隆
+
+```powershell
+git clone https://github.com/123cxk312/dsh-map.git
+cd dsh-map
+npm install
+npm run build
+npm test
+npm run typecheck
+```
+
+仓库只发布 `maps/rpg_dungeon_2` 一张图（19 个文件，约 700 KB）。`maps/mapset.json`、`showcase.html` 和 `lib/` 都是本地生成物，不随仓库发布；第一次 `finalize` / `freeze` 会重建 mapset。其余 `demo_*`、`sample_*`、`_interpret_*` 地图只存在于维护者的完整工作区。
+
+`test-resources/` 不随仓库发布：里面的截图来自第三方游戏，版权不属于本项目，已从全部提交历史中移除。依赖这些截图的 59 个测试在没有 `%TEMP%\mapwork\seq` 时会 skip；这是预期行为，不是失败。
+
+仓库用 `.gitattributes` 强制 LF。Windows 上即使 `core.autocrlf=true`，`code_hash` 和 `treeDigest` 也不受换行影响；不要用会写 CRLF 的编辑器改 `src/map/validation-report.ts`、`src/map/coord.ts`、`src/map/validate.ts` 或 `maps/**/*.json`。
 
 CLI：
 
@@ -399,11 +416,11 @@ mapforge list [--out maps]
 
 ## 截图建图
 
-当前 `rpg_dungeon_2` v12 的 canonical 入口是已拼好的中间图：
+当前 `rpg_dungeon_2` v12 的 canonical 入口是已拼好的中间图（原图不随仓库发布，请用自己的截图拼好后替换路径）：
 
 ```powershell
 node lib/mapforge.js build-image --id rpg_dungeon_2 `
-  --stitched samples/rpg-dungeon-2/stitched.png `
+  --stitched path/to/stitched.png `
   --characters "C1:player:screen:510,447;C2:npc:screen:958,1215" `
   --source-scale 2 --dedup 95 `
   --game rpg_maker_vxace_dungeon --game-name "RPG Maker VX Ace Dungeon" `
@@ -513,13 +530,13 @@ node lib/mapforge.js finalize --all --out maps
 推荐开发期使用隔离的 DSH home，避免污染真实 profile：
 
 ```powershell
-cd D:\opencode\MAP
+cd <path-to-dsh-map>
 npm install
 npm run build
 
-$env:DSH_HOME='D:\opencode\MAP\.dsh-dev'
-$env:DSH_MAP_ROOT='D:\opencode\MAP\maps'
-dsh plugin --profile web add "link:D:/opencode/MAP"
+$env:DSH_HOME = "$PWD\.dsh-dev"
+$env:DSH_MAP_ROOT = "$PWD\maps"
+dsh plugin --profile web add "link:$($PWD.Path)"
 dsh web --no-open
 ```
 
@@ -539,14 +556,14 @@ dsh web --no-open
 
 ### 插件配置
 
-`cordis.patch.yml` 默认把 `smb1_1_1` 作为默认地图：
+`cordis.patch.yml` 默认把唯一随仓库发布的 `rpg_dungeon_2` 作为默认地图；其他地图由使用者的 map root 提供。
 
 ```yaml
 - insert:
     - id: dsh-map
       name: dsh-map
       config:
-        defaultMap: smb1_1_1
+        defaultMap: rpg_dungeon_2
 ```
 
 > 行名必须是**裸包名**（`dsh-map`）：DSH 只对裸包名的 loader 行扫描 `dsh.client` 并加载浏览器半侧。写成 `dsh-map/plugin` 时主机侧仍能启动，但设置页不会出现。
@@ -749,4 +766,8 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - chunk 目录名由整数坐标生成，不接受用户路径。
 - 不注入游戏进程、不读游戏内存、不使用在线反作弊环境。
 - 视觉路线只读用户提供的截图/视频；不解析 ROM、不破解 DRM。
-- 采样文件 `samples/` 与 `test-resources/` 只用于本地测试。
+- 采样文件 `samples/` 只用于本地测试；`test-resources/` 已从仓库与全部历史中移除，工作副本中仅本地保留。
+
+## License
+
+Apache-2.0。见 [`LICENSE`](LICENSE)。Copyright 2026 刘东岭。
