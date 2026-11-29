@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ReadStream } from 'node:fs';
 import type { Dirent, Stats } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import {
   access,
   lstat,
@@ -54,12 +55,23 @@ export interface SafeFsOptions {
  * bytes durable and must never be skipped, while the directory flush is the one that cannot work on Windows.
  */
 export interface SyncHooks {
-  file(path: string): Promise<void>;
+  /**
+   * Flush a file's data.
+   *
+   * `handle` is supplied when the caller already has the file open. Flushing through that handle is the only
+   * way to guarantee the bytes just written are the bytes being flushed: reopening by path can land on a
+   * different inode if the file was replaced between the write and the flush.
+   */
+  file(path: string, handle?: FileHandle): Promise<void>;
   directory(path: string): Promise<void>;
 }
 
-/** Flush a file's data to the device. */
-async function syncFile(path: string): Promise<void> {
+/** Flush a file's data to the device, reusing an open handle when one is given. */
+async function syncFile(path: string, existing?: FileHandle): Promise<void> {
+  if (existing !== undefined) {
+    await existing.sync();
+    return;
+  }
   const handle = await open(path, 'r+');
   try {
     await handle.sync();
@@ -317,12 +329,10 @@ export class SafeFs {
       const buffer = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
       await handle.write(buffer);
       if (this.durability === 'fsync') {
-        // Flush through the seam so the operation is observable, and so the default implementation is shared with
-        // `writeFileAtomic`. The handle is closed before the flush because the seam reopens the path; one flush
-        // per append, since log stores append a line per event. Batching would need a group-commit design —
-        // deliberately out of scope, with the measured cost reported in the batch notes.
-        await handle.close();
-        await this.sync.file(resolved.realPath);
+        // Flush through the open handle, not by path: `assertUnchanged` above validated *this* inode, and a
+        // reopen could land on a different one if the file were replaced in between. One flush per append; the
+        // `finally` below closes the handle.
+        await this.sync.file(resolved.realPath, handle);
         return;
       }
     } finally {

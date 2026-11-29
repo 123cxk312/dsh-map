@@ -132,14 +132,16 @@ test('D3: durability "none" performs no flush at all', async () => {
   }
 });
 
-test('D4: appendFile flushes once per append, and never with durability "none"', async () => {
+test('D4: appendFile flushes on the live handle, once per append', async () => {
   const dir = await tempDir('d4-');
   try {
     const target = join(dir, 'events.jsonl');
     let flushes = 0;
+    let handleSeen: unknown = undefined;
     const counting: SyncHooks = {
-      async file() {
+      async file(_path: string, handle) {
         flushes++;
+        handleSeen = handle;
       },
       async directory() {
         throw new Error('appendFile must not flush the directory');
@@ -151,11 +153,127 @@ test('D4: appendFile flushes once per append, and never with durability "none"',
       await durable.appendFile({ path: target, mode: 'write', purpose: 'map' }, `line ${i}\n`);
     }
     assert.equal(flushes, 3, 'one flush per append');
+    // The handle matters: reopening by path after `assertUnchanged` could land on a different inode, so the
+    // flush would cover a file that was never validated. The hook must receive the open handle.
+    assert.notEqual(handleSeen, undefined, 'the flush must run on the live handle, not a reopened path');
+  } finally {
+    await cleanup(dir);
+  }
+});
 
-    flushes = 0;
+test('D4b: a failing append flush propagates', async () => {
+  const dir = await tempDir('d4b-');
+  try {
+    const target = join(dir, 'events.jsonl');
+    const failing: SyncHooks = {
+      async file() {
+        throw Object.assign(new Error('append flush failed'), { code: 'EIO' });
+      },
+      async directory() {
+        throw new Error('unreachable');
+      },
+    };
+    await assert.rejects(
+      () =>
+        safeFs(dir, { sync: failing }).appendFile(
+          { path: target, mode: 'write', purpose: 'map' },
+          'line\n',
+        ),
+      /append flush failed/,
+      'a failed flush must not be swallowed: the caller is told the data is not durable',
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('D8: appendFile returns only after the flush has completed', async () => {
+  const dir = await tempDir('d8-');
+  try {
+    const target = join(dir, 'events.jsonl');
+    // A promise gate rather than a timer: `appendFile` must not resolve while the flush is still in flight.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const gated: SyncHooks = {
+      async file() {
+        markStarted();
+        await gate;
+      },
+      async directory() {
+        throw new Error('unreachable');
+      },
+    };
+
+    let settled = false;
+    const pending = safeFs(dir, { sync: gated })
+      .appendFile({ path: target, mode: 'write', purpose: 'map' }, 'gated\n')
+      .then(() => {
+        settled = true;
+      });
+
+    // Wait for the flush to actually begin; the write path has several awaits before it gets there.
+    await started;
+    assert.equal(settled, false, 'appendFile must not resolve before the flush completes');
+
+    release();
+    await pending;
+    assert.equal(settled, true, 'once the flush completes, appendFile resolves');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('D9: durability "none" skips the flush on both write paths', async () => {
+  const dir = await tempDir('d9-');
+  try {
+    const target = join(dir, 'quiet.txt');
+    let fileFlushes = 0;
+    let directoryFlushes = 0;
+    const counting: SyncHooks = {
+      async file() {
+        fileFlushes++;
+      },
+      async directory() {
+        directoryFlushes++;
+      },
+    };
+
     const fast = safeFs(dir, { durability: 'none', sync: counting });
-    await fast.appendFile({ path: target, mode: 'write', purpose: 'map' }, 'line 3\n');
-    assert.equal(flushes, 0, 'durability "none" must skip the flush');
+    await fast.writeFileAtomic({ path: target, mode: 'write', purpose: 'map' }, 'atomic');
+    await fast.appendFile({ path: join(dir, 'quiet.jsonl'), mode: 'write', purpose: 'map' }, 'line\n');
+    assert.equal(fileFlushes, 0, 'writeFileAtomic must not flush under "none"');
+    assert.equal(directoryFlushes, 0, 'writeFileAtomic must not flush the directory under "none"');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('D10: appends land in the order they were issued', async () => {
+  const dir = await tempDir('d10-');
+  try {
+    const target = join(dir, 'ordered.jsonl');
+    const order: string[] = [];
+    const recording: SyncHooks = {
+      async file(_path, _handle) {
+        order.push('flush');
+      },
+      async directory() {
+        throw new Error('unreachable');
+      },
+    };
+
+    const fs = safeFs(dir, { sync: recording });
+    for (const line of ['a', 'b', 'c']) {
+      await fs.appendFile({ path: target, mode: 'write', purpose: 'map' }, `${line}\n`);
+    }
+    assert.deepEqual(order, ['flush', 'flush', 'flush'], 'one flush per append, in issue order');
+    assert.equal(await readFile(target, 'utf8'), 'a\nb\nc\n', 'lines must be appended in order');
   } finally {
     await cleanup(dir);
   }
