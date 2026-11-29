@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { mkdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanup, tempDir } from './helpers.ts';
 import { apply, type PluginContext } from '../src/plugin.ts';
 import type { ToolDefinition } from '../src/tool/definitions.ts';
+import { writeSyntheticStitched } from './synthetic-image.ts';
 
 interface Harness {
   readonly ctx: PluginContext;
@@ -57,7 +58,7 @@ async function fixture(): Promise<{ dir: string; storeRoot: string; stitched: st
   await mkdir(storeRoot);
   await mkdir(outside);
   const stitched = join(outside, 'stitched.png');
-  await copyFile(join(import.meta.dirname, '..', 'samples', 'rpg-dungeon-2', 'stitched.png'), stitched);
+  await writeSyntheticStitched(stitched);
   return { dir, storeRoot, stitched };
 }
 

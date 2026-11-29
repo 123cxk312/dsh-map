@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFile, mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanup, tempDir } from './helpers.ts';
 import { createSafeFs, resolveSecurityConfig } from '../src/security/index.ts';
 import type { ApprovalBridge } from '../src/security/index.ts';
 import { MapStore } from '../src/map/store.ts';
 import { handleImage } from '../src/tool/image.ts';
+import { writeSyntheticStitched } from './synthetic-image.ts';
 
 test('map build fails closed when the outside input approval is rejected', async () => {
   const dir = await tempDir();
@@ -16,7 +17,7 @@ test('map build fails closed when the outside input approval is rejected', async
     await mkdir(storeRoot);
     await mkdir(outside);
     const stitched = join(outside, 'stitched.png');
-    await copyFile(join(import.meta.dirname, '..', 'samples', 'rpg-dungeon-2', 'stitched.png'), stitched);
+    await writeSyntheticStitched(stitched);
 
     const approval: ApprovalBridge = {
       async request() {
@@ -49,7 +50,7 @@ test('map build requests approval for an outside input and builds through SafeFs
     await mkdir(storeRoot);
     await mkdir(outside);
     const stitched = join(outside, 'stitched.png');
-    await copyFile(join(import.meta.dirname, '..', 'samples', 'rpg-dungeon-2', 'stitched.png'), stitched);
+    await writeSyntheticStitched(stitched);
 
     let calls = 0;
     const approval: ApprovalBridge = {

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { writeSyntheticStitched } from './synthetic-image.ts';
 
 /**
  * F10: the CLI's freeze path end to end.
@@ -116,13 +117,12 @@ test('T12b: build-image --freeze freezes the map and its mapset entry', async (t
   // The defect this pins: `build-image --freeze` used to return before reading its own flag, so a pipeline
   // that asked for a frozen map silently got a draft. `--no-characters` keeps the fixture small and stable;
   // the character seed set is irrelevant to whether the freeze happened.
-  const stitched = join(REPO_ROOT, 'samples', 'rpg-dungeon-2', 'stitched.png');
-  if (!existsSync(stitched)) {
-    t.skip('sample stitched.png is absent; cannot build');
-    return;
-  }
-
+  //
+  // The image is synthetic rather than `samples/rpg-dungeon-2/stitched.png`: that file is third-party artwork
+  // and is not in the repository, so depending on it would make a fresh clone skip this test (or fail).
   const { parent, root } = await sandbox();
+  const stitched = join(parent, 'stitched.png');
+  await writeSyntheticStitched(stitched);
   // Declared outside the try so the cleanup can see it if the retry ran.
   let retryParent: string | undefined;
   try {
@@ -202,13 +202,9 @@ test('T12b: build-image --freeze freezes the map and its mapset entry', async (t
 test('T12c: build-image without --freeze leaves a draft and writes no mapset', async (t) => {
   // The complement: the flag must be the only thing that freezes. An unconditional freeze would pass T12b
   // and quietly make every build irreversible.
-  const stitched = join(REPO_ROOT, 'samples', 'rpg-dungeon-2', 'stitched.png');
-  if (!existsSync(stitched)) {
-    t.skip('sample stitched.png is absent; cannot build');
-    return;
-  }
-
   const { parent, root } = await sandbox();
+  const stitched = join(parent, 'stitched.png');
+  await writeSyntheticStitched(stitched);
   try {
     const build = run([
       'build-image', '--id', 'img1', '--stitched', stitched, '--tile', '64',
