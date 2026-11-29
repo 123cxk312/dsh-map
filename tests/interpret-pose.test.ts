@@ -171,7 +171,10 @@ test('the canvas handles negative origins', () => {
 });
 
 test('an empty pose set still yields a valid canvas', () => {
-  const canvas = buildCanvas([], { w: 40, h: 30 });
+  // Pure arithmetic about the fallback, so the bounds are disabled: an empty set is not a
+  // capture and must not be judged as one. (40x30 is smaller than one 32-pixel tile, which is
+  // exactly why the production minimum would reject it.)
+  const canvas = buildCanvas([], { w: 40, h: 30 }, { minSize: { w: 0, h: 0 } });
   assert.deepEqual(canvas.origin, [0, 0]);
   assert.deepEqual(canvas.size, [40, 30]);
 });

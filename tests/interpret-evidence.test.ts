@@ -271,8 +271,8 @@ test('two frames at different poses agree on the same world cell', () => {
   // its own (0,0); frame B is the same world shifted by one cell, so the same world cell is
   // B's (1,0). Both must land in canvas cell (0,0).
   //
-  // A sampler that ignored the pose would read B's (0,0) — a different world cell, which
-  // here is wall — and the two frames would disagree about a cell they both saw clearly.
+  // A sampler that ignored the pose would read B's (0,0) �?a different world cell, which
+  // here is wall �?and the two frames would disagree about a cell they both saw clearly.
   const tile = 32;
   const floor = paintFrame(tile * 2, tile, tile, () => FLOOR_RGB, 1);
   // Frame B: wall at its first cell, floor at its second. It sits one cell to the left of A,
@@ -490,8 +490,7 @@ test('a wall two frames agreed on is never flipped', () => {
 test('a verified wall is protected even when two frames argued for floor', () => {
   // This is the case the protection exists for, and the one a plain "two objections" rule
   // would get wrong. The cell has ten observations: eight call it wall and two call it
-  // floor. Agreement is 0.8, which is D10's confidence bar, so the map is sure it is wall —
-  // but it also clears the two-objection floor, so a pass that only asked for objections
+  // floor. Agreement is 0.8, which is D10's confidence bar, so the map is sure it is wall �?  // but it also clears the two-objection floor, so a pass that only asked for objections
   // would carve a door through a wall the map is confident about.
   const grid = gridFrom([
     '...##...',
@@ -546,7 +545,7 @@ test('a verified wall is protected even when two frames argued for floor', () =>
 test('a verified wall blocks a route that would otherwise be cheaper', () => {
   // Two rooms whose only connection is a one-cell wall column. The top and bottom cells of
   // that column are verified walls, so the only cheap crossings are blocked and the pass has
-  // to go through the middle — which is also weak, so it costs one flip but not the cheapest
+  // to go through the middle �?which is also weak, so it costs one flip but not the cheapest
   // available one.
   const grid = gridFrom([
     '....#....',
@@ -678,7 +677,7 @@ test('the budget cannot be exceeded by a longer connector', () => {
 test('the budget stops a pass that would otherwise join every component', () => {
   // Four rooms side by side, separated by single-cell walls that are weak on the left and
   // verified on the right. With a budget of one, at most one cell may be flipped, so the row
-  // must stay split — and the verified wall must never be the cell chosen.
+  // must stay split �?and the verified wall must never be the cell chosen.
   const grid = gridFrom([
     '.#.#.#.',
     '.#.#.#.',
@@ -940,12 +939,25 @@ test('the report matches the schema and hashes its own artifacts', () => {
     unresolved: [],
     source: { frames: 70, unique_views: 44, dup_pairs: 26 },
     canvas: { w: 2, h: 2, origin: [0, 0] },
-    components: { before: 1, after: 1, largest_share: 1 },
+    components: {
+      before: 1,
+      after: 1,
+      largest_share: 1,
+      basis: 'floor-only',
+      unknown_excluded: 1,
+      floor_component_sizes: [3],
+    },
     gates: {
       G1: 'pass', G2: 'pass', G3: 'fail', G4: 'pass', G5: 'fail', G6: 'fail', G7: 'fail',
       G8: 'pass', G9: 'pass', G10: 'pass', G11: 'pass', G12: 'pass', G13: 'skip', G14: 'pass',
-      G15: 'pass', G16: 'pass', G17: 'pass',
+      G15: 'pass', G16: 'pass', G17: 'pass', G18: 'pass', G19: 'pass', G20: 'pass', G21: 'pass',
     },
+    closure: { backbone: 1, final: 1, removed_after_bridge: [] },
+    conflicts: [],
+    deviations: [],
+    world: { agreement: 1, coverage: 0.038, reliable_pairs: 33, total_pairs: 861, measurable_pairs: 773, frames_covered: 0.2619, largest_reliable_component: 11, placed_frames: 42 },
+    framesPlaced: 44,
+    framesTotal: 44,
   });
 
   const report = JSON.parse(artifacts.json) as Record<string, unknown>;
@@ -986,14 +998,29 @@ test('two builds with the same input produce byte-identical artifacts', () => {
     unresolved: [],
     source: { frames: 70, unique_views: 44, dup_pairs: 26 },
     canvas: { w: 3, h: 2, origin: [-32, -64] as const },
-    components: { before: 2, after: 2, largest_share: 0.5 },
+    components: {
+      before: 2,
+      after: 2,
+      largest_share: 0.5,
+      basis: 'floor-only' as const,
+      unknown_excluded: 1,
+      floor_component_sizes: [3, 3],
+    },
     gates: {
       G1: 'pass' as const, G2: 'pass' as const, G3: 'fail' as const, G4: 'pass' as const,
       G5: 'fail' as const, G6: 'fail' as const, G7: 'fail' as const, G8: 'pass' as const,
       G9: 'pass' as const, G10: 'pass' as const, G11: 'pass' as const, G12: 'pass' as const,
       G13: 'skip' as const, G14: 'pass' as const,
       G15: 'pass' as const, G16: 'pass' as const, G17: 'pass' as const,
+      G18: 'pass' as const, G19: 'pass' as const,
+      G20: 'pass' as const, G21: 'pass' as const,
     },
+    closure: { backbone: 1, final: 1, removed_after_bridge: [] },
+    conflicts: [],
+    deviations: [],
+    world: { agreement: 1, coverage: 0.038, reliable_pairs: 33, total_pairs: 861, measurable_pairs: 773, frames_covered: 0.2619, largest_reliable_component: 11, placed_frames: 42 },
+    framesPlaced: 44,
+    framesTotal: 44,
   };
 
   const first = buildReportArtifacts(input);

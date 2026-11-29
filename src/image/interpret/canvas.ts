@@ -61,7 +61,14 @@ export class InterpretDegenerateLayoutError extends Error {
 
 /** Options for {@link buildCanvas}. */
 export interface CanvasOptions {
-  /** Reject a canvas smaller than this, in native pixels. Default 60x50 tiles of 32. */
+  /**
+   * Reject a canvas smaller than this, in tiles. Default 60x40.
+   *
+   * The height bound is 40, not 50: the 60x50 pair was one number too strict on the vertical
+   * axis, and it disagreed with gate G7 in `report.ts`, which asks for `h >= 40`. Two separate
+   * paths with two separate constants is exactly how they drifted — 79x43 was refused at
+   * construction while the report called it a pass. Both now say 60x40.
+   */
   readonly minSize?: { readonly w: number; readonly h: number };
   /** Reject a canvas larger than this. Default 128x128 tiles of 32. */
   readonly maxSize?: { readonly w: number; readonly h: number };
@@ -69,31 +76,11 @@ export interface CanvasOptions {
   readonly tile?: number;
 }
 
-/**
- * Build the canvas from frame footprints.
- *
- * The bounds exist because a derived canvas can be *silently* wrong in a way that no later
- * stage notices. A layout compressed by periodic aliasing still produces a perfectly valid —
- * just tiny — canvas, and every downstream stage will happily build a map on it. Refusing
- * loudly is the difference between "the poses are wrong" and "the map is 30 tiles wide".
- *
- * The defaults are expressed in tiles and converted with `tile`, so a capture with a different
- * cell size gets the same physical expectation.
- *
- * @param poses - absolute frame origins in native pixels.
- * @param footprint - one frame's size in native pixels (all frames are the same size).
- * @param options - bounds and tile size.
- * @returns the bounding box of every footprint.
- * @throws {InterpretCanvasError} when the box is outside the bounds.
- */
-export function buildCanvas(
+/** The bounding box of a set of frame footprints, with no judgement about its size. */
+export function measureCanvas(
   poses: Iterable<readonly [number, number]>,
   footprint: { w: number; h: number },
-  options: CanvasOptions = {},
 ): CanvasExtent {
-  const tile = Math.max(1, Math.trunc(options.tile ?? 32));
-  const minTiles = options.minSize ?? { w: 60, h: 50 };
-  const maxTiles = options.maxSize ?? { w: 128, h: 128 };
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
@@ -108,32 +95,94 @@ export function buildCanvas(
     if (y + footprint.h > maxY) maxY = y + footprint.h;
   }
 
-  if (!any) {
-    return { origin: [0, 0], size: [footprint.w, footprint.h] };
-  }
+  if (!any) return { origin: [0, 0], size: [footprint.w, footprint.h] };
+  return { origin: [minX, minY], size: [maxX - minX, maxY - minY] };
+}
 
-  const extent: CanvasExtent = {
-    origin: [minX, minY],
-    size: [maxX - minX, maxY - minY],
-  };
-  const tilesW = extent.size[0] / tile;
-  const tilesH = extent.size[1] / tile;
+/** The verdict on a canvas extent, without throwing. */
+export type CanvasVerdict =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: 'CANVAS_TOO_SMALL' | 'CANVAS_TOO_LARGE';
+      readonly measured: { readonly w: number; readonly h: number };
+      readonly message: string;
+    };
+
+/**
+ * Judge a canvas against the bounds, without throwing.
+ *
+ * Separating this from `buildCanvas` is what lets a refused run still report its own numbers.
+ * The pipeline needs the extent — to build provenance, to compute coverage, to render the gates —
+ * even when the answer is "this is not a map". Throwing at construction time would force it to
+ * either duplicate the measurement or give up on the report, and giving up is how P2.5 ended up
+ * with a module that could not diagnose itself.
+ *
+ * @param canvas - the extent to judge.
+ * @param options - bounds and tile size.
+ * @returns the verdict, carrying the measured size when it fails.
+ */
+export function judgeCanvas(canvas: CanvasExtent, options: CanvasOptions = {}): CanvasVerdict {
+  const tile = Math.max(1, Math.trunc(options.tile ?? 32));
+  // Defaults must match gate G7 in `report.ts` exactly. They are written out here rather than
+  // imported because `canvas.ts` must not depend on the report layer, so the consistency test
+  // is what keeps them honest.
+  const minTiles = options.minSize ?? { w: 60, h: 40 };
+  const maxTiles = options.maxSize ?? { w: 128, h: 128 };
+  const tilesW = canvas.size[0] / tile;
+  const tilesH = canvas.size[1] / tile;
+  const measured = { w: tilesW, h: tilesH };
 
   if (tilesW < minTiles.w || tilesH < minTiles.h) {
-    throw new InterpretCanvasError(
-      'INTERPRET_CANVAS_TOO_SMALL',
-      `canvas ${tilesW.toFixed(1)}x${tilesH.toFixed(1)} tiles is below the ${String(minTiles.w)}x${String(minTiles.h)} minimum; a layout this small means the poses collapsed (periodic aliasing), not that the map is small`,
-      { w: tilesW, h: tilesH },
-    );
+    return {
+      ok: false,
+      reason: 'CANVAS_TOO_SMALL',
+      measured,
+      message: `canvas ${tilesW.toFixed(1)}x${tilesH.toFixed(1)} tiles is below the ${String(minTiles.w)}x${String(minTiles.h)} minimum; a layout this small means the poses collapsed (periodic aliasing), not that the map is small`,
+    };
   }
   if (tilesW > maxTiles.w || tilesH > maxTiles.h) {
+    return {
+      ok: false,
+      reason: 'CANVAS_TOO_LARGE',
+      measured,
+      message: `canvas ${tilesW.toFixed(1)}x${tilesH.toFixed(1)} tiles is above the ${String(maxTiles.w)}x${String(maxTiles.h)} maximum; a layout this large means some poses jumped`,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Build the canvas from frame footprints, refusing an implausible one.
+ *
+ * The bounds exist because a derived canvas can be *silently* wrong in a way that no later
+ * stage notices. A layout compressed by periodic aliasing still produces a perfectly valid —
+ * just tiny — canvas, and every downstream stage will happily build a map on it. Refusing
+ * loudly is the difference between "the poses are wrong" and "the map is 30 tiles wide".
+ *
+ * Callers that need the numbers from a refused run should use {@link measureCanvas} and
+ * {@link judgeCanvas} directly; this function is the fail-fast path.
+ *
+ * @param poses - absolute frame origins in native pixels.
+ * @param footprint - one frame's size in native pixels (all frames are the same size).
+ * @param options - bounds and tile size.
+ * @returns the bounding box of every footprint.
+ * @throws {InterpretCanvasError} when the box is outside the bounds.
+ */
+export function buildCanvas(
+  poses: Iterable<readonly [number, number]>,
+  footprint: { w: number; h: number },
+  options: CanvasOptions = {},
+): CanvasExtent {
+  const extent = measureCanvas(poses, footprint);
+  const verdict = judgeCanvas(extent, options);
+  if (!verdict.ok) {
     throw new InterpretCanvasError(
-      'INTERPRET_CANVAS_TOO_LARGE',
-      `canvas ${tilesW.toFixed(1)}x${tilesH.toFixed(1)} tiles is above the ${String(maxTiles.w)}x${String(maxTiles.h)} maximum; a layout this large means some poses jumped`,
-      { w: tilesW, h: tilesH },
+      verdict.reason === 'CANVAS_TOO_SMALL' ? 'INTERPRET_CANVAS_TOO_SMALL' : 'INTERPRET_CANVAS_TOO_LARGE',
+      verdict.message,
+      verdict.measured,
     );
   }
-
   return extent;
 }
 

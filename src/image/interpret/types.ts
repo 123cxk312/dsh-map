@@ -189,6 +189,8 @@ export interface RepairOutcome {
   readonly componentsAfter: number;
   /** Share of floor cells belonging to the largest component after repair. */
   readonly largestShare: number;
+  /** Size of each component after repair, largest first. Length equals `componentsAfter`. */
+  readonly componentSizes: readonly number[];
   /** Cells the budget allowed but which no safe flip could reach. */
   readonly budgetLeft: number;
 }
@@ -225,6 +227,27 @@ export interface InterpretOptions {
   readonly canvasMax?: { readonly w: number; readonly h: number };
   /** Maximum observations per observed cell before the run refuses. Default 8. */
   readonly maxObservationDensity?: number;
+  /** Bridge-admission rounds for the cell solver. Default 6. */
+  readonly bridgeRounds?: number;
+  /**
+   * What to do when the layout is refused.
+   *
+   * `throw` (the default) is the production behaviour: a refused layout is not a map, so the
+   * call fails. `report` returns a diagnostic instead of throwing, carrying the same measured
+   * gates and the reason. That exists because a module that refuses 100% of its real inputs
+   * cannot be debugged or regression-tested from the outside — the gates have to be readable
+   * from a refused run, or the only thing anyone can observe is the exception.
+   */
+  readonly onRefused?: 'throw' | 'report';
+  /**
+   * Fuse the texture layer during interpretation. Default `false`.
+   *
+   * When true, `interpretFrames` runs `fuseTextures` after repair and pose solving and returns
+   * the result as `InterpretOutcome.textures`. That is the `--write-base` path: it pays one
+   * fusion pass instead of making the caller reload every frame and fuse again. The default
+   * `interpret` allocates nothing.
+   */
+  readonly textures?: boolean;
 }
 
 /** Gate outcomes, named as in the design document so a report can be compared to it. */
@@ -234,7 +257,8 @@ export interface InterpretGates {
   readonly G3: GateStatus;
   readonly G4: GateStatus;
   readonly G5: GateStatus;
-  readonly G6: GateStatus;
+  /** Pose error share; may be `pass-with-conflicts` when a gauge conflict explains the excess. */
+  readonly G6: GateStatusWithConflicts;
   readonly G7: GateStatus;
   readonly G8: GateStatus;
   readonly G9: GateStatus;
@@ -249,9 +273,38 @@ export interface InterpretGates {
   readonly G16: GateStatus;
   /** Floor share of classified cells in `[0.35, 0.75]`. */
   readonly G17: GateStatus;
+  /** Coverage: share of the canvas observed by at least one placed frame, `>= 0.55`. */
+  readonly G18: GateStatus;
+  /** Unplaced frames: at most 3 may fail to be placed. */
+  readonly G19: GateStatus;
+  /** Final loop closure over the reported edge set, `>= 0.95`. */
+  readonly G20: GateStatus;
+  /** World agreement: share of sampled pixel pairs whose displacement the layout reproduces. */
+  readonly G21: GateStatus;
 }
 
 export type GateStatus = 'pass' | 'fail' | 'skip';
+
+/**
+ * A gate that passed but only because a known conflict was resolved by choosing a side.
+ *
+ * This state exists so that "the numbers are consistent" and "the map is unambiguous" are not the same
+ * claim. When two readings of the same frames both fit the measurements, the layout follows the
+ * higher-scoring one and records the choice; calling that a plain `pass` would hide a decision the
+ * reader has to know about.
+ *
+ * Downstream, and specifically for P4's freeze gate:
+ *
+ * | status               | freeze                                                        |
+ * |----------------------|---------------------------------------------------------------|
+ * | `pass`               | allowed                                                        |
+ * | `pass-with-conflicts`| refused by default; `--allow-conflicts` opts in and logs it     |
+ * | `fail`               | refused                                                         |
+ * | `skip`               | not applicable to this run                                     |
+ *
+ * P4 is not implemented here; the contract is stated so it does not have to be renegotiated later.
+ */
+export type GateStatusWithConflicts = GateStatus | 'pass-with-conflicts';
 
 /** Everything one run produced, in memory. */
 export interface InterpretResult {
@@ -264,6 +317,34 @@ export interface InterpretResult {
   readonly report: InterpretReport;
   /** Fused textures, present once P3 has run. */
   readonly atlas?: RgbaImage;
+}
+
+/**
+ * A run that produced a layout the pipeline refused to call a map.
+ *
+ * This is a *diagnostic*, not a degraded result: the caller asked for the numbers and got them,
+ * but must not treat `grid` as a map. The gates are the real measured ones, so a refused run can
+ * be compared against a passing one — which is the whole reason the mode exists.
+ */
+export interface InterpretRefusal {
+  readonly reason: 'CANVAS_TOO_SMALL' | 'CANVAS_TOO_LARGE' | 'DEGENERATE_LAYOUT';
+  /** Canvas size in tiles at the moment of refusal. */
+  readonly measured: { readonly w: number; readonly h: number };
+  /** Observations per observed cell. */
+  readonly density: number;
+  readonly framesPlaced: number;
+  readonly framesTotal: number;
+  /** G1..G17 as measured on the refused run. */
+  readonly gates: InterpretGates;
+  /** The measured values behind the gates, so a report can explain the failure. */
+  readonly metrics: {
+    readonly observedCells: number;
+    readonly observations: number;
+    readonly floorShare: number;
+    readonly loopClosureShare: number;
+    readonly znccMedian: number;
+    readonly poseErrorShare: number;
+  };
 }
 
 /** The on-disk `interpret.json`. Field names are the contract. */
@@ -292,14 +373,119 @@ export interface InterpretReport {
     readonly ratio: number;
   };
   readonly labels: Readonly<Record<CellLabel, number>>;
+  /**
+   * Loop closure, measured at both layers.
+   *
+   * Two numbers rather than one because they answer different questions and can differ: `backbone`
+   * says the measurements that decided the frame positions agree with each other, `final` says every
+   * edge the run reports agrees. A bridge admitted after the backbone pass can break a loop the
+   * backbone pass could not see, which is how a run can have a perfect backbone and an inconsistent
+   * output.
+   */
+  readonly closure: {
+    readonly backbone: number;
+    readonly final: number;
+    /** Edges the post-bridge check dropped, by endpoint pair. */
+    readonly removed_after_bridge: readonly string[];
+  };
+  /**
+   * Mutually exclusive readings the layout had to choose between.
+   *
+   * Recorded so a reader can see that a choice was made and what the alternative was. An empty array
+   * means the layout was unambiguous.
+   */
+  readonly conflicts: ReadonlyArray<{
+    readonly frames: readonly number[];
+    readonly separation: number;
+    readonly chosen: 0 | 1;
+    readonly mean_scores: readonly [number, number];
+    /** Endpoint pairs on the losing side, kept in `edges` and marked. */
+    readonly losing: readonly string[];
+  }>;
+  /**
+   * Pairs the layout and the independent pixel check disagree about.
+   *
+   * Informational, never blocking: G21 reads the agreement share alone. A deviation names a pair, so
+   * a reader can investigate; it does not by itself invalidate the run, because the two readings may
+   * each be internally consistent with no measurement deciding between them.
+   */
+  readonly deviations: ReadonlyArray<{
+    readonly pair: string;
+    readonly layout: readonly [number, number];
+    readonly measured: readonly [number, number];
+    readonly separation: number;
+    readonly overlap: number;
+    readonly score: number;
+  }>;
+  /**
+   * How much of the capture the independent pixel check could actually see.
+   *
+   * Required reading alongside `gates.G21`. Three numbers, and they answer different questions:
+   *
+   * - `agreement` is the share of reliable pairs that match the layout.
+   * - `coverage` is how many *pairs* the share rests on — 33 of 861 here.
+   * - `frames_covered` is how much of the *map* those pairs span. The reliable graph fragments into
+   *   20 components; the largest holds 11 of 42 placed frames.
+   *
+   * The third is the one that stops a pair count from being misread. 33 pairs could in principle
+   * touch every frame, so a 3.8% pair coverage alone says nothing about whether the evidence chain
+   * spans the map. A pass means the layout is right in the region verified end to end; it is not a
+   * statement about the whole map.
+   */
+  readonly world: {
+    readonly agreement: number;
+    readonly coverage: number;
+    readonly reliable_pairs: number;
+    readonly total_pairs: number;
+    /** Pairs that produced a displacement at all, before the reliability gate. */
+    readonly measurable_pairs: number;
+    /** Frames in the largest component of the reliable graph, over placed frames. */
+    readonly frames_covered: number;
+    readonly largest_reliable_component: number;
+    readonly placed_frames: number;
+  };
+  /**
+   * The connectivity result, with its basis stated.
+   *
+   * `basis: 'floor-only'` means components were counted over floor cells alone: `unknown` cells
+   * are not walkable (D9), so including them would report connectivity the map does not have.
+   * Without this field a reader cannot tell whether six components means "six real rooms" or
+   * "one room plus a hundred unobserved cells", and D8 requires that distinction to be
+   * checkable rather than asserted.
+   */
   readonly components: {
     readonly before: number;
     readonly after: number;
     readonly largest_share: number;
+    /** Always `floor-only`; there is no other basis. */
+    readonly basis: 'floor-only';
+    /** Cells excluded from the connectivity count because they are `unknown`. */
+    readonly unknown_excluded: number;
+    /** Size of each component after repair, largest first. Length equals `after`. */
+    readonly floor_component_sizes: readonly number[];
   };
   readonly repairs: readonly RepairRecord[];
   readonly unresolved: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
   readonly gates: InterpretGates;
+  /**
+   * How much of the world this run surveyed.
+   *
+   * There is deliberately only one `kind`. An earlier proposal was a `'partial'` enum, which is
+   * exactly the kind of escape hatch that turns a measurement failure into a feature flag: a run
+   * that placed 39 of 44 frames over 26x16 tiles would label itself `partial` and pass. Coverage
+   * is expressed numerically instead — `covered_ratio` and `frames_placed / frames_total` — so a
+   * consumer can decide for itself what is usable without trusting a self-assigned category.
+   */
+  readonly extent: {
+    readonly kind: 'surveyed';
+    readonly canvas: { readonly w: number; readonly h: number };
+    /** Observed cells over canvas cells; equals `coverage.ratio`. */
+    readonly covered_ratio: number;
+    readonly observed_cells: number;
+    readonly unobserved_cells: number;
+    readonly frames_placed: number;
+    readonly frames_total: number;
+  };
   readonly hashes: {
     readonly provenance: string;
     readonly grid: string;

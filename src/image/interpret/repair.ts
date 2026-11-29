@@ -150,6 +150,10 @@ export function repairConnectivity(
   const after = componentsOf(labels, width, height);
   const floorTotal = after.groups.reduce((sum, group) => sum + group.cells.length, 0);
   const largest = after.groups[0]?.cells.length ?? 0;
+  // Component sizes are reported so a reader can tell "six real rooms" from "one room plus five
+  // specks". Without them `after: 6` is unreadable, and D8's "keep real walls" rule cannot be
+  // checked by anyone outside this module.
+  const componentSizes = after.groups.map((group) => group.cells.length);
 
   // Every component beyond the largest is unresolved, with its cells listed so a reader can
   // see *where* the map is disconnected rather than only that it is.
@@ -169,6 +173,7 @@ export function repairConnectivity(
     componentsBefore: initial,
     componentsAfter: after.groups.length,
     largestShare: floorTotal === 0 ? 0 : largest / floorTotal,
+    componentSizes,
     budgetLeft: Math.max(0, budget - spent),
   };
 }

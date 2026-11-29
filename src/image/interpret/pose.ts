@@ -17,6 +17,13 @@ export interface RelativePose {
    * Present only when such a peak exists. It is what tells the anchoring logic that this
    * measurement is a coin flip: two peaks of equal score separated by exactly the texture
    * period are indistinguishable, no matter how high the winner's score is.
+   *
+   * @deprecated Since P2.6 the pipeline measures per-cell `greenShare`, not grey pixels. This
+   *   field describes the grey-pixel correlation surface, which has a real 32 px quasi-periodicity
+   *   (single-frame ZNCC at lag 32 is 0.72) — so peak selection here is ambiguous per pair and no
+   *   pose set can satisfy more than 273 of 374 measured edges. Kept because the multi-peak
+   *   reporting and its 13 mutation tests are still the right abstraction for a non-periodic
+   *   capture, and because the diagnostics are useful when a new capture misbehaves.
    */
   readonly aliasPeakScore?: number;
 }
@@ -42,6 +49,11 @@ export interface RelativePose {
  * frame shows content the other does not, and including it drags the score down for
  * perfectly good matches.
  *
+ * @deprecated Since P2.6 the pipeline measures per-cell `greenShare`, not grey pixels. The
+ *   grey-pixel surface has a real 32 px quasi-periodicity (single-frame ZNCC at lag 32 is 0.72),
+ *   so peak selection here is ambiguous per pair and no pose set can satisfy more than 273 of
+ *   374 measured edges. This function answers "where does this window go" instead of "which
+ *   cells moved", and on a periodic texture those questions have different answers.
  * @param a - the reference frame.
  * @param b - the frame to locate.
  * @param options - search bounds, sampling and pyramid factor.
@@ -142,7 +154,14 @@ interface PyramidLevel {
   readonly scale: number;
 }
 
-/** One candidate peak of the correlation surface. */
+/**
+ * One candidate peak of the correlation surface.
+ *
+ * @deprecated Since P2.6 the pipeline measures per-cell `greenShare`, not grey pixels. The
+ *   grey-pixel surface has a real 32 px quasi-periodicity, so "the same peak" and "a whole tile
+ *   away" are indistinguishable per pair. Kept because multi-peak reporting is the right
+ *   abstraction for a non-periodic capture and its mutation tests still guard the logic.
+ */
 export interface Peak {
   /** Frame-to-frame translation at this peak, in native pixels. */
   readonly offset: Offset;
@@ -197,6 +216,12 @@ function pyramidFor(windowPixels: number, requested: number): number {
  * true offset drops ZNCC from 0.971 to 0.752 — so a tolerance of 0.05 separates real
  * alternatives from the shoulder of the main peak.
  *
+ * @deprecated Since P2.6 the pipeline measures per-cell `greenShare`, not grey pixels. The
+ *   grey-pixel surface has a real 32 px quasi-periodicity, so reporting every peak here
+ *   faithfully reports the ambiguity of a *texture* rather than the position of a frame; no pose
+ *   set built on these peaks can satisfy more than 273 of 374 measured edges. Kept as a
+ *   diagnostic and because its mutation tests still describe the correct behaviour for a capture
+ *   that is not periodic.
  * @param a - the reference frame.
  * @param b - the frame to locate.
  * @param options - search bounds, tolerance, cap and alias period.
@@ -399,6 +424,12 @@ function blockAverage(frame: FrameObs, factor: number): PyramidLevel {
  *   than being placed at a guessed position. A wrong position is worse than a hole: the
  *   hole is visible in provenance, a wrong position becomes a wall.
  *
+ * @deprecated Since P2.6 the pipeline measures per-cell `greenShare`, not grey pixels, and this
+ *   solver is no longer the main path. Its input is a grey-pixel correlation surface with a real
+ *   32 px quasi-periodicity, so each pair independently locks onto an alias peak; the result is a
+ *   layout that is self-consistent to 0.00 px and still wrong, which is why P2.5 shipped a 26x16
+ *   canvas. Kept as a diagnostic tool and because the gauge machinery it carries documents the
+ *   problem the cell-level solver solves.
  * @param frames - unique frames in capture order.
  * @param options - `minZncc` to accept a pair, `maxIterations` for the relaxation.
  * @returns absolute positions in native pixels, plus the indices that never matched.

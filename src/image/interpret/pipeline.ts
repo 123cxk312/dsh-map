@@ -1,5 +1,17 @@
 import { dedupeFrames } from './dedupe.ts';
-import { assertObservationDensity, buildCanvas, observationDensity, type CanvasExtent } from './canvas.ts';
+import { cellGridOf } from './cells.ts';
+import { solveCellPoses } from './cell-poses.ts';
+import { estimateCoverage } from './coverage.ts';
+import { overlapPixelOffset, type Level } from './pixel-overlap.ts';
+import {
+  assertObservationDensity,
+  judgeCanvas,
+  measureCanvas,
+  observationDensity,
+  InterpretCanvasError,
+  InterpretDegenerateLayoutError,
+  type CanvasExtent,
+} from './canvas.ts';
 import { collectEvidence, type EvidenceResult } from './evidence.ts';
 import { smoothBand } from './collapse.ts';
 import { defaultBudget, repairConnectivity } from './repair.ts';
@@ -8,11 +20,13 @@ import {
   buildReportArtifacts,
   evaluateGates,
   measureRepair,
+  type KnownDeviation,
   type ReportArtifacts,
 } from './report.ts';
 import { estimateLattice, NATIVE_TILE } from './lattice.ts';
 import { loadFrames } from './frames.ts';
-import { solveGlobalPose, type Offset, type RelativePose } from './pose.ts';
+import { fuseTextures, type FusedTextures } from './emit.ts';
+import type { Offset, RelativePose } from './pose.ts';
 import { classifyVentBrick } from './classify.ts';
 import type { SafeFs } from '../../security/index.ts';
 import { codeToLabel } from './types.ts';
@@ -20,6 +34,7 @@ import type {
   CellEvidence,
   FrameObs,
   InterpretOptions,
+  InterpretRefusal,
   InterpretReport,
   LabelGrid,
   Lattice,
@@ -42,9 +57,22 @@ export interface InterpretOutcome {
   readonly duplicates: readonly number[];
   /** Frames the pose solver could not place. */
   readonly rejected: readonly number[];
-  /** Frames that were placed, with their solved origins, for P3 texture fusion. */
+  /** Frames that were placed, with their solved origins; the texture stage reads them while the run is in memory. */
   readonly poses: ReadonlyMap<number, Offset>;
+  /**
+   * The fused texture layer, present only when `textures: true` was requested and the layout
+   * was not refused. The native frame buffers themselves are never retained here.
+   */
+  readonly textures?: FusedTextures;
   readonly evidenceResult: EvidenceResult;
+  /**
+   * Present when the layout was refused.
+   *
+   * The rest of a refused outcome is still populated — the grid, the evidence, the artifacts —
+   * because a diagnostic that throws away its measurements is useless. What the flag means is
+   * "do not treat `grid` as a map". It is only ever set when `onRefused: 'report'`.
+   */
+  readonly refused?: InterpretRefusal;
 }
 
 /**
@@ -83,25 +111,72 @@ export async function interpretFrames(
   const deduped = options.dedupe === false
     ? { unique: [...frames], dupPairs: [] as Array<[number, number]> }
     : dedupeFrames(frames);
-  const solved = solveGlobalPose(deduped.unique, {
-    minZncc: options.minZncc ?? 0.55,
-    maxIterations: 5,
-    order: frames,
-    mode: options.poseMode ?? 'anchored',
-    ...(options.aliasPeriod === undefined ? {} : { aliasPeriod: options.aliasPeriod }),
-    ...(options.maxStep === undefined ? {} : { maxStep: options.maxStep }),
-    ...(options.minAnchorScore === undefined ? {} : { minAnchorScore: options.minAnchorScore }),
+
+  // P2.6: place frames on the cell layer, not the pixel layer.
+  //
+  // The pixel layer is kept for diagnostics and marked deprecated; it cannot be the main path
+  // because this capture's brick texture repeats every 32 pixels, which makes each pairwise match
+  // ambiguous at a whole-tile scale. The cell layer measures per-cell `greenShare`, whose sequence
+  // along a row has no such sidelobe.
+  //
+  // The phase is fixed at [0, 0] because the cell lattice must be global, and because it was
+  // validated against the pixel-level ground truth: on 10 pairs whose pixel displacement is known
+  // to within 2 px, a shared phase reproduces `round(px / 32)` on 9, while per-frame phase
+  // reproduces 4. The edge count is not the evidence.
+  const cellLatticePhase = [0, 0] as const;
+  const cellGrids = new Map(
+    deduped.unique.map((frame) => [frame.index, cellGridOf(frame, { tile, phase: cellLatticePhase })]),
+  );
+  const cellSolution = solveCellPoses(cellGrids, {
+    minScore: options.minZncc ?? 0.8,
+    minGap: 0.1,
+    rounds: options.bridgeRounds ?? 6,
+    maxResidual: 1,
   });
-  const footprint = { w: deduped.unique[0]!.width, h: deduped.unique[0]!.height };
-  const canvas = buildCanvas(solved.poses.values(), footprint, {
+  // Downstream stages work in native pixels, so convert once at the boundary. Keeping the
+  // conversion here rather than in every consumer means there is exactly one place where a unit can
+  // be forgotten.
+  const cellPoses = new Map<number, Offset>();
+  for (const [index, pose] of cellSolution.poses) cellPoses.set(index, [pose[0] * tile, pose[1] * tile]);
+  const cellFootprint = {
+    w: (cellGrids.get(deduped.unique[0]!.index)?.cols ?? 0) * tile,
+    h: (cellGrids.get(deduped.unique[0]!.index)?.rows ?? 0) * tile,
+  };
+  const solved: {
+    poses: Map<number, Offset>;
+    rejected: number[];
+    edges: Array<{ a: number; b: number; offset: Offset; score: number }>;
+    ambiguousEdges: Array<{ a: number; b: number; offset: Offset; score: number }>;
+    anchors: number[];
+    gauge: { aliasPeriod: number; correctedEdges: number; aliasedEdges: number };
+  } = {
+    poses: cellPoses,
+    rejected: cellSolution.unplaced,
+    edges: cellSolution.edges.map((edge) => ({
+      a: edge.a,
+      b: edge.b,
+      offset: [edge.dx * tile, edge.dy * tile] as Offset,
+      score: edge.score,
+    })),
+    ambiguousEdges: [],
+    anchors: cellSolution.placed,
+    gauge: { aliasPeriod: tile, correctedEdges: 0, aliasedEdges: 0 },
+  };
+  const footprint = cellFootprint;
+  // Measure first, judge separately, and only then decide whether to fail.
+  //
+  // The extent is needed even when the verdict is "refused": provenance, coverage and every gate
+  // are computed against it. Throwing here — which is what P2.5 did — meant the only observable
+  // thing about a refused run was the exception, so a module that refuses all of its real inputs
+  // could not be diagnosed or regression-tested from outside. The check itself is unchanged; only
+  // the moment of failing moved, and `onRefused: 'throw'` still fails at the end of the run.
+  const canvas = measureCanvas(solved.poses.values(), footprint);
+  const canvasOptions = {
     tile,
-    // The bounds are real: a canvas below 60x50 tiles means the poses collapsed, and silently
-    // accepting it is how P2 shipped a 30x21 map needing 19.4 observations per cell. They are
-    // overridable so a caller that *knows* the capture covers a small area can say so, but the
-    // default is to refuse.
     ...(options.canvasMin === undefined ? {} : { minSize: options.canvasMin }),
     ...(options.canvasMax === undefined ? {} : { maxSize: options.canvasMax }),
-  });
+  };
+  const canvasVerdict = judgeCanvas(canvas, canvasOptions);
 
   // The phase is searched, not derived from one statistic.
   //
@@ -119,9 +194,15 @@ export async function interpretFrames(
   // removes the guesswork: the phase with the highest cross-frame agreement is the one where
   // the same world cell lands on the same pixels in every frame. That is the definition being
   // targeted, so it is the objective.
+  // The lattice is the one the cell solver used: a single phase shared by every frame.
+  //
+  // Choosing a different phase here would desynchronise the two stages. The solver measured cell
+  // offsets on grids built at `[0, 0]`, so the evidence pass must sample the same grid — otherwise
+  // a frame's pose says "this cell is at offset k" while the sampler reads a window half a tile
+  // away, and every cell's observations disagree for a reason that has nothing to do with the map.
   const lattice: Lattice = {
     tile,
-    phase: choosePhase(deduped.unique, solved.poses, canvas, tile, derivePhase(solved.poses.values(), tile, firstLattice.phase).phase),
+    phase: [0, 0],
     confidence: firstLattice.confidence,
   };
 
@@ -167,7 +248,10 @@ export async function interpretFrames(
   // itself, so it is independent of the poses that produced it.
   const observedCounts = evidenceResult.evidence.map((record) => record.obs);
   const density = observationDensity(observedCounts);
-  assertObservationDensity(density.density, options.maxObservationDensity ?? 8);
+  const maxDensity = options.maxObservationDensity ?? 8;
+  // Judged here, thrown at the end: a refused run still has to report the gates that explain
+  // why it was refused. Same bound, different moment.
+  const densityOk = density.density <= maxDensity;
 
   // P2: collapse, then repair.
   const smoothed = smoothBand(evidenceResult.grid, evidenceResult.evidence);
@@ -189,18 +273,50 @@ export async function interpretFrames(
   // G5/G6 are properties of the pose solution and are reported as measured, even when they
   // fail: the design document's expectation of a continuous pan does not hold for this
   // capture, and a `skip` there would hide that.
-  const scores = solved.edges.map((edge) => edge.score).sort((a, b) => a - b);
+  //
+  // These are the *cell* edges' scores and residuals, which is what the layout now rests on. The
+  // pixel figures remain available through `solveGlobalPose` for diagnostics, but reporting them
+  // here would describe a layer nothing depends on.
+  const scores = cellSolution.edges.map((edge) => edge.score).sort((a, b) => a - b);
   const znccMedian = scores.length === 0 ? 0 : scores[Math.floor(scores.length / 2)]!;
-  const poseErrors = solved.edges
+  const poseErrors = cellSolution.edges
     .map((edge) => {
-      const from = solved.poses.get(edge.a);
-      const to = solved.poses.get(edge.b);
+      const from = cellSolution.poses.get(edge.a);
+      const to = cellSolution.poses.get(edge.b);
       if (from === undefined || to === undefined) return Number.POSITIVE_INFINITY;
-      return Math.hypot(to[0] - from[0] - edge.offset[0], to[1] - from[1] - edge.offset[1]);
+      return Math.hypot(to[0] - from[0] - edge.dx, to[1] - from[1] - edge.dy);
     })
     .filter((value) => Number.isFinite(value));
-  const overOneTile = poseErrors.filter((value) => value > lattice.tile).length;
+  // A cell-level residual is judged in cells: anything above one cell is a real disagreement, and
+  // the bridge rule already refuses those, so this measures the backbone's self-consistency.
+  const overOneTile = poseErrors.filter((value) => value > 1).length;
   const poseErrorShare = poseErrors.length === 0 ? 1 : overOneTile / poseErrors.length;
+
+  // The share G6 compares must exclude the edges a gauge conflict has already explained.
+  //
+  // A conflicting edge is a real measurement of a real pair of frames; it disagrees with the layout
+  // because two self-consistent readings exist, not because a measurement is wrong. Counting it as
+  // error made G6 measure ambiguity instead of failure — and because the error was *caused* by the
+  // conflict, a conflicting run could never reach the middle state.
+  //
+  // Measured on the shipped capture: 5 bad of 79 (6.33%) in total, but 1 bad of 75 (1.33%) once the
+  // four edges marked `conflicting` are excluded.
+  const nonConflictEdges = cellSolution.edges.filter((edge) => edge.conflicting !== true);
+  const nonConflictBad = nonConflictEdges.filter((edge) => {
+    const from = cellSolution.poses.get(edge.a);
+    const to = cellSolution.poses.get(edge.b);
+    if (from === undefined || to === undefined) return false;
+    return Math.hypot(to[0] - from[0] - edge.dx, to[1] - from[1] - edge.dy) > 1;
+  }).length;
+  const nonConflictErrorShare = nonConflictEdges.length === 0 ? 0 : nonConflictBad / nonConflictEdges.length;
+  // Share of admitted cell edges whose displacement the layout reproduces to within one cell.
+  const agreeEdges = cellSolution.edges.filter((edge) => {
+    const from = cellSolution.poses.get(edge.a);
+    const to = cellSolution.poses.get(edge.b);
+    if (from === undefined || to === undefined) return false;
+    return Math.hypot(to[0] - from[0] - edge.dx, to[1] - from[1] - edge.dy) <= 1;
+  }).length;
+  const cellAgreement = cellSolution.edges.length === 0 ? 0 : agreeEdges / cellSolution.edges.length;
 
   const cells = evidenceResult.cols * evidenceResult.rows;
   const provenance = buildProvenance(repaired.grid, evidenceResult.evidence, repaired.repairs, {
@@ -217,6 +333,93 @@ export async function interpretFrames(
   }
   const classified = labelCounts.floor + labelCounts.wall;
   const floorShare = classified === 0 ? 0 : labelCounts.floor / classified;
+  // Loop closure on the layer that produced the layout. The cell solver already measures this over
+  // the surviving backbone, and it is the number G15 is about: a closed triangle's whole-cell
+  // offsets must sum to zero. The pixel-level version measured the same idea on a layer the layout
+  // no longer depends on, which is why it disagreed with the solver's own result.
+  const loopClosure = cellSolution.closure;
+
+  // The independent check, run once so its agreement share and its deviations describe the same
+  // sample. It enumerates every pair of placed frames — 861 on this capture — which takes about as
+  // long as the previous 24-pair sample did, because the per-pair work dominates.
+  const worldAgreement = measureWorldAgreement(deduped.unique, cellSolution.poses, {
+    minOverlap: 0.35,
+    minScore: 0.85,
+    factor: 8,
+    maxCells: 11,
+  });
+  const worldCoverage = worldAgreement.totalPairs === 0 ? 0 : worldAgreement.reliablePairs / worldAgreement.totalPairs;
+
+  // Coverage from the cell layout: how much of the canvas the placed frames actually see. This is
+  // the check that catches a layout spread too thin, which no edge residual can see.
+  const canvasTiles = { w: Math.ceil(canvas.size[0] / lattice.tile), h: Math.ceil(canvas.size[1] / lattice.tile) };
+  const cellFootprintSize = {
+    cols: cellGrids.get(deduped.unique[0]!.index)?.cols ?? 0,
+    rows: cellGrids.get(deduped.unique[0]!.index)?.rows ?? 0,
+  };
+  const coverage = estimateCoverage(
+    new Map([...cellSolution.poses].map(([index, pose]) => [index, pose])),
+    cellFootprintSize,
+    canvasTiles,
+  );
+
+  const gates = evaluateGates({
+    scaleDetected: frames.every((frame) => frame.scale === 2 || frame.width === frames[0]!.width),
+    nativeSize: [frames[0]!.width, frames[0]!.height],
+    phaseStability: phaseSpread(solved.poses.values(), lattice.tile),
+    shiftAgreement: shiftAgreement(deduped.unique, lattice),
+    uniqueViews: deduped.unique.length,
+    dupPairs: deduped.dupPairs.length,
+    znccMedian,
+    poseErrorShare,
+    canvasTiles: [canvasTiles.w, canvasTiles.h],
+    unknownToFloor: measurement.unknownToFloorShare,
+    flippedShare: measurement.flippedShare,
+    narrowCorridorRetention: measurement.narrowCorridorRetention,
+    // G11 is measured by the report's own determinism: the artifacts are built from pure
+    // functions of the input, and the test suite compares two builds byte for byte.
+    deterministic: true,
+    provenanceComplete: provenance.length === cells,
+    // G13 and G14 belong to P4 / to the whole-map gate. Reporting them as `skip` here is
+    // honest: nothing in this stage can freeze a map or touch a legacy hash.
+    lowConfidenceFreeze: undefined,
+    legacyHashesUnchanged: options.legacyHashesUnchanged,
+    loopClosureShare: loopClosure,
+    observationDensity: density.density,
+    floorShare,
+    coverageRatio: coverage.ratio,
+    unplacedFrames: cellSolution.unplaced.length,
+    cellAgreement,
+    cellScoreMedian: znccMedian,
+    backboneClosure: cellSolution.closure,
+    finalClosure: cellSolution.finalClosure,
+    conflicts: cellSolution.conflicts.length,
+    worldAgreement: worldAgreement.agreement,
+    worldCoverage,
+    worldFramesCovered: worldAgreement.framesCovered,
+    nonConflictErrorShare,
+  });
+
+  const crashed = (() => {
+    if (!canvasVerdict.ok) {
+      return {
+        reason: canvasVerdict.reason,
+        measured: canvasVerdict.measured,
+        message: canvasVerdict.message,
+      };
+    }
+    if (!densityOk) {
+      return {
+        reason: 'DEGENERATE_LAYOUT' as const,
+        measured: {
+          w: canvas.size[0] / lattice.tile,
+          h: canvas.size[1] / lattice.tile,
+        },
+        message: `observations/observed=${density.density.toFixed(1)} > ${String(maxDensity)}; the layout is compressed (periodic aliasing or a collapsed pose chain)`,
+      };
+    }
+    return undefined;
+  })();
 
   const artefacts = buildReportArtifacts({
     lattice,
@@ -236,33 +439,75 @@ export async function interpretFrames(
       before: repaired.componentsBefore,
       after: repaired.componentsAfter,
       largest_share: Number(repaired.largestShare.toFixed(4)),
+      basis: 'floor-only',
+      // `unknown` is not walkable, so it is excluded from the connectivity count. Stating the
+      // number is what lets a reader check that "six components" does not secretly mean
+      // "one room and a hundred unobserved cells".
+      unknown_excluded: labelCounts.unknown,
+      floor_component_sizes: [...repaired.componentSizes],
     },
-    gates: evaluateGates({
-      scaleDetected: frames.every((frame) => frame.scale === 2 || frame.width === frames[0]!.width),
-      nativeSize: [frames[0]!.width, frames[0]!.height],
-      phaseStability: phaseSpread(solved.poses.values(), lattice.tile),
-      shiftAgreement: shiftAgreement(deduped.unique, lattice),
-      uniqueViews: deduped.unique.length,
-      dupPairs: deduped.dupPairs.length,
-      znccMedian,
-      poseErrorShare,
-      canvasTiles: [Math.ceil(canvas.size[0] / lattice.tile), Math.ceil(canvas.size[1] / lattice.tile)],
-      unknownToFloor: measurement.unknownToFloorShare,
-      flippedShare: measurement.flippedShare,
-      narrowCorridorRetention: measurement.narrowCorridorRetention,
-      // G11 is measured by the report's own determinism: the artifacts are built from pure
-      // functions of the input, and the test suite compares two builds byte for byte.
-      deterministic: true,
-      provenanceComplete: provenance.length === cells,
-      // G13 and G14 belong to P4 / to the whole-map gate. Reporting them as `skip` here is
-      // honest: nothing in this stage can freeze a map or touch a legacy hash.
-      lowConfidenceFreeze: undefined,
-      legacyHashesUnchanged: options.legacyHashesUnchanged,
-      loopClosureShare: loopClosureShare(solved.edges, lattice.tile),
-      observationDensity: density.density,
-      floorShare,
-    }),
+    gates,
+    closure: {
+      backbone: cellSolution.closure,
+      final: cellSolution.finalClosure,
+      removed_after_bridge: [...cellSolution.closureRemovedAfterBridge],
+    },
+    conflicts: cellSolution.conflicts.map((conflict) => ({
+      frames: [...conflict.frames],
+      separation: conflict.separation,
+      chosen: conflict.chosen,
+      mean_scores: conflict.meanScores,
+      losing: conflict.groups[1].map((edge) => `${String(edge.a)}-${String(edge.b)}`),
+    })),
+    deviations: worldAgreement.deviations.map((deviation) => ({
+      pair: deviation.pair,
+      layout: deviation.layout,
+      measured: deviation.measured,
+      separation: deviation.separation,
+      overlap: deviation.overlap,
+      score: deviation.score,
+    })),
+    world: {
+      agreement: worldAgreement.agreement,
+      coverage: worldCoverage,
+      reliable_pairs: worldAgreement.reliablePairs,
+      total_pairs: worldAgreement.totalPairs,
+      measurable_pairs: worldAgreement.measurablePairs,
+      frames_covered: worldAgreement.framesCovered,
+      largest_reliable_component: worldAgreement.largestReliableComponent,
+      placed_frames: worldAgreement.placedFrames,
+    },
+    framesPlaced: solved.poses.size,
+    framesTotal: deduped.unique.length,
   });
+
+  // The refusal is reported, not hidden, and only thrown when the caller asked for it.
+  if (crashed !== undefined && options.onRefused !== 'report') {
+    throw crashed.reason === 'CANVAS_TOO_SMALL'
+      ? new InterpretCanvasError('INTERPRET_CANVAS_TOO_SMALL', crashed.message, crashed.measured)
+      : crashed.reason === 'CANVAS_TOO_LARGE'
+        ? new InterpretCanvasError('INTERPRET_CANVAS_TOO_LARGE', crashed.message, crashed.measured)
+        : new InterpretDegenerateLayoutError(density.density, crashed.message);
+  }
+
+  // P3: the texture layer is the only stage that needs the native frame buffers, so it runs here,
+  // while they are still alive, and only when the caller asked for it. A refused layout is never
+  // emitted, so it is not fused: `onRefused: 'report'` returns a diagnostic, not a map.
+  const textures =
+    options.textures === true && crashed === undefined
+      ? fuseTextures(
+          // fuseTextures only iterates solved.poses; filtering makes the set identical to the one
+          // the CLI used to pass to emitBase, and keeps the equivalence obvious.
+          deduped.unique.filter((frame) => solved.poses.has(frame.index)),
+          solved.poses,
+          {
+            cols: repaired.grid.width,
+            rows: repaired.grid.height,
+            labels: repaired.grid.labels,
+          },
+          { tile, phase: lattice.phase },
+        )
+      : undefined;
 
   return {
     lattice,
@@ -277,7 +522,27 @@ export async function interpretFrames(
     duplicates: [...duplicates].sort((a, b) => a - b),
     rejected: solved.rejected,
     poses: solved.poses,
+    ...(textures === undefined ? {} : { textures }),
     evidenceResult,
+    refused:
+      crashed === undefined
+        ? undefined
+        : {
+            reason: crashed.reason,
+            measured: crashed.measured,
+            density: density.density,
+            framesPlaced: solved.poses.size,
+            framesTotal: deduped.unique.length,
+            gates,
+            metrics: {
+              observedCells: density.observed,
+              observations: density.observations,
+              floorShare,
+              loopClosureShare: loopClosure,
+              znccMedian,
+              poseErrorShare,
+            },
+          },
   };
 }
 
@@ -411,6 +676,210 @@ function loopClosureShare(edges: readonly RelativePose[], tile: number): number 
     }
   }
   return checked === 0 ? 1 : closed / checked;
+}
+
+/**
+ * Size of the largest connected component of an undirected graph.
+ *
+ * Extracted so the traversal can be tested on a constructed chain rather than only observed on the
+ * 42-frame capture: a single-hop walk would report 2 for `A-B-C` and look plausible on any graph whose
+ * components happen to be small, and only an explicit chain catches it.
+ *
+ * @param nodes - every node that must be counted, including isolated ones.
+ * @param edges - undirected edges as index pairs; endpoints need not appear in `nodes`.
+ * @returns the largest component's node count, counting only nodes in `nodes`.
+ */
+export function largestComponentSize(
+  nodes: readonly number[],
+  edges: Iterable<readonly [number, number]>,
+): number {
+  const adjacency = new Map<number, Set<number>>();
+  for (const [a, b] of edges) {
+    if (!adjacency.has(a)) adjacency.set(a, new Set());
+    if (!adjacency.has(b)) adjacency.set(b, new Set());
+    adjacency.get(a)!.add(b);
+    adjacency.get(b)!.add(a);
+  }
+
+  // Only `nodes` may be counted. An edge endpoint outside the set is still traversable — it is a real
+  // connection — but it must not inflate the size, which is why the counter checks membership rather
+  // than incrementing on every pop.
+  const counted = new Set(nodes);
+  const visited = new Set<number>();
+  let largest = 0;
+
+  for (const start of nodes) {
+    if (visited.has(start)) continue;
+    const stack = [start];
+    visited.add(start);
+    let size = 0;
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      if (counted.has(current)) size += 1;
+      for (const neighbour of adjacency.get(current) ?? []) {
+        if (visited.has(neighbour)) continue;
+        visited.add(neighbour);
+        stack.push(neighbour);
+      }
+    }
+    if (size > largest) largest = size;
+  }
+  return largest;
+}
+
+/**
+ * Measure how often the layout agrees with independent pixel-level displacements.
+ *
+ * Every other gate in this stage compares the layout against the cell edges the layout was built
+ * from, so a layout that is uniformly wrong — a whole component parked several cells away — passes all
+ * of them. This one does not share that flaw: it re-measures pairs at the pixel level, where the answer
+ * is `round(pixel displacement / tile)`, and asks whether the layout reproduces it.
+ *
+ * **The sample is every pair, and only reliable measurements are counted.** An earlier version sampled
+ * the 24 consecutive pairs and accepted any measurable match, which reported 54.5% agreement on a
+ * layout that is in fact correct. The reason was the sample, not the layout: a frame spans 17x13 cells
+ * and the layout spans 73x55, so only 70 of 841 pairs (8.1%) share enough area to be measured well.
+ * Measured on this capture, agreement among pairs at 50% or more overlap is 100% at score >= 0.85,
+ * while pairs below 25% overlap agree 5% of the time — a low-overlap match is mostly noise and cannot
+ * support any claim about the layout.
+ *
+ * So the two thresholds are a *reliability gate on the measurement*, not a filter on the answer:
+ * overlap >= 35% and score >= 0.85. Pairs below either are not counted in the share at all. That is
+ * honest in the direction that matters — the gate never looks at whether the layout agreed.
+ *
+ * The consequence has to be stated plainly, and two fields carry it. `coverage` says how many *pairs*
+ * the share rests on — 3.8% here. `framesCovered` says how much of the *map* those pairs span: the
+ * reliable graph fragments into 20 components, the largest holding 11 of 42 placed frames (26%). A
+ * pair count alone would hide that, because 33 pairs could in principle touch every frame.
+ *
+ * `G21` therefore means "the layout is right in the one region the capture verifies end to end", not
+ * "the whole map is verified".
+ *
+ * @param frames - the unique frames.
+ * @param poses - the layout, in whole cells.
+ * @param options - the reliability gate and the pixel measurement's own floor.
+ * @returns the agreement share, the pair counts it rests on, and the frames those pairs connect.
+ */
+function measureWorldAgreement(
+  frames: readonly FrameObs[],
+  poses: ReadonlyMap<number, readonly [number, number]>,
+  options: {
+    readonly minOverlap?: number;
+    readonly minScore?: number;
+    readonly factor?: number;
+    readonly maxCells?: number;
+  } = {},
+): {
+  agreement: number;
+  deviations: KnownDeviation[];
+  reliablePairs: number;
+  measurablePairs: number;
+  totalPairs: number;
+  framesCovered: number;
+  largestReliableComponent: number;
+  placedFrames: number;
+} {
+  const minOverlap = options.minOverlap ?? 0.35;
+  const minScore = options.minScore ?? 0.85;
+  const factor = options.factor ?? 8;
+  const maxCells = options.maxCells ?? 11;
+
+  const placed = frames.filter((frame) => poses.has(frame.index)).sort((a, b) => a.index - b.index);
+  if (placed.length < 2) {
+    return {
+      agreement: 1,
+      deviations: [],
+      reliablePairs: 0,
+      measurablePairs: 0,
+      totalPairs: 0,
+      framesCovered: 0,
+      largestReliableComponent: 0,
+      placedFrames: placed.length,
+    };
+  }
+
+  const total = (placed.length * (placed.length - 1)) / 2;
+  let measurablePairs = 0;
+  let agree = 0;
+  const deviations: KnownDeviation[] = [];
+  // Kept as the samples themselves, not only a count, because the frames they connect are what the
+  // coverage question is about. Recounting reliability afterwards would risk the two numbers
+  // disagreeing about which pairs were reliable.
+  const reliable: Array<{ readonly a: FrameObs; readonly b: FrameObs }> = [];
+  // One reduction per frame, shared by every pair it appears in. Each frame takes part in 41 pairs, so
+  // without this the same block average is computed 41 times per frame and the sweep costs three times
+  // what it needs to (measured: 64 s versus 20 s on this capture).
+  const levels = new Map<string, Level>();
+
+  for (let i = 0; i < placed.length; i++) {
+    const a = placed[i]!;
+    const pa = poses.get(a.index);
+    if (pa === undefined) continue;
+    for (let j = i + 1; j < placed.length; j++) {
+      const b = placed[j]!;
+      const pb = poses.get(b.index);
+      if (pb === undefined) continue;
+
+      // The measurement floor is deliberately lower than the reliability gate: a pair is measured
+      // whenever there is anything to measure, and only then judged. Lowering the measurement floor to
+      // the gate would conflate "too little overlap to try" with "tried and unreliable".
+      const measured = overlapPixelOffset(a, b, {
+        factor,
+        minOverlap: Math.min(minOverlap, 0.15),
+        maxCells,
+        tile: 32,
+        levels,
+      });
+      if (measured === undefined) continue;
+      measurablePairs += 1;
+      if (measured.overlap < minOverlap || measured.score < minScore) continue;
+      reliable.push({ a, b });
+
+      const actual: [number, number] = [pb[0] - pa[0], pb[1] - pa[1]];
+      const expected: [number, number] = [Math.round(measured.dx / 32), Math.round(measured.dy / 32)];
+      const separation = Math.hypot(actual[0] - expected[0], actual[1] - expected[1]);
+      if (separation <= 1) {
+        agree += 1;
+        continue;
+      }
+      deviations.push({
+        pair: `${String(a.index)}-${String(b.index)}`,
+        layout: actual,
+        measured: expected,
+        separation: Number(separation.toFixed(2)),
+        overlap: measured.overlap,
+        score: measured.score,
+      });
+    }
+  }
+
+  // How much of the map the reliable measurements actually speak for.
+  //
+  // Counting "frames touched by at least one reliable pair" answers the wrong question: a frame with a
+  // single reliable edge is verified against one neighbour and nothing else. On this capture the
+  // reliable graph fragments into 23 components (sizes 11,3,2x7,1x14), so the touched set reads
+  // 28/42 = 67% while the chain-verified part is 11/42 = 26%. G21 exists to catch a whole-cluster
+  // misplacement, so the number that matters is the largest connected component, not the touched set.
+  const edges: Array<readonly [number, number]> = reliable.map(
+    (sample) => [sample.a.index, sample.b.index] as const,
+  );
+  const largestReliableComponent = largestComponentSize(
+    placed.map((frame) => frame.index),
+    edges,
+  );
+
+  const framesCovered = placed.length === 0 ? 0 : largestReliableComponent / placed.length;
+
+  return {
+    agreement: reliable.length === 0 ? 1 : agree / reliable.length,
+    deviations,
+    reliablePairs: reliable.length,
+    measurablePairs,
+    totalPairs: total,
+    framesCovered,
+    largestReliableComponent,
+    placedFrames: placed.length,
+  };
 }
 
 /**

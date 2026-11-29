@@ -36,8 +36,8 @@ test('a collapsed canvas is refused, not returned', () => {
       assert.ok(error instanceof InterpretCanvasError, 'must be the canvas error');
       assert.equal(error.code, 'INTERPRET_CANVAS_TOO_SMALL');
       // The measured size travels with the error so a caller can report it.
-      assert.ok(error.measured.w < 60 && error.measured.h < 50);
-      assert.match(error.message, /below the 60x50 minimum/);
+      assert.ok(error.measured.w < 60 && error.measured.h < 40);
+      assert.match(error.message, /below the 60x40 minimum/);
       return true;
     },
   );

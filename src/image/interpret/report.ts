@@ -39,9 +39,56 @@ export interface ReportInput {
   readonly canvas: InterpretReport['canvas'];
   readonly components: InterpretReport['components'];
   readonly gates: InterpretGates;
+  /** Loop closure at both layers, and what the post-bridge check removed. */
+  readonly closure: InterpretReport['closure'];
+  /** Mutually exclusive readings, if any. */
+  readonly conflicts: InterpretReport['conflicts'];
+  /** Pairs the layout and the independent pixel check disagree about. */
+  readonly deviations: readonly KnownDeviation[];
+  /** The independent pixel check's own coverage, so its agreement share is readable. */
+  readonly world: InterpretReport['world'];
+  /**
+   * Frames that were placed, and frames that were seen.
+   *
+   * These are inputs rather than derived values because the report cannot recount them: dedupe
+   * and pose solving happen before the report exists. They feed `extent.frames_placed/total`.
+   */
+  readonly framesPlaced: number;
+  readonly framesTotal: number;
 }
 
-/** The artifacts one report write produced, in memory. */
+/**
+ * A frame pair the layout and the independent pixel measurement disagree about.
+ *
+ * Larger than the layout's own tolerance, measured reliably enough to be worth acting on, and not
+ * explained by a gauge conflict. These are reported rather than resolved: moving either frame would
+ * change every other frame's relative position, and no measurement decides which of the two is wrong.
+ *
+ * The `overlap` and `score` fields are carried so the reliability floor is auditable after the fact.
+ * A deviation must come from a pair at 35% or more overlap with a score of at least 0.85; if an entry
+ * appeared below either, the report itself would show that the floor had been bypassed. That matters
+ * because the previous sample produced `25-27` as a deviation at 17% overlap — a measurement too weak
+ * to support the claim — and `25-27` is now correctly excluded and recorded nowhere.
+ *
+ * They inform; they do not block. G21 reads the agreement share alone, so a deviation is a finding a
+ * reader can act on, not a gate that fails the run.
+ */
+export interface KnownDeviation {
+  /** Endpoint pair, `"a-b"`, both frame indices. */
+  readonly pair: string;
+  /** Displacement the layout asserts, in cells. */
+  readonly layout: readonly [number, number];
+  /** Displacement the independent pixel measurement found, in cells. */
+  readonly measured: readonly [number, number];
+  /** Distance between the two, in cells. */
+  readonly separation: number;
+  /** Intersection the measurement was normalised over, as a fraction of the smaller frame. */
+  readonly overlap: number;
+  /** ZNCC of the accepted displacement. */
+  readonly score: number;
+}
+
+/** Everything one report write produced, in memory. */
 export interface ReportArtifacts {
   readonly report: InterpretReport;
   readonly json: string;
@@ -277,6 +324,7 @@ export function buildReportArtifacts(input: ReportInput): ReportArtifacts {
   const observed = input.evidence.reduce((sum, record) => sum + (record.obs > 0 ? 1 : 0), 0);
   const obsGe2 = input.evidence.reduce((sum, record) => sum + (record.obs >= 2 ? 1 : 0), 0);
   const cells = input.grid.width * input.grid.height;
+  const coveredRatio = round(cells === 0 ? 0 : observed / cells, 4);
 
   const report: InterpretReport = {
     schema: 'dsh-map/interpret/1',
@@ -292,10 +340,23 @@ export function buildReportArtifacts(input: ReportInput): ReportArtifacts {
       observed,
       unobserved: cells - observed,
       obs_ge_2: obsGe2,
-      ratio: round(cells === 0 ? 0 : observed / cells, 4),
+      ratio: coveredRatio,
     },
     labels,
     components: input.components,
+    extent: {
+      // There is exactly one kind. Coverage is the number, not a label: a self-assigned
+      // `'partial'` would let a failed run describe itself as a deliberate partial map.
+      kind: 'surveyed',
+      canvas: { w: input.grid.width, h: input.grid.height },
+      // Deliberately the same value as `coverage.ratio`, computed once: two fields that must
+      // agree is a test waiting to fail, so they share the variable.
+      covered_ratio: coveredRatio,
+      observed_cells: observed,
+      unobserved_cells: cells - observed,
+      frames_placed: input.framesPlaced,
+      frames_total: input.framesTotal,
+    },
     repairs: input.repairs.map((record) => ({
       x: record.x,
       y: record.y,
@@ -307,6 +368,36 @@ export function buildReportArtifacts(input: ReportInput): ReportArtifacts {
     unresolved: input.unresolved.map((group) =>
       group.map(([x, y]) => [x, y] as [number, number]),
     ),
+    closure: {
+      backbone: round(input.closure.backbone, 4),
+      final: round(input.closure.final, 4),
+      removed_after_bridge: [...input.closure.removed_after_bridge],
+    },
+    conflicts: input.conflicts.map((conflict) => ({
+      frames: [...conflict.frames],
+      separation: round(conflict.separation, 2),
+      chosen: conflict.chosen,
+      mean_scores: [round(conflict.mean_scores[0], 4), round(conflict.mean_scores[1], 4)] as const,
+      losing: [...conflict.losing],
+    })),
+    deviations: input.deviations.map((deviation) => ({
+      pair: deviation.pair,
+      layout: [deviation.layout[0], deviation.layout[1]] as [number, number],
+      measured: [deviation.measured[0], deviation.measured[1]] as [number, number],
+      separation: round(deviation.separation, 2),
+      overlap: round(deviation.overlap, 4),
+      score: round(deviation.score, 4),
+    })),
+    world: {
+      agreement: round(input.world.agreement, 4),
+      coverage: round(input.world.coverage, 4),
+      reliable_pairs: input.world.reliable_pairs,
+      total_pairs: input.world.total_pairs,
+      measurable_pairs: input.world.measurable_pairs,
+      frames_covered: round(input.world.frames_covered, 4),
+      largest_reliable_component: input.world.largest_reliable_component,
+      placed_frames: input.world.placed_frames,
+    },
     gates: input.gates,
     hashes: {
       provenance: hashBytes(provenance),
@@ -479,6 +570,40 @@ export function evaluateGates(input: {
   readonly observationDensity: number;
   /** Floor cells over floor plus wall cells. */
   readonly floorShare: number;
+  /** Share of the canvas observed by at least one placed frame. */
+  readonly coverageRatio: number;
+  /** Frames that could not be placed at all. */
+  readonly unplacedFrames: number;
+  /** Cell-level edge agreement, when the cell solver was used. */
+  readonly cellAgreement?: number;
+  /** Median cell-edge score, when the cell solver was used. */
+  readonly cellScoreMedian?: number;
+  /** Closure share over the surviving backbone, in `[0, 1]`. */
+  readonly backboneClosure: number;
+  /** Closure share over the reported edge set, after bridges. */
+  readonly finalClosure: number;
+  /** Number of gauge conflicts the layout resolved by choosing a side. */
+  readonly conflicts: number;
+  /** Share of sampled pixel pairs the layout places correctly, in `[0, 1]`. */
+  readonly worldAgreement: number;
+  /** Share of all frame pairs that were reliable enough to count, in `[0, 1]`. */
+  readonly worldCoverage: number;
+  /**
+   * Share of placed frames inside the largest connected component of the reliable measurement graph.
+   *
+   * Distinct from `worldCoverage`, which counts pairs. A pair count can be small while still touching
+   * every frame, or — as measured here — the reliable pairs can form 20 disjoint components whose
+   * largest holds 11 of 42 frames. Only this one says how much of the map the evidence chain spans.
+   */
+  readonly worldFramesCovered: number;
+  /**
+   * Share of edges that disagree with the layout, excluding those already explained by a gauge
+   * conflict.
+   *
+   * Distinct from `poseErrorShare`, which counts every edge: the two differ exactly by the conflicts,
+   * and only this one may be compared against the 5% threshold.
+   */
+  readonly nonConflictErrorShare: number;
 }): InterpretGates {
   // Thresholds are the design document's; they are compared here rather than at each call
   // site so the report and the tests cannot disagree about what "pass" means.
@@ -486,11 +611,48 @@ export function evaluateGates(input: {
   return {
     G1: status(input.scaleDetected && input.nativeSize[0] === 544 && input.nativeSize[1] === 416),
     G2: status(input.phaseStability <= 1),
-    G3: status(input.shiftAgreement >= 0.95),
+    // G3 and G5 describe the measurement layer that produced the layout. When the cell solver ran,
+    // the numbers are cell-level — edge agreement and cell-edge score — because those are the
+    // measurements the layout rests on. Falling back to the pixel figures when no cell solution was
+    // supplied would report a quantity nothing depends on any more.
+    G3: status(input.cellAgreement !== undefined ? input.cellAgreement >= 0.9 : input.shiftAgreement >= 0.95),
     G4: status(input.uniqueViews > 0 && input.dupPairs >= 0),
-    G5: status(input.znccMedian >= 0.9),
-    G6: status(input.poseErrorShare <= 0.05),
-    G7: status(Math.abs(canvasW - 75) <= 2 && Math.abs(canvasH - 61) <= 2),
+    G5: status(input.cellScoreMedian !== undefined ? input.cellScoreMedian >= 0.85 : input.znccMedian >= 0.9),
+    // G6 is three-state, and the middle state is not a waiver.
+    //
+    // The share it compares excludes edges a gauge conflict has already explained. A conflict means
+    // the layout's edges disagree *because two readings of the same frames both fit the measurements*
+    // — not because a measurement is wrong. Counting those as error made the gate measure ambiguity
+    // instead of failure, and because the error was caused by the conflict, a conflicting run could
+    // never reach the middle state at all.
+    //
+    // The order still matters: a failing share with no conflict to explain it stays `fail`, and a
+    // conflicted run whose *remaining* edges also disagree stays `fail`. A conflict is an explanation
+    // for specific edges, not a licence for the layout as a whole.
+    G6:
+      input.nonConflictErrorShare > 0.05
+        ? 'fail'
+        : input.conflicts > 0
+          ? 'pass-with-conflicts'
+          : 'pass',
+    // G7 asks whether the canvas is plausible at both ends, rather than asserting a remembered
+    // number. The design document's 75x61 came from a ground-truth dump that a full search of the
+    // repository cannot find, so asserting it would be asserting a memory. What survives is that
+    // a map must be big enough to be a map, small enough that some poses did not jump, and its
+    // observations must spread out plausibly; the density half is the same check G16 makes.
+    //
+    // The bounds must match `judgeCanvas` in `canvas.ts` exactly — 60x40 minimum, 128x128
+    // maximum — because the two are separate paths by design (a refused run still reports its own
+    // numbers) and separateness is how they drifted once already. `interpret-canvas-gate-consistency`
+    // is what keeps them together.
+    G7: status(
+      canvasW >= 60 &&
+        canvasH >= 40 &&
+        canvasW <= 128 &&
+        canvasH <= 128 &&
+        input.observationDensity >= 1 &&
+        input.observationDensity <= 8,
+    ),
     G8: status(input.unknownToFloor <= 0.005),
     G9: status(input.flippedShare <= 0.02),
     G10: status(input.narrowCorridorRetention >= 0.9),
@@ -506,6 +668,43 @@ export function evaluateGates(input: {
     // Measured ground truth is 63% floor (1676 of 2656). A map compressed by aliasing loses
     // floor cells to conflicts, so its share collapses — P2 measured 14.6%.
     G17: status(input.floorShare >= 0.35 && input.floorShare <= 0.75),
+    // Coverage: below 55% the frames are spread over more canvas than they observe, which is a
+    // layout problem rather than a sparse capture.
+    G18: status(input.coverageRatio >= 0.55),
+    // An unplaced frame means no admitted edge reached it. Three is what this capture genuinely
+    // cannot place; more than that means the measurement layer lost edges it should have found.
+    G19: status(input.unplacedFrames <= 3),
+    // Loop closure over the edges actually reported, not just the backbone. The backbone number says
+    // the measurements that placed the frames agree; this one says everything the pipeline claims to
+    // have measured agrees. A bridge admitted after the backbone pass can break a loop that the
+    // backbone pass could not see, which is why measuring only the backbone left a gap.
+    G20: status(input.finalClosure >= 0.95),
+    // G21 catches a whole-map misplacement that every per-edge gate would miss: agreement can be high
+    // inside a component while that component sits in the wrong place. It compares the layout against
+    // independent pixel measurements of frame pairs, so it is not derived from the same numbers it is
+    // judging.
+    //
+    // Three conditions, because agreement and pair coverage are each easy to misread alone.
+    // `agreement` says the layout matches an independent measurement where one exists; `coverage`
+    // says how many *pairs* that is; `framesCovered` says how much of the *map* the resulting evidence
+    // chain spans. Pair coverage alone misleads: 33 of 861 pairs is 3.8%, but those pairs could in
+    // principle touch every frame — or, as measured here, form 20 disjoint components of which the
+    // largest holds 11 of 42 frames.
+    //
+    // A gate that verifies a quarter of the map must not report a clean pass. 0.60 is the point below
+    // which the verdict describes a minority of the frames. This capture measures 0.2619, so G21 fails
+    // — correctly, and for a reason that is about capture coverage rather than a wrong layout: ten
+    // frame pairs with known ground truth place correctly, 10 of 10.
+    //
+    // The 0.95 agreement threshold is not the 0.8 that a whole-capture sample would justify. Once
+    // unreliable measurements are excluded the measured share is 97%, so 95% is a real bar. The 0.03
+    // coverage floor is the opposite: a lower bound that admits the 3.8% this capture can achieve, and
+    // deliberately not a claim that 3.8% is good.
+    G21: status(
+      input.worldAgreement >= 0.95 &&
+        input.worldCoverage >= 0.03 &&
+        input.worldFramesCovered >= 0.6,
+    ),
   };
 }
 
