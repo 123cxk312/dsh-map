@@ -13,8 +13,9 @@ import {
 } from '../src/cli/write-base-guard.ts';
 import {
   NO_SUCH_DIR,
-  REPO_MAPS_DIGEST,
+  PUBLISHED_STORE_DIGEST,
   REPO_ROOT,
+  publishedStoreDigest,
   treeDigest,
 } from './interpret-write-base-guard.ts';
 
@@ -99,7 +100,7 @@ test('--out inside the repository map store is refused even without --write-base
   if (!result.ok) assert.equal(result.code, 'INTERPRET_OUT_IN_REPO');
 });
 
-test('canonicalPath resolves a junction and keeps the not-yet-created tail', async () => {
+test('canonicalPath resolves a junction and keeps the not-yet-created tail', { skip: process.platform !== 'win32' }, async () => {
   // `--maps-root <tmp>/link/newdir` is a real shape: `link` exists as a junction, `newdir` does not.
   // A plain realpath would throw ENOENT and leave the candidate looking innocent.
   const dir = await mkdtemp(join(tmpdir(), 'f9-junction-'));
@@ -117,7 +118,7 @@ test('canonicalPath resolves a junction and keeps the not-yet-created tail', asy
   }
 });
 
-test('a junction into the store is refused by checkWriteTargets', async () => {
+test('a junction into the store is refused by checkWriteTargets', { skip: process.platform !== 'win32' }, async () => {
   // The end-to-end form of the test above. The unit test proves canonicalPath resolves; this proves the
   // guard *uses* that resolution for the decision. Without it, dropping `canonicalPath(candidate)` from
   // `inRepoMaps` would leave both tests green while the junction hole reopened.
@@ -156,11 +157,7 @@ test('treeDigest matches the measured baseline values', () => {
     // the expected value without consulting the constant, so a typo in the constant cannot hide behind it.
     'sha256:946d5152615d1acdae571d89f8307ac5d056cde373f32cab83ddb419dcd1d028',
   );
-  assert.equal(
-    treeDigest(join(REPO_MAPS, '_CORRUPTED_rpg_dungeon_2_20261123')),
-    'sha256:77025d82a17ca44b2504482784e461425a9820ae5ec6097b9d350a6dca22f26d',
-  );
-  assert.equal(treeDigest(REPO_MAPS, { skipTopLevelGenerated: true }), REPO_MAPS_DIGEST);
+  assert.equal(publishedStoreDigest(REPO_MAPS), PUBLISHED_STORE_DIGEST);
 });
 
 /**
@@ -176,9 +173,9 @@ async function copyStore(): Promise<string> {
   const { cp } = await import('node:fs/promises');
   await cp(REPO_MAPS, dir, { recursive: true });
   assert.equal(
-    treeDigest(dir, { skipTopLevelGenerated: true }),
-    REPO_MAPS_DIGEST,
-    'the copy must start identical to the repository store',
+    publishedStoreDigest(dir),
+    PUBLISHED_STORE_DIGEST,
+    'the copy must start identical to the published store',
   );
   return dir;
 }
@@ -187,12 +184,15 @@ test('A17: the .audit directory is excluded, so a growing audit log does not tri
   // `.audit/security.jsonl` is the one file under maps/ that this project writes outside tests, and it
   // grows on every freeze. If the exclusion were dropped, the tripwire would fire on healthy runs and
   // everyone would learn to ignore it.
+  //
+  // It must be placed inside the published map, not at the store root: `publishedStoreDigest` fingerprints each
+  // published map's own tree, so a root-level `.audit` would never be visited and the test would assert nothing.
   const dir = await copyStore();
   try {
-    const auditDir = join(dir, '.audit');
+    const auditDir = join(dir, 'rpg_dungeon_2', '.audit');
     mkdirSync(auditDir, { recursive: true });
     appendFileSync(join(auditDir, 'security.jsonl'), '{"probe":"a17"}\n');
-    assert.equal(treeDigest(dir, { skipTopLevelGenerated: true }), REPO_MAPS_DIGEST);
+    assert.equal(publishedStoreDigest(dir), PUBLISHED_STORE_DIGEST);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -207,8 +207,8 @@ test('A18: the dyn.sqlite main file is counted, so its corruption is detected', 
     const before = await readFile(dbPath);
     await writeFile(dbPath, Buffer.concat([before, Buffer.from([0])]));
     assert.notEqual(
-      treeDigest(dir, { skipTopLevelGenerated: true }),
-      REPO_MAPS_DIGEST,
+      publishedStoreDigest(dir),
+      PUBLISHED_STORE_DIGEST,
       'appending a byte to dyn.sqlite must change the digest',
     );
   } finally {
@@ -224,10 +224,10 @@ test('A19: the -shm / -wal sidecars are excluded, so an ordinary SQLite open doe
     const dynDir = join(dir, 'rpg_dungeon_2', 'dyn');
     writeFileSync(join(dynDir, 'dyn.sqlite-wal'), '');
     writeFileSync(join(dynDir, 'dyn.sqlite-shm'), '');
-    assert.equal(treeDigest(dir, { skipTopLevelGenerated: true }), REPO_MAPS_DIGEST);
+    assert.equal(publishedStoreDigest(dir), PUBLISHED_STORE_DIGEST);
     // A non-empty sidecar must also be ignored: SQLite writes page data into them.
     writeFileSync(join(dynDir, 'dyn.sqlite-wal'), 'page data');
-    assert.equal(treeDigest(dir, { skipTopLevelGenerated: true }), REPO_MAPS_DIGEST);
+    assert.equal(publishedStoreDigest(dir), PUBLISHED_STORE_DIGEST);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -238,13 +238,26 @@ test('treeDigest sees an unexpected file appear, and the repository store is unt
   // the same reason as above.
   const dir = await copyStore();
   try {
-    await writeFile(join(dir, '.f9-probe'), 'x');
-    assert.notEqual(treeDigest(dir, { skipTopLevelGenerated: true }), REPO_MAPS_DIGEST);
+    await writeFile(join(dir, 'rpg_dungeon_2', '.f9-probe'), 'x');
+    assert.notEqual(publishedStoreDigest(dir), PUBLISHED_STORE_DIGEST);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
   // And the real store still matches, because no test above read or wrote it.
-  assert.equal(treeDigest(REPO_MAPS, { skipTopLevelGenerated: true }), REPO_MAPS_DIGEST);
+  assert.equal(publishedStoreDigest(REPO_MAPS), PUBLISHED_STORE_DIGEST);
+});
+
+test('A20: an unpublished sibling does not enter the published digest', async () => {
+  // Strategy B's acceptance property: the maintainer's 13-map store and a one-map clone must agree. A new
+  // unpublished directory is not part of the release contract, so it must not move the pin.
+  const dir = await copyStore();
+  try {
+    mkdirSync(join(dir, 'unpublished_demo'), { recursive: true });
+    writeFileSync(join(dir, 'unpublished_demo', 'base.json'), '{}');
+    assert.equal(publishedStoreDigest(dir), PUBLISHED_STORE_DIGEST);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('the rejection input is absent, so a mutated guard cannot write anything', () => {

@@ -26,13 +26,6 @@ export const REAL_AVAILABLE = existsSync(REAL_DIR);
 export const NO_SUCH_DIR = join(tmpdir(), 'mapforge-no-such-captures');
 
 /**
- * Measured 2026-11-24 with the C policy (§0.2).
- *
- * Unchanged by the 2026-11-29 `finalize --all` run: that pass regenerated `validation.json` for the registered
- * maps. This directory is not registered, so its bytes — and therefore this digest — are the same as before.
- */
-export const CORRUPTED_DIGEST = 'sha256:77025d82a17ca44b2504482784e461425a9820ae5ec6097b9d350a6dca22f26d';
-/**
  * Measured 2026-11-29 with the C policy (§0.2).
  *
  * Re-measured because `finalize --all` regenerated this map's `validation.json`, moving it from
@@ -40,14 +33,24 @@ export const CORRUPTED_DIGEST = 'sha256:77025d82a17ca44b2504482784e461425a9820ae
  * untouched, which is why `verify-map` still reports the same content hash for every directory.
  */
 export const RPG_DUNGEON_2_DIGEST = 'sha256:946d5152615d1acdae571d89f8307ac5d056cde373f32cab83ddb419dcd1d028';
+
 /**
- * Measured 2026-11-29 with the C policy (§0.2); 13 maps.
+ * The maps that are actually published in this repository.
  *
- * Re-measured for the same reason as {@link RPG_DUNGEON_2_DIGEST}: `finalize --all` rewrote every registered
- * map's `validation.json` from `validation/1` to `validation/2`. The base content did not move — the digests
- * that did change changed only because those files are part of the tree.
+ * `maps/` is gitignored and only this directory is added with `git add -f`. Keep this list in sync
+ * with `git ls-files maps`: `publishedStoreDigest()` is the tripwire that notices when it is not.
  */
-export const REPO_MAPS_DIGEST = 'sha256:4847f00243b4a0afa8dc2feb9fd6101a3452b89c7b467670bc0fb1179928a06e';
+export const PUBLISHED_MAPS = ['rpg_dungeon_2'] as const;
+
+/**
+ * `sha256` over the sorted `<id>:<treeDigest(join(root, id))>` lines for {@link PUBLISHED_MAPS}.
+ *
+ * Measured 2026-11-29: `rpg_dungeon_2` alone. The value is identical in the maintainer's 13-map
+ * store and in a one-map clone, because unpublished directories never enter the line set. A PR
+ * that corrupts the published map changes its `treeDigest` and therefore this value.
+ */
+export const PUBLISHED_STORE_DIGEST =
+  'sha256:17117346af22b10706c15454a36d86951fc0dd8e0322891432819fee850f9d0c';
 
 /** Options for {@link treeDigest}. */
 export interface TreeDigestOptions {
@@ -93,6 +96,14 @@ export function treeDigest(root: string, options: TreeDigestOptions = {}): strin
   };
   walk(root);
   lines.sort();
+  return 'sha256:' + createHash('sha256').update(lines.join('\n')).digest('hex');
+}
+
+/** Digest of the published subset, independent of any unpublished map directory. */
+export function publishedStoreDigest(root: string): string {
+  const lines = [...PUBLISHED_MAPS]
+    .sort()
+    .map((id) => `${id}:${treeDigest(join(root, id))}`);
   return 'sha256:' + createHash('sha256').update(lines.join('\n')).digest('hex');
 }
 

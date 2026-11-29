@@ -6,11 +6,12 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   NO_SUCH_DIR,
+  PUBLISHED_STORE_DIGEST,
   REAL_AVAILABLE,
   REAL_DIR,
-  REPO_MAPS_DIGEST,
   REPO_ROOT,
   listFiles,
+  publishedStoreDigest,
   runWriteBase,
   treeDigest,
   writeBaseSandbox,
@@ -218,8 +219,8 @@ test('emitting the same id twice is refused, and the first map is untouched', { 
   }
 });
 
-test('the repository store digest is unchanged after the whole file', () => {
-  assert.equal(treeDigest(REPO_MAPS, { skipTopLevelGenerated: true }), REPO_MAPS_DIGEST);
+test('the published store digest is unchanged after the whole file', () => {
+  assert.equal(publishedStoreDigest(REPO_MAPS), PUBLISHED_STORE_DIGEST);
 });
 
 test('the CLI does not reload frames for --write-base', async () => {

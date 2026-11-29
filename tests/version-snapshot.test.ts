@@ -7,7 +7,7 @@ import { MapAdminActions } from '../src/host/admin-actions.ts';
 import { MapStore } from '../src/map/store.ts';
 import { contentHash, HASH_PROFILE } from '../src/map/hash.ts';
 import { fixture, cleanup, tempDir, writePassingValidation } from './helpers.ts';
-import { CORRUPTED_DIGEST, REPO_MAPS_DIGEST, RPG_DUNGEON_2_DIGEST, treeDigest } from './interpret-write-base-guard.ts';
+import { PUBLISHED_STORE_DIGEST, RPG_DUNGEON_2_DIGEST, publishedStoreDigest, treeDigest } from './interpret-write-base-guard.ts';
 
 /**
  * A map with three layers, so a rollback that forgets to pass them back is visible.
@@ -246,10 +246,9 @@ test('T7: retention keeps the newest five snapshots', async () => {
   }
 });
 
-test('T8: the repository digests are unaffected', () => {
-  assert.equal(treeDigest('maps', { skipTopLevelGenerated: true }), REPO_MAPS_DIGEST);
+test('T8: the published store digests are unaffected', () => {
+  assert.equal(publishedStoreDigest('maps'), PUBLISHED_STORE_DIGEST);
   assert.equal(treeDigest('maps/rpg_dungeon_2'), RPG_DUNGEON_2_DIGEST);
-  assert.equal(treeDigest('maps/_CORRUPTED_rpg_dungeon_2_20261123'), CORRUPTED_DIGEST);
 });
 
 test('T9: snapshot file names are hex, never hashes with a colon', async () => {

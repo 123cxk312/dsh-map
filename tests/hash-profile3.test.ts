@@ -12,6 +12,7 @@ import {
   LEGACY_HASH_PROFILE,
 } from '../src/map/hash.ts';
 import { MapStore } from '../src/map/store.ts';
+import { PUBLISHED_MAPS } from './interpret-write-base-guard.ts';
 
 /** Pins are all for `id: 'hash_pin'`; the id participates in the hash, so changing it re-derives them. */
 const PIN = {
@@ -54,11 +55,14 @@ test('hashBase defaults are byte-identical to contentHash at the default profile
 
 test('every shipped map still matches hashBase with its own declared profile', async () => {
   // The default argument has to stay `/2`: if `stripAudit` leaked into it, this is the check that notices,
-  // because the 13 real maps are all `/2` and carry 505 audit blocks between them.
+  // because the shipped maps are all `/2` and carry audit blocks between them.
   const store = new MapStore('maps');
   const listed = await store.listWithStatus();
   assert.equal(listed.degraded, false);
-  assert.equal(listed.maps.length, 13);
+  // Every published map must be listed. The count is deliberately not pinned: the maintainer's store holds more
+  // maps than a clone does, and "exactly N directories" is not a property of a published repository.
+  const ids = new Set(listed.maps.map((summary) => summary.id));
+  for (const id of PUBLISHED_MAPS) assert.ok(ids.has(id), `${id} must be listed`);
   for (const summary of listed.maps) {
     const loaded = await store.load(summary.id);
     const layers = {
