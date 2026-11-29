@@ -12,9 +12,8 @@ exports/
 audit.jsonl
 .audit/
 maps/.audit/
-# Local screenshot material: kept for manual experiments, not shipped.
-test-resources/*
-!test-resources/README.md
+# Local screenshot material: kept for manual experiments, never shipped.
+test-resources/
 
 # F9: repository maps/ digest snapshot written by tests/global-setup.ts
 .test-repo-maps-before

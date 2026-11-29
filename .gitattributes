@@ -1,0 +1,40 @@
+# Checkout every text file with LF, independent of core.autocrlf. The map store and
+# code_hash are byte-exact: a CRLF checkout changes digests on Windows.
+* text=auto eol=lf
+
+*.ts    text eol=lf
+*.mts   text eol=lf
+*.cts   text eol=lf
+*.mjs   text eol=lf
+*.cjs   text eol=lf
+*.js    text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.svg   text eol=lf
+*.csv   text eol=lf
+*.tmx   text eol=lf
+*.ldtk  text eol=lf
+*.txt   text eol=lf
+
+# Map store: these JSON files feed content/files/tree digests. Keep them LF.
+maps/mapset.json         text eol=lf
+maps/**/base.json        text eol=lf
+maps/**/meta.json        text eol=lf
+maps/**/visual.json      text eol=lf
+maps/**/validation.json  text eol=lf
+maps/**/state.json       text eol=lf
+maps/**/backend.json     text eol=lf
+maps/**/README.md        text eol=lf
+maps/**/*.svg            text eol=lf
+
+# Opaque bytes: no conversion, no diff.
+*.bin      binary
+*.rle      binary
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.gif      binary
+*.webp     binary
+*.sqlite*  binary
