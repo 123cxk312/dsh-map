@@ -350,3 +350,50 @@ test('audit records denials without leaking absolute paths', async () => {
     await cleanup(dir);
   }
 });
+
+/**
+ * End-to-end: the shipped deny list is what `SafeFs` actually consults.
+ *
+ * The policy test proves the patterns match; this proves the filesystem layer uses them, which is the only
+ * claim that matters for a store that could otherwise resolve into `.git` or `node_modules`.
+ */
+test('the shipped deny list is enforced through SafeFs', async (t) => {
+  const dir = await tempDir();
+  try {
+    const workspace = join(dir, 'workspace');
+    await mkdir(join(workspace, '.git'), { recursive: true });
+    await mkdir(join(workspace, 'node_modules', 'pkg'), { recursive: true });
+    await writeFile(join(workspace, '.git', 'config'), 'secret');
+    await writeFile(join(workspace, 'node_modules', 'pkg', 'index.js'), 'module');
+    await writeFile(join(workspace, 'saveFile.ts'), 'export const saveFile = 1;');
+
+    const fs = new SafeFs({
+      policy: new PathPolicy({
+        roots: [{ path: workspace, read: true, write: true, label: 'workspace' }],
+        deny: DEFAULT_DENY_PATTERNS,
+      }),
+      limits: DEFAULT_SECURITY_LIMITS,
+      mode: 'strict',
+    });
+
+    for (const relative of ['.git/config', 'node_modules/pkg/index.js']) {
+      await assert.rejects(
+        () => fs.readText({ path: join(workspace, relative), mode: 'read', purpose: 'map' }),
+        (error: unknown) => {
+          assert.ok(error instanceof FsDeniedError, `${relative} must be denied by the filesystem layer`);
+          assert.equal(error.code, 'FS_SECRET_DENIED');
+          return true;
+        },
+      );
+    }
+
+    // And the relaxation holds at this layer too: a source file named after saves is readable.
+    assert.equal(
+      await fs.readText({ path: join(workspace, 'saveFile.ts'), mode: 'read', purpose: 'map' }),
+      'export const saveFile = 1;',
+    );
+  } finally {
+    await cleanup(dir);
+    void t;
+  }
+});

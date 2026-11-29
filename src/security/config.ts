@@ -5,6 +5,7 @@ import type { ApprovalBridge } from './approval.ts';
 import { DEFAULT_SECURITY_LIMITS } from './limits.ts';
 import { PathPolicy } from './policy.ts';
 import { SafeFs } from './safe-fs.ts';
+import type { SyncHooks } from './safe-fs.ts';
 import type { AuditConfig, RootGrant, SecurityConfig, SecurityLimits } from './types.ts';
 import { SECURITY_AUDIT_DIR } from './types.ts';
 
@@ -18,11 +19,22 @@ export const DEFAULT_DENY_PATTERNS: readonly string[] = [
   '**/*.key',
   '**/*.p12',
   '**/*.sav',
-  '**/save*',
+  // Save files, narrowed to the shapes a game save actually takes. The previous `**/save*` also denied
+  // `save.ts` and `saveFile.ts` — source files this project has to be able to read. The cost is that
+  // `saveFile.ts`-style names are no longer guarded; that is the one deliberate relaxation here.
+  '**/save',
+  '**/save.json',
+  '**/save_*.json',
   '**/saves/**',
   '**/*.dpapi',
   '**/secrets.dpapi',
   '**/.audit/**',
+  // A repository and its dependencies are never map data. Both forms are needed: `**/.git/**` matches the
+  // contents, while the bare `**/.git` matches the directory itself, which `readdir`/`remove` address.
+  '**/.git/**',
+  '**/.git',
+  '**/node_modules/**',
+  '**/node_modules',
   '**/id_rsa',
   '**/id_ed25519',
   '**/.npmrc',
@@ -81,18 +93,26 @@ export function resolveSecurityConfig(input: SecurityConfigInput): SecurityConfi
 export interface CreateSafeFsOptions {
   readonly approval?: ApprovalBridge;
   readonly audit?: AuditSink;
+  /** Defaults to `'fsync'`; see {@link SafeFsOptions.durability}. */
+  readonly durability?: 'fsync' | 'none';
+  /** Test seam for observing flush order; see {@link SafeFsOptions.sync}. */
+  readonly sync?: SyncHooks;
 }
 
 /** Library/test default: workspace read/write, config read-only, audit disabled. */
 export function createDefaultSafeFs(
   storeRoot: string,
-  options: { audit?: boolean } = {},
+  options: { audit?: boolean; durability?: 'fsync' | 'none'; sync?: SyncHooks } = {},
 ): SafeFs {
   return createSafeFs(
     resolveSecurityConfig({
       storeRoot,
       audit: { enabled: options.audit ?? false },
     }),
+    {
+      ...(options.durability === undefined ? {} : { durability: options.durability }),
+      ...(options.sync === undefined ? {} : { sync: options.sync }),
+    },
   );
 }
 
@@ -120,5 +140,7 @@ export function createSafeFs(
     mode: config.mode,
     ...(audit === undefined ? {} : { audit }),
     ...(options.approval === undefined ? {} : { approval: options.approval }),
+    ...(options.durability === undefined ? {} : { durability: options.durability }),
+    ...(options.sync === undefined ? {} : { sync: options.sync }),
   });
 }

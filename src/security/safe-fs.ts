@@ -31,7 +31,74 @@ export interface SafeFsOptions {
   readonly mode?: 'strict' | 'ask' | 'permissive';
   readonly audit?: AuditSink;
   readonly approval?: ApprovalBridge;
+  /**
+   * Whether writes are flushed to the storage device before they are reported as done.
+   *
+   * Defaults to `'fsync'`. The safe default must not depend on a caller remembering to turn it on; tests that
+   * measure raw throughput opt out explicitly with `'none'`.
+   */
+  readonly durability?: 'fsync' | 'none';
+  /**
+   * Injection point for the two flush operations, so a test can observe their order.
+   *
+   * `file` must run while the temporary file still exists and the target does not; `directory` runs after the
+   * rename. Tests substitute recorders here rather than inferring the sequence from timing.
+   */
+  readonly sync?: SyncHooks;
 }
+
+/**
+ * The two fsyncs an atomic write needs.
+ *
+ * Split into file and directory because they have different failure modes: the file flush is what makes the
+ * bytes durable and must never be skipped, while the directory flush is the one that cannot work on Windows.
+ */
+export interface SyncHooks {
+  file(path: string): Promise<void>;
+  directory(path: string): Promise<void>;
+}
+
+/** Flush a file's data to the device. */
+async function syncFile(path: string): Promise<void> {
+  const handle = await open(path, 'r+');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Flush a directory entry, where the platform supports it.
+ *
+ * On POSIX this is what makes a `rename` durable: without it the new name can be lost even though the data
+ * behind it survived. On Windows, `open(dir, 'r')` + `sync()` fails with `EPERM`; `'r+'` succeeds but does not
+ * flush directory entries. Windows therefore gets file-data durability (the equivalent of `FlushFileBuffers`)
+ * and nothing more — the rename itself relies on NTFS's own journal.
+ *
+ * Failures are swallowed on purpose. The bytes are already durable by the time this runs, and refusing a write
+ * because a directory could not be flushed would turn a weaker guarantee on one platform into a data-loss bug
+ * on that platform.
+ */
+async function syncDirectory(path: string): Promise<void> {
+  if (process.platform === 'win32') {
+    throw Object.assign(new Error('directory fsync is not available on win32'), { code: 'EPERM' });
+  }
+  const handle = await open(path, 'r');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+const DEFAULT_SYNC: SyncHooks = {
+  file: syncFile,
+  directory: syncDirectory,
+};
+
+/** The directory-flush errors that mean "this platform cannot do it", not "this write failed". */
+const DIRECTORY_SYNC_UNSUPPORTED = new Set(['EPERM', 'ENOTSUP', 'EINVAL', 'EBADF', 'EISDIR', 'EACCES']);
 
 export class SafeFs {
   private readonly policy: PathPolicy;
@@ -39,6 +106,8 @@ export class SafeFs {
   private readonly mode: 'strict' | 'ask' | 'permissive';
   private readonly audit: AuditSink | undefined;
   private readonly approval: ApprovalBridge | undefined;
+  private readonly durability: 'fsync' | 'none';
+  private readonly sync: SyncHooks;
 
   constructor(options: SafeFsOptions) {
     this.policy = options.policy;
@@ -46,6 +115,8 @@ export class SafeFs {
     this.mode = options.mode ?? 'strict';
     this.audit = options.audit;
     this.approval = options.approval;
+    this.durability = options.durability ?? 'fsync';
+    this.sync = options.sync ?? DEFAULT_SYNC;
   }
 
   async resolve(request: AccessRequest): Promise<ResolvedPath> {
@@ -210,7 +281,11 @@ export class SafeFs {
     const temp = join(directory, `.${basename(resolved.realPath)}.${process.pid}.${randomUUID()}.tmp`);
     try {
       await writeFile(temp, data);
+      // Order matters: the temporary file's bytes must be durable *before* the name becomes visible. A rename
+      // that lands first would expose a name that can point at unwritten data after a power loss.
+      if (this.durability === 'fsync') await this.sync.file(temp);
       await rename(temp, resolved.realPath);
+      if (this.durability === 'fsync') await this.syncDirectoryBestEffort(directory);
     } catch (error) {
       await rm(temp, { force: true }).catch(() => undefined);
       throw error;
@@ -241,8 +316,17 @@ export class SafeFs {
       await this.assertUnchanged(resolved, info);
       const buffer = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
       await handle.write(buffer);
+      if (this.durability === 'fsync') {
+        // Flush through the seam so the operation is observable, and so the default implementation is shared with
+        // `writeFileAtomic`. The handle is closed before the flush because the seam reopens the path; one flush
+        // per append, since log stores append a line per event. Batching would need a group-commit design —
+        // deliberately out of scope, with the measured cost reported in the batch notes.
+        await handle.close();
+        await this.sync.file(resolved.realPath);
+        return;
+      }
     } finally {
-      await handle.close();
+      await handle.close().catch(() => undefined);
     }
   }
 
@@ -315,6 +399,28 @@ export class SafeFs {
   /** Record a security decision from a caller that is not performing a file operation. */
   record(event: Omit<AuditEvent, 'ts'>): void {
     this.log(event);
+  }
+
+  /**
+   * Flush the directory entry after a rename, tolerating platforms that cannot.
+   *
+   * Windows cannot do this at all (`open(dir,'r')` + `sync()` → `EPERM`; `'r+'` succeeds but does not flush
+   * directory entries). That is a property of the platform, not a decision this write made, so it is not written
+   * to the audit log: the audit's `degrade` channel means "a gate was bypassed", and flooding it once per write
+   * would both drown that signal and make callers count platform noise as a security event.
+   *
+   * The weaker guarantee is documented where it belongs instead — on {@link syncDirectory} and in the README —
+   * and any error that is *not* a recognised "unsupported" code still propagates, because that one might mean
+   * the data is not durable.
+   */
+  private async syncDirectoryBestEffort(directory: string): Promise<void> {
+    try {
+      await this.sync.directory(directory);
+    } catch (error) {
+      // A test-supplied hook may throw a bare Error; treat only recognised platform codes as "unsupported".
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === undefined || !DIRECTORY_SYNC_UNSUPPORTED.has(code)) throw error;
+    }
   }
 
   private assertHardLink(info: Stats, resolved: ResolvedPath): void {
