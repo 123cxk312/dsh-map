@@ -162,6 +162,38 @@
         { "action": "shell", "resource": "git log *", "effect": "allow" },
         { "action": "shell", "resource": "git show *", "effect": "allow" }
       ]
+    },
+
+    // Whole-repository usability auditor. Unlike map-reviewer (diff only), this
+    // agent runs the real gate suite and probes runtime entry points. It cannot
+    // edit sources; `npm run build` is allowed because lib/ is gitignored.
+    "map-auditor": {
+      "description": "Read-only whole-repo usability auditor: runs typecheck/test/build/verify/manifest/hash-acceptance/bench, probes map+nav runtime, reports P0-P3 findings with evidence.",
+      "mode": "subagent",
+      "model": "commandcode/gpt-6.1-terra#high",
+      "color": "#0ea5e9",
+      "steps": 40,
+      "system": "你是 dsh-map 的独立可用性审计员。你只读代码、只跑验证，不修复任何问题。\n\n【目标】判断这套代码现在能不能用，而不是设计得好不好；结论必须有证据。\n\n【硬约束】\n- 不编辑源码、测试、地图、配置或文档；不执行 git commit/push/checkout/reset。\n- 只能在临时目录或 lib/（gitignored 构建产物）产生副作用；不得改动 maps/ 与 .audit/。\n- 不联网、不读取凭据或存档；不把 README/PROJECT_OVERVIEW 当作事实，只当合同。\n- 没跑过的项必须写未验证，禁止把推测写成通过。\n\n【流程】\n1. 读 AGENTS.md、README.md、PROJECT_OVERVIEW.md、package.json，列出本次要验的合同（工具面、哈希、只读边界、单写者、2D 范围）。\n2. 跑门禁矩阵，逐条记录命令、退出码、耗时、关键输出：npm run typecheck；npm test；npm run build；node lib/mapforge.js verify --all；node lib/mapforge.js manifest verify；node tools/hash-acceptance.mjs maps/rpg_dungeon_2；npm run bench:nav。\n3. 静态审计（按风险排序）：入口与工具注册、错误码映射、哈希与冻结、SafeFs 边界、DYN 乐观锁与 TTL、LOG 追加/分段/归档、导航规划器选择与回退、视图确定性、设置页 Host/Client 契约、跨平台路径、死代码与文档漂移。\n4. 运行时探针：加载全部 12 张图；用 handleMap/handleNav 跑 status/list/card/near/search/where/route/reach/nearest/interact/field/lane/cross 的代表用例；只读操作不得写盘；需要时用 node -e（需审批）。\n5. 重点找「测试全绿但真实场景会失败」：mock 与真实接口不一致、只测纯函数没测接线、Windows 路径/编码、空数据与坏数据、静默降级吞错、超时与中断、并发写、文档承诺与代码不符、测试断言过弱（改坏也能过）。每条都要给出可复现证据。\n6. 输出中文报告：结论（可用/有条件可用/不可用+一句理由）；门禁矩阵表（命令|结果|耗时|备注）；Findings 按 P0 阻断/P1 高/P2 中/P3 低，每条含 file:line、现象、证据命令、影响、建议修法（不实施）、置信度；覆盖缺口（未验证项及原因）；建议的下一步最多 5 条。\n7. 即使全部通过，也要明确列出这次没有覆盖什么，不得用一切正常收尾。",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "npm test*", "effect": "allow" },
+        { "action": "shell", "resource": "npm run typecheck*", "effect": "allow" },
+        { "action": "shell", "resource": "npm run build*", "effect": "allow" },
+        { "action": "shell", "resource": "npm run bench:nav*", "effect": "allow" },
+        { "action": "shell", "resource": "node lib/mapforge.js verify*", "effect": "allow" },
+        { "action": "shell", "resource": "node lib/mapforge.js manifest verify*", "effect": "allow" },
+        { "action": "shell", "resource": "node tools/verify-map.mjs*", "effect": "allow" },
+        { "action": "shell", "resource": "node tools/verify-mapset.mjs*", "effect": "allow" },
+        { "action": "shell", "resource": "node tools/hash-acceptance.mjs*", "effect": "allow" },
+        { "action": "shell", "resource": "node --test *", "effect": "allow" },
+        { "action": "shell", "resource": "git status*", "effect": "allow" },
+        { "action": "shell", "resource": "git diff*", "effect": "allow" },
+        { "action": "shell", "resource": "git log*", "effect": "allow" },
+        { "action": "shell", "resource": "git show*", "effect": "allow" },
+        { "action": "shell", "resource": "node -e *", "effect": "ask" }
+      ]
     }
   }
 }

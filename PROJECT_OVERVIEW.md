@@ -118,6 +118,11 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 
 ## 7. 已知限制
 
+- **G21 只验证了地图的约四分之一，因此判 fail 而不是 pass**：G21 用独立像素测量裁决布局，但可靠测量的前提是 `overlap ≥ 35% 且 score ≥ 0.85`。实测 861 对里只有 33 对达标（3.8%），而这 33 对在空间上碎成 **23 个互不相连的分量**——最大的一簇只有 **11 帧**，占已放置 42 帧的 **26%**。`agreement = 96.97%` 说的是「这 11 帧内部的相对位置是对的」，不是「全图都对」。其余 31 帧的相互位置从未被独立测量验证，只由格子级边与闭环一致性支撑。G21 的三个条件（`agreement ≥ 0.95` / `coverage ≥ 0.03` / `framesCovered ≥ 0.60`）中，`framesCovered` 当前为 0.2619，所以 G21 fail。**这个 fail 反映的是采集覆盖不足，不是布局错误**（10 对已知真值的帧对，布局 10/10 正确）。提高 `framesCovered` 的唯一途径是补采更多相互重叠的帧，或接受更低的独立验证率。`interpret.json` 的 `world` 块给出 `agreement` / `coverage` / `reliable_pairs` / `total_pairs` / `measurable_pairs` / `frames_covered` / `largest_reliable_component` / `placed_frames`，读报告时不得只看 agreement。
+- **帧覆盖只能按最大连通分量算，不能按「被任一条可靠边触及」算**：后者在真实数据上是 28/42 = 66.7%（会通过 60% 门槛），但它把「只和一个邻居比对过」的帧也算作已覆盖。可靠图碎成 23 个分量时，分量之间的相对位置完全没有被独立验证；G21 的设计目的是抓整体错位，所以采用最大连通分量（11/42 = 26%）。另外 `framesCovered` 的分母是**已放置帧**（42），不是全部帧（44）——两个未放置帧已由 G19 单独约束，重复计入会低估覆盖率。
+- **可靠测量的门槛是测量可信度，不是答案过滤**：帧对必须 overlap ≥ 35% 且 ZNCC ≥ 0.85 才计入一致率，门槛只看测量质量、不看布局是否吻合。低于门槛的帧对既不判对也不判错，直接不计入分母（区别于「测了但判错」）。`interpret.json` 的 `deviations` 里每条都带 `overlap` / `score`，可据此复核这条规则没有被绕过。
+- **`deviations` 是告知项，不参与 G21 判定**：记录布局与像素测量分歧超过 1 格、且测量本身可靠的帧对。移动任一帧都会改变其他所有帧的相对位置，而没有测量能判定哪一端错，因此只报告不修正。G21 只读 `worldAgreement` / `worldCoverage` / `worldFramesCovered`，deviations 非空不会影响 G21。
+- **G21 fail 后地图不能 freeze**：本轮未实现任何放行机制，只记录三条出路——① 补采更多相互重叠的帧（唯一能真正提高独立验证率的办法）；② 把 `min_overlap` 降到 0.25（最大分量升到 33/42 = 79%，但 agreement 掉到 82.8%，G21 仍 fail，故不可行）；③ 接受并记录，emitBase 时把 `frames_covered = 0.2619` 写进 `base.ext.interpret`，freeze 走 `--allow-limited-coverage` 显式放行并写审计。
 - LOG 按段保留，已支持 `log retention`（先按天归档，再按字节上限删除）、`log privacy`、`log days`、`log archive`、`log summaries`；摘要压缩已落地为「日归档 + 每日摘要」，30 天/5GB 保留策略可在 `log retention` 中配置。
 - DYN 自动提升规则未实现；当前只有显式 `dyn candidates/promote/demote`。
 - M6 核心视角层、Map Card V2 与单文件 HTML viewer 已完成，六种视图（含 `grid_fp` / `point_click`）齐备；默认 `preview` 仍是原 visual 合成，只有显式 `--view` 走 frame 渲染。
