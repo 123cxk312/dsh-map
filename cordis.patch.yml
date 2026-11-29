@@ -2,4 +2,4 @@
     - id: dsh-map
       name: dsh-map
       config:
-        defaultMap: smb1_1_1
+        defaultMap: rpg_dungeon_2
