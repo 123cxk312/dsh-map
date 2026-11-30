@@ -178,7 +178,7 @@ maps/<map_id>/
 - `meta.files` 记录所有交付文件的 SHA-256；`visual.*` 也在其中。`mapforge verify <id> --files` 或 `node tools/verify-map.mjs maps/<id>` 可逐文件校验。
 - Phase 4 验收：`npm run build` 后运行 `node tools/hash-acceptance.mjs maps/<id>`，断言“删除 5 键 vs 设为 null”同 hash、confidence/source/author/version/name/ext 不变 hash、内容变更必变 hash，并跑 `verify`。
 - 完整可复制规范同时写入每张地图的 `README.md` 和 `validation.json` 的 `hash_spec` 字段。
-- `draft`：可反复保存，版本号递增；content hash 不随版本/名称/元数据变化。
+- `draft`：可反复保存；版本号只在 content hash 或可观察文件集变化时递增（内容完全相同的一次保存不升版）；content hash 不随版本/名称/元数据变化。
 - `completed`：写入 `freeze_hash`；之后 `save` 返回 `BASE_FROZEN`；内容或视觉语义被篡改时加载返回 `FREEZE_HASH_MISMATCH`；逐文件篡改由 `verify` 报告 `FILES_HASH_MISMATCH` / `FILE_MISSING`。
 - `completed` 不可通过手改 `base.json` 降级回 `draft`。旧 profile `dsh-map/hash/1` 仍可读取；`mapforge rehash <id>|--all` 升级到 v2。
 - **冻结前置**：`freeze` 会先读 `validation.json`——缺失报 `VALIDATION_MISSING`、`map_id`/content hash/`code_hash` 不符报 `VALIDATION_STALE`、`summary.fail > 0` 报 `VALIDATION_FAILED`，错误都带 `Next:` 提示。`code_hash` 是 `validation-report.ts`/`coord.ts`/`validate.ts` 的哈希，构建期由 `build.mjs` 注入；校验器改过之后旧报告即失效。`unmeasured` 不阻断（多数地图都有未采集证据的检查）。
@@ -604,9 +604,9 @@ Host 侧暴露为 Typert Remote 命名空间 `mapAdmin`，走**显式 strict 注
 
 导入是两段式：`planImport` 只解析源文件、在内存里构建候选地图并登记 15 分钟、单次使用的票据，**不写地图目录**（截图的网格、校准、hash 都是内存中的候选）；`commitImport` 重新解析后写入。路径永远相对已批准的输入 root，由 `SafeFs` 做边界检查。
 
-计划里给出的 hash 是**新图**的 content hash（与 `commitImport` 写入的 draft 一致）；它不是「覆盖已有地图后的版本号」——重新导入已存在的 `map_id` 会创建新版本，版本号递增而 content hash 只取决于内容。
+计划里给出的 hash 是**新图**的 content hash（与 `commitImport` 写入的 draft 一致）；它不是「覆盖已有地图后的版本号」——重新导入已存在的 `map_id` 时，内容变化才会生成更高版本；内容与当前 draft 完全一致时版本号不变，content hash 只取决于内容。
 
-回滚是诚实的：BASE 版本不可原地修改，而当前格式没有版本快照存储，所以 `rollback` 在目标哈希不等于当前版本时返回 `restored:false` 并说明原因。UI 把「冻结当前版本」作为真正可用的动作。
+回滚由版本快照支撑：`save` 在内容变化、写入新版本**之前**，把旧版本存到 `versions/<hash-hex>.json` 连同同名 `chunks/`（每图保留最新 5 份）；`rollback` 用快照恢复成一个新版本，并把来源记进 `meta.parent_version`。它有三条诚实的拒绝：地图已 `completed`（冻结后不可替换）、目标哈希等于当前版本、或该哈希没有快照（快照功能上线前的版本没有副本）。
 
 ```powershell
 # 验证 Host 是否真的暴露了端点（无需浏览器）

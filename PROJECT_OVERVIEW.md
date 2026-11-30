@@ -113,7 +113,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 设置页是 DOM-only：React 只作为宿主提供的组件外壳（`useRef` + `useEffect` 挂载 DOM 树），页面本身不建 React 组件树。
 - **样式只能读宿主主题变量**（`--dsw-alias-*` / `--dsw-static-*`），不得硬编码深浅色；主题自带 `body[data-ds-dark-theme]` 覆盖，跟随而不自行判断。
 - loader 行必须是裸包名 `dsh-map`：DSH 只对裸包名扫描 `dsh.client`，写成 `dsh-map/plugin` 会让浏览器半侧静默不加载。
-- 回滚不假装：BASE 不可原地修改且目前无版本快照，目标哈希不等于当前版本时返回 `restored:false` 并给出原因，UI 用「冻结当前版本」。
+- 回滚由版本快照支撑：`save` 在内容变化时先把旧版本写入 `versions/`（每图保留最新 5 份），`rollback` 恢复出一个新版本并记录 `meta.parent_version`；已冻结（`completed`）、目标等于当前版本、或目标没有快照时返回 `restored:false` 并给出原因。
 - 校验结果的 **skip ≠ fail**：`B-10`/`B-22` 属「未测量」（跑对应工具即通过），其余 skip 属「此地图无该特性」，两者与失败项分开呈现。
 
 ## 7. 已知限制
@@ -135,9 +135,9 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 沙盒（`sandbox`）按 `grid2d` 处理，没有液体/伤害层。
 - 导航已实现 A* / Dijkstra / JPS / Theta* / D* Lite / Flow Field / HPA*（缓存抽象图 + 门户链）/ 平台图 / 经验图 / CBS 多单位 / ORCA 局部避让 / 跨图传送路线 / 车道图；1024×1024 HPA p95 门禁由 `npm run bench:nav` 覆盖。CBS 超过 8 单位或扩展上限会自动降级为优先级规划。
 - route cache 是进程内 LRU，不跨进程持久化；HPA 在窄走廊/复杂地形上会自动回退整图 A*。
-- **无版本快照存储**：BASE 版本不可原地修改，`rollback` 在目标哈希不等于当前版本时只能返回 `restored:false` 与原因。
+- **版本快照有上限**：`save` 按内容哈希在 `versions/` 保留每图最新 5 份（含 chunks），更早的会被裁剪；`rollback` 只能恢复到仍保有快照的哈希，更早的版本只能从外部备份恢复。
 - **无 VLM**：`vlm`/`onnx`/`transformers` 全库零命中，模型下载与本地推理属 G8 未开工范围。
-- **发布物料缺失**：`LICENSE` / `NOTICE` / `CHANGELOG.md` / `PARAMS.md` 均不存在，`package.json` 无 `license` 字段，无安装/卸载脚本。
+- **发布物料部分补齐**：`LICENSE`（Apache-2.0）与 `CHANGELOG.md` 已存在，`package.json` 的 `license`/`repository`/`engines` 已填；仍缺 `NOTICE`、`PARAMS.md` 与安装/卸载脚本。第三方依赖（`sharp` 等）的许可声明尚未汇总。
 - SQLite 后端支持同机多进程 `BEGIN IMMEDIATE` 写事务；仍禁止把数据库文件放网络共享或做多机共享。JSON 后端保持单写者。
 - DYN 归档目前是快照表 `dyn_archive`，不包含 sprite 资产副本；跨机/跨会话归档留待后续。
 - 历史回放不能还原当时的 VAR 激活快照。
@@ -254,7 +254,7 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - `src/host/admin-remote.ts` 的 `MapAdminService` 在实例上写 `typertRemote` 绑定（`service === instance`、`serviceKey`、`namespace`），不引入 `TypertRemoteService`，因此本包对 Typert 零运行时依赖。
 - 浏览器半侧 `src/client/`：DOM-only 设置页，注册 `settings.section`（id `dsh-map`）；方法返回 `RemoteResult<T>`，在一处解包。
 - 导入两段式：`planImport` 只解析并登记 15 分钟单次票据，`commitImport` 重新解析后写入；路径相对已批准输入 root。
-- 回滚诚实降级：无版本快照时不假装恢复，返回 `restored:false` 与原因；UI 用「冻结当前版本」。
+- 回滚由版本快照支撑：`save` 在内容变化时把旧版本写入 `versions/`（每图保留最新 5 份），`rollback` 恢复成新版本并记录 `meta.parent_version`；冻结图、目标等于当前版本、或目标无快照时返回 `restored:false` 与原因。
 - 打包：`build.mjs` 用现有 esbuild 产出 `lib/client.js` 的 `window.__ModuleLoader__.load` IIFE，未引入 tsdown；`package.json` 增加 `exports["./client"]` 与 `dsh.client`；**loader 行必须是裸包名 `dsh-map`**，否则浏览器半侧不加载。
 - 模型下载整块不渲染（留 G8/VLM）；四点标定留到下一轮。
 - 新增 `tests/host-admin.test.ts`、`tests/host-remote-contract.test.ts`、`tests/client-bundle.test.ts`。
@@ -367,10 +367,10 @@ node tools/hash-acceptance.mjs maps/rpg_dungeon_2
 按「真实危害」排序，均已核实代码状态：
 
 1. **梯子接真实视觉模块**：S1（层读写/不变量/哈希/标注契约）与 S2（像素投影、置信度分档、越界/非走格/孤立校验、写两层）已完成。剩余依赖视觉模块输出 `CaptureAnnotation`（像素空间须等于 `coord.screen`），然后在截图建图链路里调用 `projectLadderAnnotation` + `applyLadderTiles` + `MapStore.save`。S3（单向梯子）暂不做：需要每格方向 + planner 读取。
-2. **发布物料**：`LICENSE`、`NOTICE`、`CHANGELOG.md`、`PARAMS.md` **四个文件均不存在**；`package.json` 无 `license` 字段且 `private: true`；`tools/` 只有校验与基准脚本，无安装/卸载脚本。零风险，但发布前必须补齐。
+2. **发布物料**：`LICENSE`（Apache-2.0）与 `CHANGELOG.md` 已补齐，`package.json` 的 `license`/`repository`/`engines`/`author` 已填、`private` 已移除；仍缺 `NOTICE`（第三方许可汇总）与 `PARAMS.md`，`tools/` 仍无安装/卸载脚本。零风险，但宣布可安装前必须补齐。
 3. **G8 soak 门禁**：`2h soak 0 崩溃`、`FPS 下降 ≤3%`、`内存 ≤250MB` 均未验证。本轮五个 Bug 都是「测试全绿但真实环境出错」，长跑是唯一能覆盖这类问题的门禁。设置页新增约 1.8k 行，更需要这条门禁。
 4. **画布四点标定**（导入向导的交互部分，本轮延后）。
-5. **版本快照存储**，让回滚能真正恢复到旧版本（当前 BASE 不可原地修改且无快照，`rollback` 只能诚实降级）。
+5. **版本快照保留策略**：快照已实现（`versions/`，每图最新 5 份），但更早的版本会被裁剪、且快照只覆盖 `hash/2` 图；是否需要更长的保留期或分层归档，留待真实使用反馈。
 6. **VLM**：全库零实现（`vlm`/`onnx`/`transformers` 均无命中），需引入模型依赖与离线分发策略，建议**单独排期**而非与其他项混做。
 7. **移动平台**：设计 §1.14.3 的时间窗图，当前零实现（`moving_platforms` 尚未进入代码/schema，12 张图也未使用）。实现前不要顺手给 `layers.one_way` 加消费方——那需要第二轮哈希/存储/校验改造，不能混在缓存或文档修复里。
 
