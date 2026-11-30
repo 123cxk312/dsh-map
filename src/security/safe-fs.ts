@@ -510,7 +510,12 @@ export class SafeFs {
       throw new FsDeniedError('FS_DENIED_READ', realPath, `approval ${outcome}`);
     }
 
+    // Grant both spellings of the same path. `SafeFs` checks the lexical form before resolving and
+    // the realpath form after; on a profile whose directory has an 8.3 short name the two differ,
+    // and a grant stored only as the long form leaves the lexical check ungranted — which asks the
+    // user a second time for one file. Both grants are scoped to this single call id.
     this.policy.addOneShotGrant(callId, realPath);
+    this.policy.addOneShotGrant(callId, this.policy.normalize(request.path, request.base));
     const decision = this.policy.decide(realPath, request.mode, callId);
     if (!decision.allowed) {
       throw new FsDeniedError(
