@@ -131,13 +131,15 @@ export class PathPolicy {
     const basePath = base === undefined ? process.cwd() : this.pathImpl.resolve(base);
     const normalized = this.pathImpl.resolve(basePath, raw);
     // A `~1`-style segment may be an 8.3 short name the OS itself produced. Expanding the part of
-    // the path that already exists keeps the check aimed at names the caller introduces.
+    // the path that already exists keeps the check aimed at names the caller introduces — and the
+    // expanded form is what callers must compare against, because `SafeFs` re-resolves with
+    // `realpath` and a short/long mismatch reads as a symlink escape.
     const checked =
       this.platform === 'win32' && /~[0-9A-Za-z]/.test(normalized)
         ? this.canonicalizeExistingPrefix(normalized)
         : normalized;
     this.assertSupported(raw, checked);
-    return normalized;
+    return checked;
   }
 
   isWithin(root: string, target: string): boolean {

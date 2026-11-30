@@ -176,7 +176,8 @@ test('an 8.3 short name in an existing prefix is resolved, not rejected', () => 
   // GitHub's Windows runner keeps %TEMP% under `C:\Users\RUNNER~1\…`. The 8.3 rule exists so a
   // caller cannot alias a protected file (`CREDEN~1.YAM` → `.credentials.yaml`), but applying it to
   // the machine's own profile rejected every path and failed 311 tests on 2026-11-30. The existing
-  // prefix is expanded before the check; the value handed back is unchanged.
+  // prefix is expanded, and the expanded form is returned: `SafeFs` re-resolves with `realpath`,
+  // and a short/long mismatch would otherwise read as a symlink escape.
   const p = new PathPolicy({
     roots: [{ path: 'C:\\Users\\runneradmin\\Temp\\maps', read: true, write: true }],
     platform: 'win32',
@@ -184,8 +185,10 @@ test('an 8.3 short name in an existing prefix is resolved, not rejected', () => 
   });
   assert.equal(
     p.normalize('C:\\Users\\RUNNER~1\\Temp\\maps\\a'),
-    'C:\\Users\\RUNNER~1\\Temp\\maps\\a',
+    'C:\\Users\\runneradmin\\Temp\\maps\\a',
   );
+  const decision = p.decide(p.normalize('C:\\Users\\RUNNER~1\\Temp\\maps\\a'), 'read');
+  assert.equal(decision.allowed, true);
 });
 
 test('a short name the caller introduces is still rejected', () => {
