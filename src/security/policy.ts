@@ -131,15 +131,15 @@ export class PathPolicy {
     const basePath = base === undefined ? process.cwd() : this.pathImpl.resolve(base);
     const normalized = this.pathImpl.resolve(basePath, raw);
     // A `~1`-style segment may be an 8.3 short name the OS itself produced. Expanding the part of
-    // the path that already exists keeps the check aimed at names the caller introduces — and the
-    // expanded form is what callers must compare against, because `SafeFs` re-resolves with
-    // `realpath` and a short/long mismatch reads as a symlink escape.
+    // the path that already exists keeps the check aimed at names the caller introduces. The value
+    // itself is returned unchanged: `SafeFs` resolves it with `realpath` afterwards and needs the
+    // junction inside the root to remain visible as a junction (that is the escape it detects).
     const checked =
       this.platform === 'win32' && /~[0-9A-Za-z]/.test(normalized)
         ? this.canonicalizeExistingPrefix(normalized)
         : normalized;
     this.assertSupported(raw, checked);
-    return checked;
+    return normalized;
   }
 
   isWithin(root: string, target: string): boolean {
@@ -280,9 +280,12 @@ export class PathPolicy {
   private canonicalRoot(path: string): string {
     const cached = this.canonicalCache.get(path);
     if (cached !== undefined) return cached;
+    // Use the existing-prefix form rather than a bare `realpath`: the store root often does not
+    // exist yet on first write, and a short profile directory would then leave root and target in
+    // two different forms.
     let canonical = path;
     try {
-      canonical = realpathSync.native(path).replace(/^\\\\\?\\/, '');
+      canonical = this.canonicalizeExistingPrefix(path);
     } catch {
       canonical = path;
     }

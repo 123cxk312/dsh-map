@@ -179,16 +179,19 @@ test('an 8.3 short name in an existing prefix is resolved, not rejected', () => 
   // prefix is expanded, and the expanded form is returned: `SafeFs` re-resolves with `realpath`,
   // and a short/long mismatch would otherwise read as a symlink escape.
   const p = new PathPolicy({
-    roots: [{ path: 'C:\\Users\\runneradmin\\Temp\\maps', read: true, write: true }],
+    roots: [{ path: 'C:\\Users\\RUNNER~1\\Temp\\maps', read: true, write: true }],
     platform: 'win32',
     realpath: (path) => path.replace('RUNNER~1', 'runneradmin'),
   });
+  const short = p.normalize('C:\\Users\\RUNNER~1\\Temp\\maps\\a');
+  assert.equal(short, 'C:\\Users\\RUNNER~1\\Temp\\maps\\a', 'the caller keeps the path it asked for');
+  assert.equal(p.decide(short, 'read').allowed, true, 'the lexical form is allowed');
+  // SafeFs re-checks the realpath; it must be allowed too, not reported as an escape.
   assert.equal(
-    p.normalize('C:\\Users\\RUNNER~1\\Temp\\maps\\a'),
-    'C:\\Users\\runneradmin\\Temp\\maps\\a',
+    p.decide('C:\\Users\\runneradmin\\Temp\\maps\\a', 'read').allowed,
+    true,
+    'the resolved form is allowed as well',
   );
-  const decision = p.decide(p.normalize('C:\\Users\\RUNNER~1\\Temp\\maps\\a'), 'read');
-  assert.equal(decision.allowed, true);
 });
 
 test('a short name the caller introduces is still rejected', () => {
