@@ -172,3 +172,29 @@ test('the save relaxation covers source files only', () => {
   assert.equal(DEFAULT_DENY_PATTERNS.length, 24, 'the list has 24 entries');
 });
 
+test('an 8.3 short name in an existing prefix is resolved, not rejected', () => {
+  // GitHub's Windows runner keeps %TEMP% under `C:\Users\RUNNER~1\…`. The 8.3 rule exists so a
+  // caller cannot alias a protected file (`CREDEN~1.YAM` → `.credentials.yaml`), but applying it to
+  // the machine's own profile rejected every path and failed 311 tests on 2026-11-30. The existing
+  // prefix is expanded before the check; the value handed back is unchanged.
+  const p = new PathPolicy({
+    roots: [{ path: 'C:\\Users\\runneradmin\\Temp\\maps', read: true, write: true }],
+    platform: 'win32',
+    realpath: (path) => path.replace('RUNNER~1', 'runneradmin'),
+  });
+  assert.equal(
+    p.normalize('C:\\Users\\RUNNER~1\\Temp\\maps\\a'),
+    'C:\\Users\\RUNNER~1\\Temp\\maps\\a',
+  );
+});
+
+test('a short name the caller introduces is still rejected', () => {
+  // The fake volume resolves nothing, so the segment survives canonicalisation and the guard fires.
+  const p = new PathPolicy({
+    roots: [{ path: ROOT, read: true, write: true }],
+    platform: 'win32',
+    realpath: (path) => path,
+  });
+  assert.throws(() => p.normalize(`${ROOT}\\CREDEN~1.YAM`), denied('FS_UNSUPPORTED_PATH'));
+});
+

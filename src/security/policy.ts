@@ -38,6 +38,11 @@ export interface PathPolicyOptions {
   readonly inputRoots?: readonly string[];
   readonly deny?: readonly string[];
   readonly platform?: NodeJS.Platform;
+  /**
+   * Resolve an existing path to its long form. Injected so a test can simulate a machine whose
+   * profile directory has an 8.3 short name without needing one on the test volume.
+   */
+  readonly realpath?: (path: string) => string;
 }
 
 function globToRegExp(pattern: string, caseInsensitive: boolean): RegExp {
@@ -78,6 +83,7 @@ export class PathPolicy {
   private readonly pathImpl: typeof nodePath.win32;
   private readonly platform: NodeJS.Platform;
   private readonly deny: readonly string[];
+  private readonly realpath: (path: string) => string;
   private roots: RootGrant[];
   private readonly oneShot = new Map<string, RootGrant[]>();
 
@@ -85,6 +91,7 @@ export class PathPolicy {
     this.platform = options.platform ?? process.platform;
     this.pathImpl = this.platform === 'win32' ? nodePath.win32 : nodePath.posix;
     this.deny = (options.deny ?? []).map((pattern) => pattern.replace(/\\/g, '/'));
+    this.realpath = options.realpath ?? ((path) => realpathSync.native(path));
     this.roots = [];
     for (const grant of options.roots) this.addRoot(grant);
     for (const root of options.inputRoots ?? []) {
@@ -123,7 +130,13 @@ export class PathPolicy {
 
     const basePath = base === undefined ? process.cwd() : this.pathImpl.resolve(base);
     const normalized = this.pathImpl.resolve(basePath, raw);
-    this.assertSupported(raw, normalized);
+    // A `~1`-style segment may be an 8.3 short name the OS itself produced. Expanding the part of
+    // the path that already exists keeps the check aimed at names the caller introduces.
+    const checked =
+      this.platform === 'win32' && /~[0-9A-Za-z]/.test(normalized)
+        ? this.canonicalizeExistingPrefix(normalized)
+        : normalized;
+    this.assertSupported(raw, checked);
     return normalized;
   }
 
@@ -273,6 +286,36 @@ export class PathPolicy {
     }
     this.canonicalCache.set(path, canonical);
     return canonical;
+  }
+
+  /**
+   * Expand 8.3 short names in the part of `path` that already exists.
+   *
+   * `assertSupported` rejects `~1`-style segments because a short name can alias a protected file
+   * (`CREDEN~1.YAM` → `.credentials.yaml`). Applying that rule to the whole absolute path also
+   * rejected the machine's own profile: GitHub's Windows runner puts `%TEMP%` under
+   * `C:\Users\RUNNER~1\…`, so every file operation failed with `FS_UNSUPPORTED_PATH` (311 test
+   * failures on 2026-11-30). Canonicalising the existing prefix keeps the rule aimed at names the
+   * caller introduces instead of rejecting a path the OS already resolved.
+   *
+   * @param path - an absolute, normalised Windows path.
+   * @returns the path with its longest existing ancestor replaced by its long form.
+   */
+  private canonicalizeExistingPrefix(path: string): string {
+    let current = path;
+    const tail: string[] = [];
+    for (;;) {
+      try {
+        const real = this.realpath(current).replace(/^\\\\\?\\/, '');
+        return tail.length === 0 ? real : this.pathImpl.join(real, ...tail.reverse());
+      } catch {
+        const parent = this.pathImpl.dirname(current);
+        // Nothing on this path exists (an unmapped drive): leave it for the caller to fail later.
+        if (parent === current) return path;
+        tail.push(this.pathImpl.basename(current));
+        current = parent;
+      }
+    }
   }
 
   private assertSupported(raw: string, normalized: string): void {
