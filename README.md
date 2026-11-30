@@ -1,5 +1,7 @@
 ﻿# dsh-map
 
+[![ci](https://github.com/123cxk312/dsh-map/actions/workflows/ci.yml/badge.svg)](https://github.com/123cxk312/dsh-map/actions/workflows/ci.yml)
+
 面向 AI 的 2D 地图数据层与 DSH 插件。核心能力：
 
 - BASE 基准地图：导入、校验、版本、冻结、分块存储。
@@ -569,6 +571,8 @@ dsh web --no-open
 > 行名必须是**裸包名**（`dsh-map`）：DSH 只对裸包名的 loader 行扫描 `dsh.client` 并加载浏览器半侧。写成 `dsh-map/plugin` 时主机侧仍能启动，但设置页不会出现。
 配置还支持 `security`，可覆盖 `mode`、`roots`、`deny`、`limits`、`audit` 等安全字段。默认读取需要 DSH approval；缺少 approval 时 fail closed，不会静默放宽权限。
 
+完整参数（插件配置、root 解析顺序、环境变量、安全限额与拒绝清单）见 [PARAMS.md](PARAMS.md)。
+
 ### 设置页（G7）
 
 浏览器半侧是一个独立 bundle（`lib/client.js`），由 esbuild 产出 DSH 的 `window.__ModuleLoader__.load` IIFE 外壳，不引入第二套前端工具链。它注册 `settings.section`（id `dsh-map`，标题「地图」），包含五个标签页：
@@ -736,7 +740,7 @@ nav({op:"why", map_id:"rpg_dungeon_2", to:"C2"})
 - P1：chunks/stride 8、稳定 game ID、实体 audit、regions/chokes/routes、validation、preview、地图 README 已完成。
 - 全库 hash profile：`dsh-map/hash/2`；`mapforge verify --all` 通过。
 - `smb1_1_1` v5：191×15，solid 550，platforms 65，pipes 6，jump links 274；S1→G1 35.4t / 21 jumps；content `sha256:6cabf67f…`。
-- `rpg_dungeon_2` v12：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201；content `sha256:5f4463a1…`、visual `sha256:ab5ed1a9…`、files `sha256:2a020d23…`。
+- `rpg_dungeon_2` v12：14×18，tile 64，walkable 124，coverage content 0.798 / walkable 0.617；C2 `[8,15]` 为静态 NPC，C1 主角在 `dyn/state.json` @ `[1,3]`；4 regions、7 chokes、1 route；纹理 22/201；content `sha256:5f4463a1…`、visual `sha256:ab5ed1a9…`、files `sha256:1e47ca17…`。
 - `rpg_demo_01` v7：100×100，6 regions、1 choke、3 routes。
 - M5：DYN/VAR/LOG V2 已完成；LOG 轮转/压缩已完成。M6 已完成核心视角层（`ViewProfile` / `RenderFrame` / 六视图 / `mapforge view`）、Map Card V2 与单文件 HTML viewer；`grid_fp` / `point_click` 投影与 `nav({op:"interact"})` 交互查询已完成。
 - DYN V2 支持 `dyn/2` facts、TTL/置信度投影、`expected_rev` + actor `version` 冲突、WorldSnapshot、`map/nav/card/preview` 联动与 B-25；`dyn/1` 保持只读兼容；新增 `DynWriter`、`dyn sweep`、四道纯函数闸、`dyn candidates/promote/demote`。

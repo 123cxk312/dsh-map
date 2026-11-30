@@ -51,6 +51,8 @@
     "dsh.plugin.json",
     "README.md",
     "PROJECT_OVERVIEW.md",
+    "PARAMS.md",
+    "NOTICE",
     "!lib/**/*.map"
   ],
   "dsh": {

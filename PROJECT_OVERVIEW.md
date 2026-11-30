@@ -1,6 +1,6 @@
 # dsh-map 项目总览
 
-最后更新：2026-11-14
+最后更新：2026-11-30
 适用范围：`D:\opencode\MAP`
 维护规则：功能、接口、目录结构变化后同步本文档；用户文档见 `README.md`，硬规则见 `AGENTS.md`。本文档与 §8 变更记录是唯一的进度来源。
 
@@ -37,7 +37,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 - 地图：维护者库 **13 张**（11 draft + 2 completed），`verify --all` 13/13 OK，validation 统一到 `dsh-map/validation/2`（无日志时 B-26 skip）。**公开仓库只发布 `maps/rpg_dungeon_2` 一张**（19 个文件，约 700 KB），见 README 的「从零克隆」。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**958 条**（899 pass / 0 fail / 59 skip）；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：**960 条**（901 pass / 0 fail / 59 skip，2026-11-30，v0.2.0 快照；此后以 `npm test` 输出与 CI 为准）；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
 - hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
@@ -49,7 +49,7 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 coverage canvas 1 / content 0.798 / walkable 0.617
 4 regions, 7 chokes, 1 route
 C2 (8,15) 静态 NPC；C1 主角在 dyn @ (1,3)
-content sha256:5f4463a1…  visual sha256:ab5ed1a9…  files sha256:2a020d23…
+content sha256:5f4463a1…  visual sha256:ab5ed1a9…  files sha256:1e47ca17…
 dyn/2 rev=2  dyn_hash sha256:0aae90f6…
 ```
 
@@ -77,7 +77,7 @@ src/
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
 maps/               地图库（公开仓库只含 rpg_dungeon_2；维护者本地 13 张）
-tests/              958 条测试
+tests/              node:test 测试（数量以 `npm test` 输出为准）
 tools/              verify-map、verify-mapset、hash-acceptance、showcase、extract-platform-fixture
 .opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
 ```

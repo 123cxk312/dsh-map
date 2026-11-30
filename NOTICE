@@ -1,0 +1,14 @@
+dsh-map
+Copyright 刘东岭
+
+This product uses the following third-party software:
+
+fast-xml-parser (MIT)
+Copyright (c) 2017 Amit Kumar Gupta
+https://github.com/NaturalIntelligence/fast-xml-parser
+
+sharp (Apache-2.0)
+https://github.com/lovell/sharp
+
+Development dependencies (esbuild, jsdom, typescript, react, react-dom, @types/*)
+are not distributed with this package.
