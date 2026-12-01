@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { link, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, readFile, readdir, rename as fsRename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanup, tempDir } from './helpers.ts';
 import { createJsonlAuditSink } from '../src/security/audit.ts';
@@ -395,5 +395,99 @@ test('the shipped deny list is enforced through SafeFs', async (t) => {
   } finally {
     await cleanup(dir);
     void t;
+  }
+});
+
+/** A SafeFs over the same workspace with an injected rename, for the transient-failure tests. */
+function safeWithRename(
+  workspace: string,
+  renameFile: (from: string, to: string) => Promise<void>,
+): SafeFs {
+  return new SafeFs({
+    policy: new PathPolicy({
+      roots: [{ path: workspace, read: true, write: true, label: 'workspace' }],
+      deny: DEFAULT_DENY_PATTERNS,
+    }),
+    limits: DEFAULT_SECURITY_LIMITS,
+    mode: 'strict',
+    renameFile,
+  });
+}
+
+function transient(code: string): Error & { code: string } {
+  return Object.assign(new Error(`${code}: transient rename failure`), { code });
+}
+
+test('a transient EPERM during rename is retried and the write succeeds', async () => {
+  const { dir, workspace } = await setup();
+  try {
+    let attempts = 0;
+    const safe = safeWithRename(workspace, async (from, to) => {
+      attempts += 1;
+      if (attempts < 3) throw transient('EPERM');
+      await fsRename(from, to);
+    });
+
+    const target = join(workspace, 'retry.txt');
+    await safe.writeFileAtomic({ path: target, mode: 'write', purpose: 'map' }, 'retried');
+
+    assert.equal(attempts, 3, 'two transient failures then success');
+    assert.equal(await readFile(target, 'utf8'), 'retried');
+    assert.deepEqual(
+      (await readdir(workspace)).filter((name) => name.endsWith('.tmp')),
+      [],
+      'no temporary file may remain',
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('rename retries are bounded and the temporary file is cleaned up', async () => {
+  const { dir, workspace } = await setup();
+  try {
+    let attempts = 0;
+    const safe = safeWithRename(workspace, async () => {
+      attempts += 1;
+      throw transient('EPERM');
+    });
+
+    await assert.rejects(
+      () => safe.writeFileAtomic({ path: join(workspace, 'never.txt'), mode: 'write', purpose: 'map' }, 'x'),
+      (error: unknown) => {
+        assert.equal((error as { code?: string }).code, 'EPERM');
+        return true;
+      },
+    );
+    assert.equal(attempts, 4, 'one initial attempt plus three retries');
+    assert.deepEqual(
+      (await readdir(workspace)).filter((name) => name.endsWith('.tmp')),
+      [],
+      'the catch must remove the temporary file after the final failure',
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a non-transient rename error is not retried', async () => {
+  const { dir, workspace } = await setup();
+  try {
+    let attempts = 0;
+    const safe = safeWithRename(workspace, async () => {
+      attempts += 1;
+      throw transient('EACCES');
+    });
+
+    await assert.rejects(
+      () => safe.writeFileAtomic({ path: join(workspace, 'denied.txt'), mode: 'write', purpose: 'map' }, 'x'),
+      (error: unknown) => {
+        assert.equal((error as { code?: string }).code, 'EACCES');
+        return true;
+      },
+    );
+    assert.equal(attempts, 1, 'EACCES is a real denial and must fail immediately');
+  } finally {
+    await cleanup(dir);
   }
 });

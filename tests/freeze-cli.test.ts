@@ -43,10 +43,14 @@ test('T24: build → freeze → verify stays valid', async () => {
   // stale and `manifest verify` reported a hash mismatch on a map nobody had touched.
   const { parent, root } = await sandbox();
   try {
-    assert.equal(run(['init', 't1', '--preset', 'maze', '--width', '21', '--height', '15', '--out', root]).status, 0);
-    assert.equal(run(['validate', 't1', '--out', root]).status, 0);
-    assert.equal(run(['preview', 't1', '--scale', '2', '--out', root]).status, 0);
-    assert.equal(run(['manifest', 'build', '--out', root]).status, 0);
+    const init = run(['init', 't1', '--preset', 'maze', '--width', '21', '--height', '15', '--out', root]);
+    assert.equal(init.status, 0, `init: ${init.stderr}`);
+    const validate = run(['validate', 't1', '--out', root]);
+    assert.equal(validate.status, 0, `validate: ${validate.stderr}`);
+    const preview = run(['preview', 't1', '--scale', '2', '--out', root]);
+    assert.equal(preview.status, 0, `preview: ${preview.stderr}`);
+    const build = run(['manifest', 'build', '--out', root]);
+    assert.equal(build.status, 0, `manifest build: ${build.stderr}`);
 
     const freeze = run(['freeze', 't1', '--out', root]);
     assert.equal(freeze.status, 0, `freeze: ${freeze.stderr}`);

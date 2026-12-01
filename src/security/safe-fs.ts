@@ -15,6 +15,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { AuditEvent, AuditSink } from './audit.ts';
 import type { ApprovalBridge } from './approval.ts';
 import { PathPolicy } from './policy.ts';
@@ -46,6 +47,11 @@ export interface SafeFsOptions {
    * rename. Tests substitute recorders here rather than inferring the sequence from timing.
    */
   readonly sync?: SyncHooks;
+  /**
+   * Replace one path with another. Injectable so a test can reproduce the transient EPERM Windows
+   * antivirus returns while it holds the temporary file open during an atomic replace.
+   */
+  readonly renameFile?: (from: string, to: string) => Promise<void>;
 }
 
 /**
@@ -112,6 +118,14 @@ const DEFAULT_SYNC: SyncHooks = {
 /** The directory-flush errors that mean "this platform cannot do it", not "this write failed". */
 const DIRECTORY_SYNC_UNSUPPORTED = new Set(['EPERM', 'ENOTSUP', 'EINVAL', 'EBADF', 'EISDIR', 'EACCES']);
 
+/**
+ * Transient rename failures on Windows: antivirus and the indexer can hold the temporary file for a
+ * few milliseconds. Only these two codes are retried; EACCES/ENOENT are real denials or real races
+ * and must surface immediately.
+ */
+const RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY']);
+const RENAME_RETRY_DELAYS_MS = [10, 25, 50] as const;
+
 export class SafeFs {
   private readonly policy: PathPolicy;
   private readonly limits: SecurityLimits;
@@ -120,6 +134,7 @@ export class SafeFs {
   private readonly approval: ApprovalBridge | undefined;
   private readonly durability: 'fsync' | 'none';
   private readonly sync: SyncHooks;
+  private readonly renameFile: (from: string, to: string) => Promise<void>;
 
   constructor(options: SafeFsOptions) {
     this.policy = options.policy;
@@ -129,6 +144,7 @@ export class SafeFs {
     this.approval = options.approval;
     this.durability = options.durability ?? 'fsync';
     this.sync = options.sync ?? DEFAULT_SYNC;
+    this.renameFile = options.renameFile ?? rename;
   }
 
   async resolve(request: AccessRequest): Promise<ResolvedPath> {
@@ -277,6 +293,26 @@ export class SafeFs {
     return stat(resolved.realPath);
   }
 
+  /**
+   * Rename with a small bounded retry for the two transient Windows codes. The bytes are already
+   * durable by the time this runs, so retrying the name swap cannot duplicate or lose data: a rename
+   * either happens or it does not. Bounded at 4 attempts / ~85 ms so a real denial still fails fast.
+   */
+  private async renameWithRetry(from: string, to: string): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.renameFile(from, to);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === undefined || !RENAME_RETRY_CODES.has(code) || attempt >= RENAME_RETRY_DELAYS_MS.length) {
+          throw error;
+        }
+        await sleep(RENAME_RETRY_DELAYS_MS[attempt]!);
+      }
+    }
+  }
+
   async writeFileAtomic(request: AccessRequest, data: string | Uint8Array): Promise<void> {
     const resolved = await this.resolve({ ...request, mode: 'write' });
     const bytes = typeof data === 'string' ? Buffer.byteLength(data) : data.byteLength;
@@ -296,7 +332,7 @@ export class SafeFs {
       // Order matters: the temporary file's bytes must be durable *before* the name becomes visible. A rename
       // that lands first would expose a name that can point at unwritten data after a power loss.
       if (this.durability === 'fsync') await this.sync.file(temp);
-      await rename(temp, resolved.realPath);
+      await this.renameWithRetry(temp, resolved.realPath);
       if (this.durability === 'fsync') await this.syncDirectoryBestEffort(directory);
     } catch (error) {
       await rm(temp, { force: true }).catch(() => undefined);
