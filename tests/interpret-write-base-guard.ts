@@ -26,13 +26,13 @@ export const REAL_AVAILABLE = existsSync(REAL_DIR);
 export const NO_SUCH_DIR = join(tmpdir(), 'mapforge-no-such-captures');
 
 /**
- * Measured 2026-11-29 with the C policy (§0.2).
+ * Measured 2026-12-02 with the C policy (§0.2).
  *
- * Re-measured because `finalize --all` regenerated this map's `validation.json`, moving it from
- * `validation/1` to `validation/2`. That is the only change: `base.hash` and the mapset `set_hash` are
- * untouched, which is why `verify-map` still reports the same content hash for every directory.
+ * Re-measured after the 2026-12-02 freeze of rpg_dungeon_2 (status=completed). Freezing and finalizing
+ * rewrote `meta.json`, `validation.json`, `README.md` and the previews, so the tree digest moved; the
+ * content hash and the mapset `set_hash` did not.
  */
-export const RPG_DUNGEON_2_DIGEST = 'sha256:946d5152615d1acdae571d89f8307ac5d056cde373f32cab83ddb419dcd1d028';
+export const RPG_DUNGEON_2_DIGEST = 'sha256:b875f9565a64237104287deddf2780634028dce1951f2626fc069c975e52836f';
 
 /**
  * The maps that are actually published in this repository.
@@ -45,12 +45,12 @@ export const PUBLISHED_MAPS = ['rpg_dungeon_2'] as const;
 /**
  * `sha256` over the sorted `<id>:<treeDigest(join(root, id))>` lines for {@link PUBLISHED_MAPS}.
  *
- * Measured 2026-11-29: `rpg_dungeon_2` alone. The value is identical in the maintainer's 13-map
+ * Measured 2026-12-02: `rpg_dungeon_2` alone. The value is identical in the maintainer's 13-map
  * store and in a one-map clone, because unpublished directories never enter the line set. A PR
  * that corrupts the published map changes its `treeDigest` and therefore this value.
  */
 export const PUBLISHED_STORE_DIGEST =
-  'sha256:17117346af22b10706c15454a36d86951fc0dd8e0322891432819fee850f9d0c';
+  'sha256:982e5f2cdb6e32a63dbd74f83fbdf2a7e4b139f5c75936d8743212065fb820d4';
 
 /** Options for {@link treeDigest}. */
 export interface TreeDigestOptions {

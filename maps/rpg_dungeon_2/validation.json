@@ -8,8 +8,8 @@
   "hashes": {
     "content": "sha256:5f4463a125216349a81035513d2f5d07a1ce77de2c4b2c310203129e3bb4ef6e",
     "visual": "sha256:ab5ed1a9453e507c33d71f88f686b0cf8236758d7f1f5b6ee7ed7b7c03f99946",
-    "files": "sha256:1e47ca1773548f94c1f571ba0b2858bb6cd35ca0ce28490ea91d970ba7f2c350",
-    "freeze": null
+    "files": "sha256:0b33bf0a0c59cdf3401224391db7af5ed4eb47a11e4965b0be8ffc512125e3dd",
+    "freeze": "sha256:e2e5769946e11c1a911e51966904ef5517217cd89f69d5efd640346b90bca331"
   },
   "hash_spec": {
     "profile": "dsh-map/hash/2",
@@ -91,7 +91,7 @@
     "files_preimage": "for each meta.files path except meta.json/validation.json/README.md/preview.*/dyn/**/var/**/log/**: utf8(path+\"\\0\"+sha256+\"\\n\"), sorted by path"
   },
   "file_issues": [],
-  "generated_at": "2026-11-29T04:51:59.228Z",
+  "generated_at": "2026-12-02T11:27:40.389Z",
   "summary": {
     "pass": 16,
     "fail": 0,
@@ -168,7 +168,7 @@
       "id": "B-10",
       "name": "load performance",
       "status": "pass",
-      "metric": "12.5ms",
+      "metric": "22.3ms",
       "expected": "<= 200ms"
     },
     {

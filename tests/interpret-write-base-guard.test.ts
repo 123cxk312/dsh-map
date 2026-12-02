@@ -155,7 +155,7 @@ test('treeDigest matches the measured baseline values', () => {
     treeDigest(join(REPO_MAPS, 'rpg_dungeon_2')),
     // Kept as a literal, not `RPG_DUNGEON_2_DIGEST`: the point of this assertion is that the algorithm reaches
     // the expected value without consulting the constant, so a typo in the constant cannot hide behind it.
-    'sha256:946d5152615d1acdae571d89f8307ac5d056cde373f32cab83ddb419dcd1d028',
+    'sha256:b875f9565a64237104287deddf2780634028dce1951f2626fc069c975e52836f',
   );
   assert.equal(publishedStoreDigest(REPO_MAPS), PUBLISHED_STORE_DIGEST);
 });

@@ -2,23 +2,23 @@
   "schema": "dsh-map/manifest/1",
   "map_id": "rpg_dungeon_2",
   "version": 12,
-  "status": "draft",
+  "status": "completed",
   "hash": "sha256:5f4463a125216349a81035513d2f5d07a1ce77de2c4b2c310203129e3bb4ef6e",
   "hash_profile": "dsh-map/hash/2",
   "hashes": {
     "content": "sha256:5f4463a125216349a81035513d2f5d07a1ce77de2c4b2c310203129e3bb4ef6e",
     "visual": "sha256:ab5ed1a9453e507c33d71f88f686b0cf8236758d7f1f5b6ee7ed7b7c03f99946",
-    "files": "sha256:1e47ca1773548f94c1f571ba0b2858bb6cd35ca0ce28490ea91d970ba7f2c350",
-    "freeze": null
+    "files": "sha256:0b33bf0a0c59cdf3401224391db7af5ed4eb47a11e4965b0be8ffc512125e3dd",
+    "freeze": "sha256:e2e5769946e11c1a911e51966904ef5517217cd89f69d5efd640346b90bca331"
   },
-  "freeze_hash": null,
+  "freeze_hash": "sha256:e2e5769946e11c1a911e51966904ef5517217cd89f69d5efd640346b90bca331",
   "source": "vision",
   "game": "rpg_maker_vxace_dungeon",
   "created_at": "2026-11-23T11:03:31.042Z",
-  "updated_at": "2026-11-29T04:51:59.261Z",
+  "updated_at": "2026-12-02T11:27:40.426Z",
   "tool": {
     "name": "dsh-map",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "validation": {
     "pass": 16,
@@ -35,14 +35,14 @@
     }
   },
   "files": {
-    "README.md": "sha256:aec5828a35c6468fbd2ae44e54ba095e7bffc44510f87afddafc84e87636a4a1",
-    "base.json": "sha256:7ed6940d0c59d0d73cfce26efbacfefd62f2090e3322cd8f2abb5a9d5c30d993",
+    "README.md": "sha256:f69a2a578f258adc037443feaa378de65db18c4498d50c7771997726f8d465fd",
+    "base.json": "sha256:fbf74ccd5622b4adbeca9439445618fc040c1b78e8e9069c664e2e47f06769bf",
     "chunks/0_0/terrain.rle": "sha256:0ae1ec88cd1b0d8bb4be7b7c5de0ea0c8d1753b4e77ea13fbad041068edfbc5b",
     "chunks/0_0/walkable.bin": "sha256:3271a3bb75dc420ecba170843982e62a7f408dbaf400ec9da5927d8679c6893a",
     "map.characters.png": "sha256:be98fa3781514424ac33faaef43761d60eaa2c3ce3f33280fcac868ae9d6ca6a",
     "preview.png": "sha256:4adedc4af919f96c70697f039d249785be0977b234137a1e5266a5ec9bbb5f39",
     "preview.svg": "sha256:6542b69aa10cdf56cd908171f196f495ae1e37b92374ee71bfefd48c656ea9ee",
-    "validation.json": "sha256:452024ed5518bba41398b1a31ff7e1f06e79a1331124d847503fac70127077f6",
+    "validation.json": "sha256:1223d73c8ca0777add92e0ba1b62f274c3343ac7d090ba00d0082f1a32600bc2",
     "visual.bin": "sha256:719b0bb2ca22e9cdcad259a86763072c92467f3efa167590d364dea55202183c",
     "visual.json": "sha256:acb6f4e92491bfbae12672e9ca0fe9ea6fc7b93553a7c481bbb6b375b4209ebb",
     "visual.png": "sha256:2816bdc3c2536c00df895481108d4a0e2b4cb47078f212fe93267296f63e0e84"

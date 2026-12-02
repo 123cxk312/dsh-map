@@ -243,15 +243,17 @@
     "interaction": "proximity"
   },
   "meta": {
-    "status": "draft",
+    "status": "completed",
     "source": "vision",
     "confidence": 0.85,
     "verified_at": "2026-11-23T11:03:30.996Z",
     "author": "mapforge",
-    "freeze_hash": null,
-    "completed_at": null,
-    "completed_by": null,
-    "hash_profile": "dsh-map/hash/2"
+    "freeze_hash": "sha256:e2e5769946e11c1a911e51966904ef5517217cd89f69d5efd640346b90bca331",
+    "completed_at": "2026-12-02T11:27:12.928Z",
+    "completed_by": "刘东岭",
+    "hash_profile": "dsh-map/hash/2",
+    "freeze_authorization": "cli-explicit",
+    "visual_hash": "sha256:ab5ed1a9453e507c33d71f88f686b0cf8236758d7f1f5b6ee7ed7b7c03f99946"
   },
   "ext": {
     "game": {

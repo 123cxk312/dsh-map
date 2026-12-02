@@ -2,7 +2,7 @@
 
 - game: `rpg_maker_vxace_dungeon`
 - name: rpg_dungeon_2
-- status: draft
+- status: completed
 - size: 14x18
 - tile: 64px
 - screen: 1660x1725
@@ -11,7 +11,7 @@
 - hash profile: `dsh-map/hash/2`
 - content hash: `sha256:5f4463a125216349a81035513d2f5d07a1ce77de2c4b2c310203129e3bb4ef6e`
 - visual hash: `sha256:ab5ed1a9453e507c33d71f88f686b0cf8236758d7f1f5b6ee7ed7b7c03f99946`
-- files hash: `sha256:1e47ca1773548f94c1f571ba0b2858bb6cd35ca0ce28490ea91d970ba7f2c350`
+- files hash: `sha256:0b33bf0a0c59cdf3401224391db7af5ed4eb47a11e4965b0be8ffc512125e3dd`
 
 ## Files
 
@@ -84,7 +84,7 @@ pass.
 | B-07 | region boundaries | pass | 4 regions, 0 bad, 0 overlaps |
 | B-08 | route wall penetration | pass | 0/1 bad |
 | B-09 | distance matrix | pass | worst=0.00% |
-| B-10 | load performance | pass | 12.5ms |
+| B-10 | load performance | pass | 22.3ms |
 | B-11 | memory | unmeasured | 0.00MB decoded layers + base JSON |
 | B-12 | readability and audit | pass | preview=true auditMissing=0 |
 | B-13 | jump links | skip | 0 links |
