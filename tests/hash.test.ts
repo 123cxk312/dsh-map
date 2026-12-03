@@ -7,9 +7,13 @@ import {
   canonicalJson,
   contentHash,
   filesHash,
-  HASH_PROFILE,
   freezeHash,
+  HASH_PROFILE,
+  HashProfileError,
+  hashProfileOf,
   hashSpec,
+  LEGACY_HASH_PROFILE,
+  resolveHashProfile,
 } from '../src/map/hash.ts';
 import { MapStore } from '../src/map/store.ts';
 
@@ -129,6 +133,13 @@ test('freeze hash is content-only for non-visual maps and composites visual maps
   assert.notEqual(freezeHash(content, visual), content);
   assert.equal(freezeHash(content, visual), freezeHash(content, visual));
   assert.match(String(hashSpec().profile), /dsh-map\/hash\/2/);
+});
+
+test('resolveHashProfile does not silently default to legacy', () => {
+  assert.throws(() => resolveHashProfile(undefined), HashProfileError);
+  assert.throws(() => resolveHashProfile(null), HashProfileError);
+  // The compatibility path is explicit: a map with no profile is treated as `/1`.
+  assert.equal(hashProfileOf({ meta: {} } as never), LEGACY_HASH_PROFILE);
 });
 
 test('store verify detects chunk and metadata-file tampering', async () => {

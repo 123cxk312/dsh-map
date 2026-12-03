@@ -12,6 +12,7 @@ import { SECURITY_AUDIT_DIR } from './types.ts';
 export const DEFAULT_DENY_PATTERNS: readonly string[] = [
   '**/.dsh-dev/.credentials.yaml',
   '**/.credentials.yaml',
+  '**/credentials.json',
   '**/auth.json',
   '**/.env',
   '**/.env.*',

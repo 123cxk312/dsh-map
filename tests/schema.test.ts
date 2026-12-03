@@ -140,3 +140,131 @@ test('singular calibrations are rejected', () => {
   base.coord.calibration = { type: 'affine2d', matrix: [1, 2, 0, 2, 4, 0], rmse: 0 };
   assert.ok(validateSchema(base).some((issue) => /singular/.test(issue.message)));
 });
+
+test('strictIds requires per-type prefixes without breaking legacy maps', () => {
+  const base = clone(validBase());
+  base.entities.pois = [{ id: 'P1', pos: [1, 1], kind: 'shop' }];
+
+  const strict = validateSchema(base, { strictIds: true });
+  const issue = strict.find((entry) => entry.path === 'entities.pois[0].id');
+  assert.ok(issue, 'a poi id without POI_ must be rejected when strictIds is on');
+  assert.match(issue.message, /POI_/);
+
+  // The default must stay legacy-compatible: no prefix enforcement unless asked.
+  assert.equal(
+    validateSchema(base).some((entry) => entry.path === 'entities.pois[0].id'),
+    false,
+  );
+});
+
+test('derived and optional entity fields are validated', () => {
+  const cases: Array<{ name: string; mutate: (base: BaseMap) => void; path: string }> = [
+    {
+      name: 'distances square',
+      path: 'derived.distances',
+      mutate: (base) => {
+        base.derived = { distances: { nodes: ['P1'], matrix: [[1, 2]] } } as never;
+      },
+    },
+    {
+      name: 'region_adjacency endpoints',
+      path: 'derived.region_adjacency[0].a',
+      mutate: (base) => {
+        base.derived = { region_adjacency: [{ a: 1, b: 'B' }] } as never;
+      },
+    },
+    {
+      name: 'lane direction',
+      path: 'entities.lanes[0].direction',
+      mutate: (base) => {
+        base.entities.lanes = [
+          { id: 'L1', waypoints: [[1, 1], [2, 1]], direction: 'sideways' } as never,
+        ];
+      },
+    },
+    {
+      name: 'hotspot shape',
+      path: 'entities.hotspots[0].shape',
+      mutate: (base) => {
+        base.entities.hotspots = [
+          { id: 'H1', pos: [1, 1], shape: { type: 'rect', x: 1, y: 1, w: 0, h: 1 } } as never,
+        ];
+      },
+    },
+    {
+      name: 'hotspot verbs',
+      path: 'entities.hotspots[0].verbs',
+      mutate: (base) => {
+        base.entities.hotspots = [{ id: 'H2', pos: [1, 1], verbs: 'use' } as never];
+      },
+    },
+    {
+      name: 'spawn interval',
+      path: 'entities.spawns[0].interval',
+      mutate: (base) => {
+        base.entities.spawns = [{ id: 'S1', pos: [1, 1], interval: 0 } as never];
+      },
+    },
+    {
+      name: 'resource amount',
+      path: 'entities.resources[0].amount',
+      mutate: (base) => {
+        base.entities.resources = [
+          { id: 'M1', pos: [1, 1], kind: 'ore', amount: Number.POSITIVE_INFINITY } as never,
+        ];
+      },
+    },
+    {
+      name: 'objective hp',
+      path: 'entities.objectives[0].hp',
+      mutate: (base) => {
+        base.entities.objectives = [{ id: 'G1', pos: [1, 1], kind: 'core', hp: 'many' } as never];
+      },
+    },
+    {
+      name: 'hazard kind',
+      path: 'entities.hazards[0].kind',
+      mutate: (base) => {
+        base.entities.hazards = [{ id: 'X1', pos: [1, 1], kind: 3 } as never];
+      },
+    },
+    {
+      name: 'slot build',
+      path: 'entities.slots[0].build',
+      mutate: (base) => {
+        base.entities.slots = [{ id: 'B1', pos: [1, 1], build: 'wall' } as never];
+      },
+    },
+    {
+      name: 'portal req quest',
+      path: 'entities.portals[0].req.quest',
+      mutate: (base) => {
+        base.entities.portals = [{ id: 'Y1', pos: [1, 1], req: { quest: 7 } } as never];
+      },
+    },
+    {
+      name: 'meta author',
+      path: 'meta.author',
+      mutate: (base) => {
+        base.meta.author = 42 as never;
+      },
+    },
+    {
+      name: 'ext object',
+      path: 'ext',
+      mutate: (base) => {
+        base.ext = 'nope' as never;
+      },
+    },
+  ];
+
+  for (const testCase of cases) {
+    const base = clone(validBase());
+    testCase.mutate(base);
+    const issues = validateSchema(base);
+    assert.ok(
+      issues.some((issue) => issue.path === testCase.path),
+      `${testCase.name}: expected ${testCase.path}, got ${issues.map((issue) => issue.path).join(',')}`,
+    );
+  }
+});

@@ -11,6 +11,35 @@ const GAME_ID = /^[a-z0-9][a-z0-9_.-]*$/;
 const ENTITY_ID = /^[A-Z][A-Z0-9_]*$/;
 const CHUNK_SIZE = 64;
 const ROUTE_ID = /^[A-Z][A-Z0-9_.]*$/;
+
+/**
+ * Per-type id prefixes, used only when `strictIds` is requested.
+ *
+ * The hard default stays the shared `ENTITY_ID` pattern: enforcing prefixes by default would reject every map
+ * written before P1-2/P1-3 migrate the id scheme. Regions, chokes and routes are deliberately absent — their ids
+ * are derived (`R{n}`, `K{n}`) and need that migration first.
+ */
+const ENTITY_ID_PREFIX: Readonly<Record<string, string>> = {
+  spawns: 'SPAWN',
+  slots: 'SLOT',
+  resources: 'RES',
+  objectives: 'OBJ',
+  pois: 'POI',
+  hotspots: 'HOT',
+  hazards: 'HAZ',
+  portals: 'PORTAL',
+  lanes: 'LANE',
+  platforms: 'PLAT',
+  pipes: 'PIPE',
+};
+
+const QUEST_STATES = new Set(['not_started', 'in_progress', 'done', 'failed']);
+
+export interface SchemaOptions {
+  /** Require `entities.*` ids to start with their type prefix. Off by default. */
+  readonly strictIds?: boolean;
+}
+
 const STATUSES = new Set(['draft', 'completed']);
 const SOURCES = new Set(['manual', 'import', 'vision', 'ai', 'hybrid']);
 const COORD_TYPES = new Set([
@@ -163,6 +192,8 @@ function validateEntityList(
   list: unknown,
   coord: CoordSpec | undefined,
   seen: Set<string>,
+  key: string,
+  prefix?: string,
 ): void {
   if (list === undefined) return;
   if (!Array.isArray(list)) return typeIssue(issues, path, 'array');
@@ -175,6 +206,13 @@ function validateEntityList(
       issues.push({ path: `${at}.id`, message: `duplicate id ${entity.id}`, level: 'error' });
     } else {
       seen.add(entity.id);
+      if (prefix !== undefined && !entity.id.startsWith(`${prefix}_`)) {
+        issues.push({
+          path: `${at}.id`,
+          message: `strictIds: ${key} id must start with ${prefix}_ (got ${entity.id})`,
+          level: 'error',
+        });
+      }
     }
     if (!isPos(entity.pos)) {
       typeIssue(issues, `${at}.pos`, '[x,y]');
@@ -182,7 +220,54 @@ function validateEntityList(
       issues.push({ path: `${at}.pos`, message: 'position is outside map bounds', level: 'error' });
     }
     validateAudit(issues, `${at}.audit`, entity.audit);
+    validateEntityExtras(issues, key, at, entity);
   });
+}
+
+/** Type-specific checks for entity kinds that share the generic list shape. */
+function validateEntityExtras(issues: Issue[], key: string, at: string, entity: Rec): void {
+  if (key === 'hotspots') {
+    if (entity.shape !== undefined) validateHotspotShape(issues, `${at}.shape`, entity.shape);
+    if (entity.verbs !== undefined && !isStringArray(entity.verbs)) {
+      typeIssue(issues, `${at}.verbs`, 'string[]');
+    }
+  }
+  if (key === 'spawns' && entity.interval !== undefined) {
+    if (!isFiniteNumber(entity.interval) || entity.interval <= 0) {
+      issues.push({ path: `${at}.interval`, message: 'interval must be a positive number', level: 'error' });
+    }
+  }
+  if (key === 'resources' && entity.amount !== undefined && !isFiniteNumber(entity.amount)) {
+    typeIssue(issues, `${at}.amount`, 'number');
+  }
+  if (key === 'objectives' && entity.hp !== undefined && !isFiniteNumber(entity.hp)) {
+    typeIssue(issues, `${at}.hp`, 'number');
+  }
+  if (key === 'hazards' && entity.kind !== undefined && !isString(entity.kind)) {
+    typeIssue(issues, `${at}.kind`, 'non-empty string');
+  }
+  if (key === 'slots' && entity.build !== undefined && !isStringArray(entity.build)) {
+    typeIssue(issues, `${at}.build`, 'string[]');
+  }
+}
+
+function validateHotspotShape(issues: Issue[], path: string, shape: unknown): void {
+  if (!isRecord(shape)) return typeIssue(issues, path, 'object');
+  if (shape.type !== 'rect') {
+    issues.push({ path, message: 'shape.type must be rect', level: 'error' });
+    return;
+  }
+  for (const key of ['x', 'y', 'w', 'h'] as const) {
+    if (!isFiniteNumber(shape[key])) typeIssue(issues, `${path}.${key}`, 'number');
+  }
+  // The path stays on `shape` (not `shape.w`) so a reader sees one location: a zero-sized rect is invalid as a
+  // whole, and `w=0` is merely the reason.
+  if (isFiniteNumber(shape.w) && shape.w <= 0) {
+    issues.push({ path, message: 'shape.w must be > 0', level: 'error' });
+  }
+  if (isFiniteNumber(shape.h) && shape.h <= 0) {
+    issues.push({ path, message: 'shape.h must be > 0', level: 'error' });
+  }
 }
 
 function validatePortalLinks(issues: Issue[], list: unknown): void {
@@ -190,6 +275,26 @@ function validatePortalLinks(issues: Issue[], list: unknown): void {
   list.forEach((portal, index) => {
     const at = `entities.portals[${index}]`;
     if (!isRecord(portal)) return;
+    // `req` does not depend on `to`: a portal can be requirement-gated even if the destination is missing, and
+    // checking it after the early return hid every malformed requirement on a portal without `to`.
+    if (portal.req !== undefined) {
+      if (!isRecord(portal.req)) {
+        typeIssue(issues, `${at}.req`, 'object');
+      } else {
+        const req = portal.req;
+        for (const key of ['quest', 'save', 'flag'] as const) {
+          if (req[key] !== undefined && !isString(req[key])) {
+            typeIssue(issues, `${at}.req.${key}`, 'non-empty string');
+          }
+        }
+        if (req.state !== undefined && !QUEST_STATES.has(String(req.state))) {
+          typeIssue(issues, `${at}.req.state`, 'not_started|in_progress|done|failed');
+        }
+        if (req.eq !== undefined && typeof req.eq !== 'boolean') {
+          typeIssue(issues, `${at}.req.eq`, 'boolean');
+        }
+      }
+    }
     if (portal.to === undefined) return;
     if (!isRecord(portal.to)) {
       typeIssue(issues, `${at}.to`, 'object');
@@ -208,13 +313,11 @@ function validatePortalLinks(issues: Issue[], list: unknown): void {
     if (portal.one_way !== undefined && typeof portal.one_way !== 'boolean') {
       typeIssue(issues, `${at}.one_way`, 'boolean');
     }
-    if (portal.req !== undefined && !isRecord(portal.req)) {
-      typeIssue(issues, `${at}.req`, 'object');
-    }
   });
 }
 
-function validateLanes(issues: Issue[], list: unknown, coord: CoordSpec | undefined, seen: Set<string>): void {  if (list === undefined) return;
+function validateLanes(issues: Issue[], list: unknown, coord: CoordSpec | undefined, seen: Set<string>, prefix?: string): void {
+  if (list === undefined) return;
   if (!Array.isArray(list)) return typeIssue(issues, 'entities.lanes', 'array');
   list.forEach((lane, index) => {
     const at = `entities.lanes[${index}]`;
@@ -225,8 +328,21 @@ function validateLanes(issues: Issue[], list: unknown, coord: CoordSpec | undefi
       issues.push({ path: `${at}.id`, message: `duplicate id ${lane.id}`, level: 'error' });
     } else {
       seen.add(lane.id);
+      if (prefix !== undefined && !lane.id.startsWith(`${prefix}_`)) {
+        issues.push({
+          path: `${at}.id`,
+          message: `strictIds: lanes id must start with ${prefix}_ (got ${lane.id})`,
+          level: 'error',
+        });
+      }
     }
     validateAudit(issues, `${at}.audit`, lane.audit);
+    if (
+      lane.direction !== undefined &&
+      !['forward', 'backward', 'both'].includes(String(lane.direction))
+    ) {
+      typeIssue(issues, `${at}.direction`, 'forward|backward|both');
+    }
     if (lane.waypoints !== undefined) {
       if (!Array.isArray(lane.waypoints)) typeIssue(issues, `${at}.waypoints`, 'array');
       else if (coord) {
@@ -280,15 +396,26 @@ function validateEntities(
   coord: CoordSpec | undefined,
   profile: MapProfile | undefined,
   seen: Set<string>,
+  options: SchemaOptions,
 ): void {
   if (!isRecord(value.entities)) {
     typeIssue(issues, 'entities', 'object');
     return;
   }
+  const prefixFor = (key: string): string | undefined =>
+    options.strictIds === true ? ENTITY_ID_PREFIX[key] : undefined;
   for (const key of ['spawns', 'slots', 'resources', 'objectives', 'pois', 'hotspots', 'hazards', 'portals'] as const) {
-    validateEntityList(issues, `entities.${key}`, value.entities[key], coord, seen);
+    validateEntityList(
+      issues,
+      `entities.${key}`,
+      value.entities[key],
+      coord,
+      seen,
+      key,
+      prefixFor(key),
+    );
   }
-  validateLanes(issues, value.entities.lanes, coord, seen);
+  validateLanes(issues, value.entities.lanes, coord, seen, prefixFor('lanes'));
   validatePortalLinks(issues, value.entities.portals);
   if (value.entities.jump_links !== undefined) {
     if (!Array.isArray(value.entities.jump_links)) {
@@ -299,8 +426,8 @@ function validateEntities(
       });
     }
   }
-  validatePlatforms(issues, value.entities.platforms, coord, seen);
-  validatePipes(issues, value.entities.pipes, coord, seen);
+  validatePlatforms(issues, value.entities.platforms, coord, seen, prefixFor('platforms'));
+  validatePipes(issues, value.entities.pipes, coord, seen, prefixFor('pipes'));
 }
 
 function validatePlatforms(
@@ -308,6 +435,7 @@ function validatePlatforms(
   list: unknown,
   coord: CoordSpec | undefined,
   seen: Set<string>,
+  prefix?: string,
 ): void {
   if (list === undefined) return;
   if (!Array.isArray(list)) return typeIssue(issues, 'entities.platforms', 'array');
@@ -320,6 +448,13 @@ function validatePlatforms(
       issues.push({ path: `${at}.id`, message: `duplicate id ${platform.id}`, level: 'error' });
     } else {
       seen.add(platform.id);
+      if (prefix !== undefined && !platform.id.startsWith(`${prefix}_`)) {
+        issues.push({
+          path: `${at}.id`,
+          message: `strictIds: platforms id must start with ${prefix}_ (got ${platform.id})`,
+          level: 'error',
+        });
+      }
     }
     if (!isPos(platform.pos) || !isIntPos(platform.pos)) {
       typeIssue(issues, `${at}.pos`, '[integer x,y]');
@@ -360,6 +495,7 @@ function validatePipes(
   list: unknown,
   coord: CoordSpec | undefined,
   seen: Set<string>,
+  prefix?: string,
 ): void {
   if (list === undefined) return;
   if (!Array.isArray(list)) return typeIssue(issues, 'entities.pipes', 'array');
@@ -372,6 +508,13 @@ function validatePipes(
       issues.push({ path: `${at}.id`, message: `duplicate id ${pipe.id}`, level: 'error' });
     } else {
       seen.add(pipe.id);
+      if (prefix !== undefined && !pipe.id.startsWith(`${prefix}_`)) {
+        issues.push({
+          path: `${at}.id`,
+          message: `strictIds: pipes id must start with ${prefix}_ (got ${pipe.id})`,
+          level: 'error',
+        });
+      }
     }
     if (!isIntPos(pipe.pos) || (coord && !inBounds(coord, pipe.pos))) {
       issues.push({ path: `${at}.pos`, message: 'pipe pos must be an integer point inside bounds', level: 'error' });
@@ -395,9 +538,62 @@ function validatePipes(
   });
 }
 
+/** `derived.distances`: a square, symmetric-agnostic matrix of finite non-negative numbers or `null`. */
+function validateDistances(issues: Issue[], path: string, value: unknown): void {
+  if (!isRecord(value)) return typeIssue(issues, path, 'object');
+  const nodes = value.nodes;
+  const matrix = value.matrix;
+  // An empty matrix is legitimate: a map with fewer than two route nodes has no pair to measure.
+  if (!isStringArray(nodes)) {
+    return typeIssue(issues, `${path}.nodes`, 'string[]');
+  }
+  if (new Set(nodes).size !== nodes.length) {
+    issues.push({ path, message: 'nodes must be unique', level: 'error' });
+  }
+  if (!Array.isArray(matrix) || matrix.length !== nodes.length) {
+    issues.push({ path, message: 'matrix must be square with one row per node', level: 'error' });
+    return;
+  }
+  for (const row of matrix) {
+    if (!Array.isArray(row) || row.length !== nodes.length) {
+      issues.push({ path, message: 'matrix must be square with one row per node', level: 'error' });
+      return;
+    }
+    for (const cell of row) {
+      if (cell === null) continue;
+      if (!isFiniteNumber(cell) || cell < 0) {
+        issues.push({
+          path,
+          message: 'matrix cells must be finite non-negative numbers or null',
+          level: 'error',
+        });
+        return;
+      }
+    }
+  }
+}
+
 function validateDerived(issues: Issue[], derived: unknown, coord: CoordSpec | undefined, seen: Set<string>): void {
   if (derived === undefined) return;
   if (!isRecord(derived)) return typeIssue(issues, 'derived', 'object');
+  if (derived.distances !== undefined) {
+    validateDistances(issues, 'derived.distances', derived.distances);
+  }
+  if (derived.region_adjacency !== undefined) {
+    if (!Array.isArray(derived.region_adjacency)) {
+      typeIssue(issues, 'derived.region_adjacency', 'array');
+    } else {
+      derived.region_adjacency.forEach((entry, index) => {
+        const at = `derived.region_adjacency[${index}]`;
+        if (!isRecord(entry)) return typeIssue(issues, at, 'object');
+        if (!isString(entry.a)) typeIssue(issues, `${at}.a`, 'non-empty string');
+        if (!isString(entry.b)) typeIssue(issues, `${at}.b`, 'non-empty string');
+        if (entry.chokes !== undefined && !isStringArray(entry.chokes)) {
+          typeIssue(issues, `${at}.chokes`, 'string[]');
+        }
+      });
+    }
+  }
   if (derived.chokes !== undefined) {
     if (!Array.isArray(derived.chokes)) {
       typeIssue(issues, 'derived.chokes', 'array');
@@ -441,7 +637,7 @@ function validateDerived(issues: Issue[], derived: unknown, coord: CoordSpec | u
   }
 }
 
-export function validateSchema(value: unknown): Issue[] {
+export function validateSchema(value: unknown, options: SchemaOptions = {}): Issue[] {
   const issues: Issue[] = [];
   if (!isRecord(value)) {
     issues.push({ path: '$', message: 'BASE must be an object', level: 'error' });
@@ -655,8 +851,12 @@ export function validateSchema(value: unknown): Issue[] {
   validateDependencies(issues, value.dependencies);
   validateAssets(issues, value.assets);
 
-  validateEntities(issues, value, coord, profile, seen);
+  validateEntities(issues, value, coord, profile, seen, options);
   validateDerived(issues, value.derived, coord, seen);
+
+  if (value.ext !== undefined && !isRecord(value.ext)) {
+    typeIssue(issues, 'ext', 'object');
+  }
 
   if (!isRecord(value.rules)) {
     typeIssue(issues, 'rules', 'object');
@@ -750,6 +950,9 @@ export function validateSchema(value: unknown): Issue[] {
       typeof meta.parent_version !== 'string'
     ) {
       typeIssue(issues, 'meta.parent_version', 'string or null');
+    }
+    if (meta.author !== undefined && !isString(meta.author)) {
+      typeIssue(issues, 'meta.author', 'non-empty string');
     }
     if (meta.status === 'completed') {
       if (meta.freeze_hash !== undefined && meta.freeze_hash !== null && typeof meta.freeze_hash !== 'string') {

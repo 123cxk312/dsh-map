@@ -106,17 +106,28 @@ export function sha256(data: string | Uint8Array): HashString {
   return sha256Bytes(data);
 }
 
-export function resolveHashProfile(value: unknown): HashProfile {
-  if (value === undefined || value === null || value === LEGACY_HASH_PROFILE) {
-    return LEGACY_HASH_PROFILE;
+/**
+ * Resolve a declared hash profile.
+ *
+ * `undefined`/`null` is ambiguous: a legacy map predates the field, while a caller may also have forgotten to
+ * write it. Passing `fallback` says "treat a missing profile as this one", which is what legacy compatibility
+ * needs; omitting it makes the omission an error. The explicit `LEGACY_HASH_PROFILE` value still resolves, so
+ * old maps keep working.
+ */
+export function resolveHashProfile(value: unknown, fallback?: HashProfile): HashProfile {
+  if (value === undefined || value === null) {
+    if (fallback !== undefined) return fallback;
+    throw new HashProfileError(value);
   }
+  if (value === LEGACY_HASH_PROFILE) return LEGACY_HASH_PROFILE;
   if (value === HASH_PROFILE) return HASH_PROFILE;
   if (value === HASH_PROFILE_EXCLUDE_AUDIT) return HASH_PROFILE_EXCLUDE_AUDIT;
   throw new HashProfileError(value);
 }
 
+/** Legacy compatibility: a map without `meta.hash_profile` is a `/1` map. */
 export function hashProfileOf(base: Pick<BaseMap, 'meta'>): HashProfile {
-  return resolveHashProfile(base.meta.hash_profile);
+  return resolveHashProfile(base.meta.hash_profile, LEGACY_HASH_PROFILE);
 }
 
 /** Excludes metadata and dependency fields; shared by base/geometry hashes. */
@@ -147,7 +158,12 @@ export function contentHash(
   layers: HashLayers = {},
   options: ContentHashOptions = {},
 ): string {
-  const profile = resolveHashProfile(options.profile ?? base.meta.hash_profile);
+  // A missing profile stays legacy-compatible: every map written before the field existed has no
+  // `meta.hash_profile`, and rehashing it as `/2` would silently change its identity.
+  const profile = resolveHashProfile(
+    options.profile ?? base.meta.hash_profile,
+    LEGACY_HASH_PROFILE,
+  );
   if (profile === HASH_PROFILE_EXCLUDE_AUDIT) {
     return hashBase(base, layers, { profile, stripAudit: true });
   }

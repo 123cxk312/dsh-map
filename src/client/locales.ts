@@ -101,6 +101,8 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'history.targetsTitle': '可回滚目标',
     'history.freeze': '冻结当前版本',
     'history.rollbackTo': '回滚到此版本',
+    'history.rollbackWarning': '回滚会写入一个新版本，并把图恢复成草稿；当前版本不会被删除。',
+    'history.rollbackConfirm': '确认回滚',
     'history.rolledBack': '已回滚到',
     'history.notRestored': '未回滚:',
     'history.frozen': '已冻结',
@@ -213,6 +215,9 @@ export const LOCALES: Record<string, Record<string, string>> = {
     'history.targetsTitle': 'Rollback targets',
     'history.freeze': 'Freeze current version',
     'history.rollbackTo': 'Roll back to this version',
+    'history.rollbackWarning':
+      'Rolling back writes a new version and restores the map as a draft; the current version is not deleted.',
+    'history.rollbackConfirm': 'Confirm rollback',
     'history.rolledBack': 'Rolled back to',
     'history.notRestored': 'Not restored:',
     'history.frozen': 'Frozen',

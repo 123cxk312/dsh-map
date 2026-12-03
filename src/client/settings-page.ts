@@ -90,10 +90,18 @@ interface ViewState {
     blockers: readonly { readonly code: string; readonly message: string }[];
     acknowledged: boolean;
   };
+  /** The rollback confirmation, when open. State only: opening it must never write. */
+  confirmRollback?: {
+    mapId: string;
+    hash: string;
+    version: number;
+    status: string;
+  };
 }
 
 /** The cancel button's id, so focus can be placed on the safe choice when the panel opens. */
 const FREEZE_CANCEL_ID = 'dsh-map-freeze-cancel';
+const ROLLBACK_CANCEL_ID = 'dsh-map-rollback-cancel';
 
 /**
  * Render the checks that did not run, split by *why* they did not run.
@@ -461,6 +469,11 @@ export class MapSettingsPage {
       this.root.append(this.renderFreezeConfirm(this.state.confirmFreeze));
       // Focus the safe choice. Confirm is reachable by Tab, not by hitting Enter on a reflex.
       this.root.querySelector<HTMLElement>(`#${FREEZE_CANCEL_ID}`)?.focus();
+    }
+    if (this.state.confirmRollback !== undefined) {
+      this.root.append(this.renderRollbackConfirm(this.state.confirmRollback));
+      // Same rule as freeze: the destructive button must not be the focused one.
+      this.root.querySelector<HTMLElement>(`#${ROLLBACK_CANCEL_ID}`)?.focus();
     }
   }
 
@@ -835,7 +848,8 @@ export class MapSettingsPage {
                 text: `v${target.version} ${target.status} ${target.hash.slice(0, 19)}…`,
               }),
               button(t('history.rollbackTo'), () => {
-                void this.rollback(detail.id, target.hash);
+                // Rollback writes a new version; open a confirmation instead of writing on the first click.
+                this.openRollbackConfirm(detail.id, target);
               }),
             ]),
           ),
@@ -905,6 +919,73 @@ export class MapSettingsPage {
       this.state.notice = `${t('freeze.done')} ${result.map_id} freeze=${result.freeze_hash.slice(0, 19)}…`;
       this.state.detail = await unwrap(remote.detail(pending.mapId));
     });
+  }
+
+  /**
+   * Open the rollback confirmation. Pure local state: this must never write.
+   *
+   * A rollback appends a new version and changes the map's status, so the first click is deliberately harmless.
+   */
+  private openRollbackConfirm(mapId: string, target: RollbackTarget): void {
+    this.state = {
+      ...this.state,
+      confirmRollback: {
+        mapId,
+        hash: target.hash,
+        version: target.version,
+        status: target.status,
+      },
+      error: undefined,
+      notice: undefined,
+    };
+    this.render();
+  }
+
+  private closeRollbackConfirm(): void {
+    this.state = { ...this.state, confirmRollback: undefined };
+    this.render();
+  }
+
+  private async confirmRollback(): Promise<void> {
+    const pending = this.state.confirmRollback;
+    if (pending === undefined) return;
+    this.state = { ...this.state, confirmRollback: undefined };
+    await this.rollback(pending.mapId, pending.hash);
+  }
+
+  /**
+   * The rollback confirmation panel.
+   *
+   * Shows the exact target (version, status, hash) because "roll back" is not a description of a destination.
+   * Escape closes it, and the cancel button is focused so a stray Enter does not write.
+   */
+  private renderRollbackConfirm(pending: NonNullable<ViewState['confirmRollback']>): HTMLElement {
+    const panel = section(t('history.rollbackTo'), [
+      el('p', { className: 'dsh-map-notice', text: t('history.rollbackWarning') }),
+      row(t('detail.version'), `v${String(pending.version)} ${pending.status}`),
+      row(t('detail.contentHash'), pending.hash),
+      el('div', { className: 'dsh-map-actions dsh-map-confirm' }, [
+        el('button', {
+          className: 'dsh-map-button',
+          id: ROLLBACK_CANCEL_ID,
+          text: t('freeze.cancel'),
+          onClick: () => {
+            this.closeRollbackConfirm();
+          },
+        }),
+        button(t('history.rollbackConfirm'), () => {
+          void this.confirmRollback();
+        }),
+      ]),
+    ]);
+    // Bound on the panel, not on `document`: a document listener outlives this render and would close other
+    // panels later. `stopPropagation` keeps Escape from reaching a form above.
+    panel.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      this.closeRollbackConfirm();
+    });
+    return panel;
   }
 
   /**

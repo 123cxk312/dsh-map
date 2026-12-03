@@ -247,9 +247,15 @@ export interface RegionAdjacency {
   chokes?: string[];
 }
 
+/** `derived.distances`: node ids plus a square matrix of costs (null = unreachable). */
+export interface DistanceMatrix {
+  nodes: string[];
+  matrix: Array<Array<number | null>>;
+}
+
 export interface Derived {
   chokes?: Choke[];
-  distances?: unknown;
+  distances?: DistanceMatrix;
   routes?: NamedRoute[];
   region_adjacency?: RegionAdjacency[];
 }

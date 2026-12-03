@@ -119,6 +119,11 @@ test('longest root wins when roots overlap', () => {
  * Two defects are pinned here: the old `save` glob denied `save.ts` (a source file this project reads), and
  * neither `.git` nor `node_modules` was denied at all, so a path could resolve into either.
  */
+test('default deny list covers credentials.json', () => {
+  // `.credentials.yaml` alone missed the JSON spelling used by several cloud SDKs.
+  assert.ok(DEFAULT_DENY_PATTERNS.includes('**/credentials.json'));
+});
+
 test('the shipped deny list blocks repositories, dependencies and saves', () => {
   const real = new PathPolicy({
     roots: [{ path: process.cwd(), read: true, write: true }],
@@ -169,7 +174,7 @@ test('the save relaxation covers source files only', () => {
   for (const path of ['save', 'save.json', 'save_01.json']) {
     assert.notEqual(real.matchDeny(path), undefined, `${path} must stay denied`);
   }
-  assert.equal(DEFAULT_DENY_PATTERNS.length, 24, 'the list has 24 entries');
+  assert.equal(DEFAULT_DENY_PATTERNS.length, 25, 'the list has 25 entries');
 });
 
 test('an 8.3 short name in an existing prefix is resolved, not rejected', () => {

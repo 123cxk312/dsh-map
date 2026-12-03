@@ -76,11 +76,13 @@ async function mountPage(payload: Record<string, unknown>): Promise<{
   document: Document;
   calls: string[];
   freezeArgs: unknown[][];
+  rollbackArgs: unknown[][];
   teardown(): void;
 }> {
   const harness = await installBrowserGlobals();
   const calls: string[] = [];
   const freezeArgs: unknown[][] = [];
+  const rollbackArgs: unknown[][] = [];
   const { MapSettingsPage, setTranslator } = await import('../src/client/settings-page.ts');
   const { LOCALES } = await import('../src/client/locales.ts');
   const english = (LOCALES as Record<string, Record<string, string>>).en ?? {};
@@ -108,6 +110,30 @@ async function mountPage(payload: Record<string, unknown>): Promise<{
       calls.push('freeze');
       freezeArgs.push(args);
       return { ok: true, value: { map_id: 'm1', hash: 'sha256:a', freeze_hash: 'sha256:b', authorization: 'human-settings' } };
+    },
+    rollbackTargets: async (...args: unknown[]) => {
+      calls.push('rollbackTargets');
+      return {
+        ok: true,
+        value: [
+          {
+            version: 2,
+            hash: 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            freeze_hash: null,
+            status: 'draft',
+            updated_at: null,
+            note: 'snapshot',
+          },
+        ],
+      };
+    },
+    rollback: async (...args: unknown[]) => {
+      calls.push('rollback');
+      rollbackArgs.push(args);
+      return {
+        ok: true,
+        value: { map_id: 'm1', from_version: 3, to_version: 3, hash: 'sha256:b', restored: true },
+      };
     },
   };
 
@@ -148,6 +174,7 @@ async function mountPage(payload: Record<string, unknown>): Promise<{
     document: harness.document,
     calls,
     freezeArgs,
+    rollbackArgs,
     teardown() {
       void dispose;
       harness.teardown();
@@ -336,6 +363,39 @@ test('T7: a completed map cannot even open the panel', async () => {
     const root = harness.page.root;
     const button = freezeButton(root);
     assert.equal(button.disabled, true, 'freezing a completed map is disabled');
+  } finally {
+    harness.teardown();
+  }
+});
+
+test('T8: rollback asks before writing', async () => {
+  const targetHash = 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  const harness = await mountPage(detail());
+  try {
+    const root = harness.page.root;
+    const buttons = (): HTMLButtonElement[] => [...root.querySelectorAll('button')] as HTMLButtonElement[];
+
+    const list = buttons().find((item) => /list rollback targets/i.test(item.textContent ?? ''));
+    assert.ok(list !== undefined, 'a targets button must be rendered');
+    list.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const rollback = buttons().find((item) => /roll back to this version/i.test(item.textContent ?? ''));
+    assert.ok(rollback !== undefined, 'a rollback button must be rendered per target');
+    rollback.click();
+
+    // The first click must open a panel, not write.
+    assert.equal(harness.calls.filter((call) => call === 'rollback').length, 0, 'opening must not roll back');
+    assert.match(root.textContent ?? '', /writes a new version/i);
+    assert.match(root.textContent ?? '', /v2 draft/);
+
+    const confirm = buttons().find((item) => /confirm rollback/i.test(item.textContent ?? ''));
+    assert.ok(confirm !== undefined, 'the panel must offer a confirm button');
+    confirm.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.equal(harness.calls.filter((call) => call === 'rollback').length, 1, 'confirm writes exactly once');
+    assert.deepEqual(harness.rollbackArgs[0], ['m1', targetHash]);
   } finally {
     harness.teardown();
   }
