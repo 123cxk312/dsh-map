@@ -119,19 +119,66 @@ export function buildRenderFrame(
     stats.terrain += 1;
   };
 
+  const runsSupported = projection.cell([0, 0]).kind === 'rect';
+
+  /**
+   * One rectangle covering `[startX, endX)` on row `y`. Only valid when cells project to rectangles; the caller
+   * falls back to per-cell primitives otherwise. `stats.terrain` still counts cells, not runs.
+   */
+  const pushRun = (y: number, startX: number, endX: number, fill: string): void => {
+    if (endX <= startX) return;
+    const [x0, y0] = projection.vertex([startX, y]);
+    const scale = projection.profile.scale;
+    primitives.push({
+      kind: 'rect',
+      layer: 'terrain',
+      x: x0,
+      y: y0,
+      width: (endX - startX) * scale,
+      height: scale,
+      fill,
+    });
+    stats.terrain += endX - startX;
+  };
+
   if (view === 'side_view' && loaded.solid !== undefined) {
     for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (loaded.solid[y * w + x] === 1) pushCell([x, y], COLORS.solid);
+      if (!runsSupported) {
+        for (let x = 0; x < w; x++) {
+          if (loaded.solid[y * w + x] === 1) pushCell([x, y], COLORS.solid);
+        }
+        continue;
+      }
+      let runStart = -1;
+      for (let x = 0; x <= w; x++) {
+        const solid = x < w && loaded.solid[y * w + x] === 1;
+        if (solid && runStart < 0) runStart = x;
+        if (!solid && runStart >= 0) {
+          pushRun(y, runStart, x, COLORS.solid);
+          runStart = -1;
+        }
       }
     }
   } else if (view === 'grid_fp' && loaded.walkable !== undefined) {
     // First-person grid: walls are solid cells; walkable cells stay dark so
     // doors/events/hotspots read as the only bright surfaces.
     for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (loaded.walkable[y * w + x] === 1) pushCell([x, y], COLORS.floor);
-        else pushCell([x, y], COLORS.wall);
+      if (!runsSupported) {
+        for (let x = 0; x < w; x++) {
+          if (loaded.walkable[y * w + x] === 1) pushCell([x, y], COLORS.floor);
+          else pushCell([x, y], COLORS.wall);
+        }
+        continue;
+      }
+      let runStart = 0;
+      for (let x = 1; x <= w; x++) {
+        const previous = loaded.walkable[y * w + x - 1] === 1;
+        // At the row end force a change so the final run is flushed.
+        const current = x < w ? loaded.walkable[y * w + x] === 1 : !previous;
+        if (current !== previous) {
+          pushRun(y, runStart, x, previous ? COLORS.floor : COLORS.wall);
+          runStart = x;
+        }
       }
     }
   } else if (view === 'point_click') {

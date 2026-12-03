@@ -55,6 +55,22 @@ function answerMeta(answer: unknown): { op?: string; cache?: 'hit' | 'miss'; alg
 }
 
 /**
+ * Append tasks still in flight. Accounting is fire-and-forget so a slow or read-only store cannot delay an
+ * answer; this set exists so tests and a graceful shutdown can wait for the records to land.
+ */
+const pending = new Set<Promise<void>>();
+
+/**
+ * Wait for every token record currently being written.
+ *
+ * Accounting is observation-only: losing a record on a crash is acceptable, but a caller that needs the file to
+ * be complete (tests, shutdown) must have a way to wait.
+ */
+export async function flushTokenAccounting(): Promise<void> {
+  await Promise.allSettled([...pending]);
+}
+
+/**
  * Decorate one tool definition with accounting.
  *
  * @param definition - the tool as it is registered.
@@ -74,9 +90,9 @@ export function withTokenAccounting(
       const answer = await definition.execute(args, exec);
       const elapsed = performance.now() - started;
 
-      // Accounting is observation-only: the append is awaited so the settings
-      // page reflects this call immediately, but its failure is logged and never
-      // changes or fails the answer.
+      // Accounting is observation-only and must not gate the answer: the append is fire-and-forget, so a slow
+      // disk, a read-only mount or a failing SafeFs can only lose a record, never delay or fail this call. The
+      // pending set keeps the promise alive long enough to be awaited by `flushTokenAccounting`.
       try {
         const meta = answerMeta(answer);
         const mapId = answerMap(answer, args);
@@ -90,10 +106,24 @@ export function withTokenAccounting(
           ...(meta.algorithm === undefined ? {} : { algorithm: meta.algorithm }),
         });
         if (mapId !== undefined) {
-          const outcome = await appendTokenRecord(store, mapId, record);
-          if (!outcome.ok) {
-            console.warn(`[dsh-map] token record skipped: ${outcome.reason}`);
-          }
+          let task: Promise<void>;
+          task = appendTokenRecord(store, mapId, record)
+            .then((outcome) => {
+              if (!outcome.ok) {
+                console.warn(`[dsh-map] token record skipped: ${outcome.reason}`);
+              }
+            })
+            .catch((error: unknown) => {
+              console.warn(
+                `[dsh-map] token accounting failed: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+              );
+            })
+            .finally(() => {
+              pending.delete(task);
+            });
+          pending.add(task);
         }
       } catch (error) {
         console.warn(

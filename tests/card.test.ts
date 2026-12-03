@@ -23,7 +23,14 @@ function cardMap(): LoadedMap {
       { id: 'P5', pos: [7, 2], kind: 'home', name: 'Far Home' },
       { id: 'P6', pos: [0, 1], kind: 'shop', name: 'Near Shop' },
     ],
-    hotspots: [{ id: 'H1', pos: [3, 3], verbs: ['use', 'take'] }],
+    hotspots: [
+      {
+        id: 'H1',
+        pos: [3, 3],
+        verbs: ['use', 'take'],
+        requires: [{ quest: 'door_open', state: 'done' }],
+      },
+    ],
     hazards: [{ id: 'X1', pos: [3, 8], kind: 'spike' }],
   };
   base.derived = {
@@ -64,6 +71,12 @@ test('full card includes all entities and region card filters by polygon', () =>
   assert.ok(/^P6 /m.test(region));
   assert.ok(!/^P4 /m.test(region));
   assert.ok(!/^P5 /m.test(region));
+});
+
+test('hotspot requirements are rendered by content', () => {
+  const text = renderCard(cardMap(), { scope: 'full' });
+  // `req=1` said a condition existed but not which one; the card must name it.
+  assert.match(text, /req=quest=door_open,state=done/);
 });
 
 test('focus reorders entities by distance', () => {

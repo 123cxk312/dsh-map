@@ -152,6 +152,8 @@ test('MapIndex, card and map tool read DYN actors as a read-only overlay', async
 
     const cardTool = await handleMap({ op: 'card', map_id: 'world_map', scope: 'brief' }, store);
     assert.match(cardTool.text, /\nDYN\n/);
+    // No explicit focus: the card must still sort by the DYN player, and name the id rather than a raw point.
+    assert.match(cardTool.text, /\nfocus=C1/);
 
     const withContext = await handleMap(
       { op: 'status', map_id: 'world_map', context: { quests: { OPEN: 'done' } } },

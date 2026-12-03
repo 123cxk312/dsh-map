@@ -95,6 +95,30 @@ function collectEntities(base: BaseMap): IndexedEntity[] {
   for (const pipe of base.entities.pipes ?? []) {
     entities.push({ id: pipe.id, group: 'pipe', kind: 'pipe', pos: pipe.pos });
   }
+  for (const portal of base.entities.portals ?? []) {
+    entities.push({ id: portal.id, group: 'portal', kind: 'portal', pos: portal.pos });
+  }
+  for (const lane of base.entities.lanes ?? []) {
+    // A lane is a path, not a point. Index its first waypoint so `resolve`/`near` can name it; a lane with no
+    // waypoints has no defensible position and is skipped rather than placed at an invented one.
+    const start = lane.waypoints?.[0];
+    if (start === undefined) continue;
+    entities.push({ id: lane.id, group: 'lane', kind: 'lane', pos: start });
+  }
+  // Routes reference two entity ids; they can only be placed after those ids exist. The midpoint is the route's
+  // own position, and a route whose endpoint is not indexed is skipped (its position would be a guess).
+  const positions = new Map(entities.map((entity) => [entity.id, entity.pos]));
+  for (const route of base.derived?.routes ?? []) {
+    const from = positions.get(route.from);
+    const to = positions.get(route.to);
+    if (from === undefined || to === undefined) continue;
+    entities.push({
+      id: route.id,
+      group: 'route',
+      kind: 'route',
+      pos: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+    });
+  }
   return entities;
 }
 

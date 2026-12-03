@@ -5,6 +5,7 @@ import { apply } from '../src/plugin.ts';
 import { MapStore } from '../src/map/store.ts';
 import type { ToolDefinition, ToolExec } from '../src/tool/definitions.ts';
 import { cleanup, fixture, tempDir } from './helpers.ts';
+import { flushTokenAccounting } from '../src/tool/token-accounting.ts';
 
 function fakeContext(): {
   tools: ToolDefinition[];
@@ -59,6 +60,8 @@ test('DSH_MAP_ROOT takes precedence over config.root', async () => {
   } finally {
     if (previous === undefined) delete process.env.DSH_MAP_ROOT;
     else process.env.DSH_MAP_ROOT = previous;
+    // The map tool records tokens in the background; deleting the directory first would race that write.
+    await flushTokenAccounting();
     await cleanup(dir);
   }
 });

@@ -9,7 +9,7 @@ import {
   tokenLogPath,
   tokenRecord,
 } from '../src/map/token-observer.ts';
-import { withTokenAccounting } from '../src/tool/token-accounting.ts';
+import { withTokenAccounting, flushTokenAccounting } from '../src/tool/token-accounting.ts';
 import { enqueueAppend } from '../src/map/append-queue.ts';
 import type { ToolDefinition, ToolExec } from '../src/tool/definitions.ts';
 import { MapStore } from '../src/map/store.ts';
@@ -215,6 +215,8 @@ test('accounting never changes or fails the answer', async () => {
       meta: { op: 'status', map_id: 'ok_map' },
     });
 
+    // Accounting is fire-and-forget now; wait for the pending write before reading the file.
+    await flushTokenAccounting();
     const lines = (await readFile(join(dir, tokenLogPath('ok_map')), 'utf8'))
       .split('\n')
       .filter((line) => line.length > 0);
@@ -275,6 +277,51 @@ test('an unwritable log reports a reason instead of throwing', async () => {
     });
     assert.equal(outcome.ok, false);
     if (!outcome.ok) assert.ok(outcome.reason.length > 0, 'the reason must be readable');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('accounting does not block the answer on a slow append', async () => {
+  const dir = await tempDir();
+  const store = new MapStore(dir);
+  const result = fixture('empty', { width: 4, height: 4, id: 'slow_map' });
+  await store.save(result.base, result);
+  try {
+    const realAppend = store.safeFs.appendFile.bind(store.safeFs);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    store.safeFs.appendFile = async (request, data) => {
+      await gate;
+      return realAppend(request, data);
+    };
+
+    const definition: ToolDefinition = {
+      name: 'map',
+      description: '',
+      parameters: {},
+      output: { text: { type: 'string' } } as never,
+      async execute(): Promise<unknown> {
+        return { text: 'slow answer', meta: { op: 'status', map_id: 'slow_map' } };
+      },
+    };
+    const wrapped = withTokenAccounting(definition, store, 'map');
+
+    // The append is still gated, yet the answer must arrive. Waiting for it would time out here.
+    const outcome = await Promise.race([
+      wrapped.execute({ op: 'status' }, {} as ToolExec),
+      new Promise((resolve) => setTimeout(() => resolve('TIMEOUT'), 50)),
+    ]);
+    assert.notEqual(outcome, 'TIMEOUT', 'the answer must not wait for the append');
+
+    release();
+    await flushTokenAccounting();
+    const lines = (await readFile(join(dir, tokenLogPath('slow_map')), 'utf8'))
+      .split('\n')
+      .filter((line) => line.length > 0);
+    assert.equal(lines.length, 1, 'the deferred record still lands');
   } finally {
     await cleanup(dir);
   }

@@ -152,6 +152,34 @@ test('side_view keeps screen-space coordinates and renders solid cells', () => {
   assert.equal(frame.stats.terrain, 1);
 });
 
+test('side_view and grid_fp merge horizontal runs', () => {
+  // side_view: one fully solid row must be a single rect, not one per cell.
+  const side = mapFor('side_view', 8, 8);
+  const solid = new Uint8Array(8 * 8);
+  for (let x = 0; x < 8; x++) solid[2 * 8 + x] = 1;
+  side.solid = solid;
+  const sideFrame = buildRenderFrame(side, { view: 'side_view', scale: 10, padding: 4, hud: false });
+  const solidRuns = sideFrame.primitives.filter(
+    (primitive) =>
+      primitive.kind === 'rect' &&
+      primitive.layer === 'terrain' &&
+      primitive.fill === '#8b4513',
+  );
+  assert.equal(solidRuns.length, 1, 'the solid row is one run');
+  assert.equal(sideFrame.stats.terrain, 8, 'stats still count cells, not runs');
+
+  // grid_fp: same-colour neighbours merge. Row 0 is wall+floor (two runs), the other seven rows are one run
+  // each, so 9 terrain runs cover 64 cells.
+  const fp = mapFor('grid_fp', 8, 8);
+  fp.walkable![0] = 0;
+  const fpFrame = buildRenderFrame(fp, { view: 'grid_fp', scale: 10, padding: 4, hud: false });
+  const terrainRuns = fpFrame.primitives.filter(
+    (primitive) => primitive.kind === 'rect' && primitive.layer === 'terrain',
+  );
+  assert.equal(terrainRuns.length, 9, '2 runs in row 0 plus 7 full-floor rows');
+  assert.equal(fpFrame.stats.terrain, 64, 'stats still count cells, not runs');
+});
+
 test('frame generation is deterministic and includes route and DYN markers', () => {
   const loaded = mapFor('top_down');
   const route: Pos[] = [[0, 0], [1, 0], [2, 0]];

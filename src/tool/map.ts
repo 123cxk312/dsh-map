@@ -2,7 +2,7 @@ import type { MapStore } from '../map/store.ts';
 import { renderCard } from '../card/index.ts';
 import type { VarContext } from '../map/var.ts';
 import { parseVarContext } from '../map/var.ts';
-import { loadWorldSnapshot } from '../map/world.ts';
+import { loadWorldSnapshot, worldPlayerRef } from '../map/world.ts';
 import { MapIndex } from '../query/index.ts';
 import type { RenderViewId } from '../view/types.ts';
 import type { ToolConfig, ToolDefinition, ToolExec, ToolResult } from './definitions.ts';
@@ -148,7 +148,10 @@ async function card(
   const snapshot = await loadWorldSnapshot(store, mapId, {
     ...(context === undefined ? {} : { context }),
   });
-  const focus = pointArg(input.focus);
+  // Default the focus to the player (or the first spawn) so a card read without an explicit point still sorts
+  // by "near me". `worldPlayerRef` returns an id, not a position: `renderCard` then resolves it to both a point
+  // and a label, which is what makes `focus=C1` show up instead of `focus=(1,1)`.
+  const focus = pointArg(input.focus) ?? worldPlayerRef(snapshot);
   const regionId = stringArg(input.region);
   const view = stringArg(input.view);
   if (view !== undefined && !CARD_VIEWS.includes(view as RenderViewId)) {

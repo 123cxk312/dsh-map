@@ -97,7 +97,9 @@ function findLandmarks(
         const ny = y + oy;
         if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
         for (const entity of buckets.get(ny * width + nx) ?? []) {
-          if (seen.has(entity.id) || entity.group === 'actor') continue;
+          // Routes are placed at the midpoint of their endpoints; treating one as a `via` landmark would name a
+          // synthetic point as if it were a real place the player passes through.
+          if (seen.has(entity.id) || entity.group === 'actor' || entity.group === 'route') continue;
           const dx = entity.pos[0] - x;
           const dy = entity.pos[1] - y;
           if (dx * dx + dy * dy > radiusSquared) continue;

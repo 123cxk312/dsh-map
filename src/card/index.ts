@@ -37,6 +37,27 @@ function distance(a: Pos, b: Pos): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
+/**
+ * Render one `requires` entry so a reader can tell why a hotspot is closed.
+ *
+ * The card used to print only the number of requirements (`req=2`), which says a condition exists but not what
+ * it is. Scalars print verbatim, objects print as `key=value` pairs joined by `,`, and anything else falls back
+ * to JSON so an exotic shape still shows up instead of disappearing.
+ */
+function formatRequirement(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null) {
+    return String(value);
+  }
+  if (Array.isArray(value)) return `[${value.map(formatRequirement).join(',')}]`;
+  if (typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([key, inner]) => `${key}=${formatRequirement(inner)}`)
+      .join(',');
+  }
+  return JSON.stringify(value) ?? String(value);
+}
+
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
@@ -123,7 +144,9 @@ export function renderCard(map: LoadedMap, options: CardOptions = {}): string {
   });
   const hotspots = sectionLines(filter(base.entities.hotspots ?? []), max, focus, (hotspot) => {
     const verbs = hotspot.verbs?.length ? ` ${hotspot.verbs.join(',')}` : '';
-    const requires = hotspot.requires?.length ? ` req=${hotspot.requires.length}` : '';
+    const requires = hotspot.requires?.length
+      ? ` req=${hotspot.requires.map(formatRequirement).join(';')}`
+      : '';
     return `${hotspot.id} (${hotspot.pos[0]},${hotspot.pos[1]})${verbs}${requires}`;
   });
   const hazards = sectionLines(filter(base.entities.hazards ?? []), max, focus, (hazard) => {

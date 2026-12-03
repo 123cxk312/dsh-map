@@ -6,6 +6,7 @@ import { cleanup, tempDir } from './helpers.ts';
 import { apply, type PluginContext } from '../src/plugin.ts';
 import type { ToolDefinition } from '../src/tool/definitions.ts';
 import { writeSyntheticStitched } from './synthetic-image.ts';
+import { flushTokenAccounting } from '../src/tool/token-accounting.ts';
 
 interface Harness {
   readonly ctx: PluginContext;
@@ -85,6 +86,7 @@ test('approval mounted after apply() is used for map build', async () => {
     assert.equal(await stat(join(storeRoot, 'late_approval')).then(() => true), true);
   } finally {
     h.dispose();
+    await flushTokenAccounting();
     await cleanup(dir);
   }
 });
@@ -114,6 +116,7 @@ test('late-mounted approval reaches IMAGE_MULTIPLE_PLAYERS instead of FS_APPROVA
     assert.doesNotMatch(result.text, /FS_APPROVAL_UNAVAILABLE/);
   } finally {
     h.dispose();
+    await flushTokenAccounting();
     await cleanup(dir);
   }
 });
@@ -131,6 +134,7 @@ test('map build still fails closed when no approval service ever appears', async
     assert.equal(result.meta.code, 'FS_APPROVAL_UNAVAILABLE');
   } finally {
     h.dispose();
+    await flushTokenAccounting();
     await cleanup(dir);
   }
 });

@@ -45,6 +45,32 @@ test('MapIndex indexes entities and resolves ids/coordinates', () => {
   );
 });
 
+test('MapIndex indexes routes, portals and lanes', () => {
+  const loaded = queryMap();
+  loaded.base.entities.portals = [{ id: 'Y1', pos: [7, 1] }];
+  loaded.base.entities.lanes = [{ id: 'L1', waypoints: [[1, 1], [2, 1]] }];
+  const index = new MapIndex(loaded);
+
+  // The route used to throw UNKNOWN_ID: it was never collected.
+  assert.equal(index.resolve('R.home_shop').label, 'R.home_shop');
+  // Midpoint of P1 [2,1] and P2 [8,8].
+  assert.deepEqual(index.resolve('R.home_shop').pos, [5, 4.5]);
+  assert.equal(index.entity('R.home_shop')?.group, 'route');
+
+  assert.equal(index.entity('Y1')?.group, 'portal');
+  assert.deepEqual(index.resolve('Y1').pos, [7, 1]);
+
+  assert.equal(index.entity('L1')?.group, 'lane');
+  assert.deepEqual(index.resolve('L1').pos, [1, 1]);
+});
+
+test('a lane without waypoints is not indexed at an invented position', () => {
+  const loaded = queryMap();
+  loaded.base.entities.lanes = [{ id: 'L_empty', waypoints: [] }];
+  const index = new MapIndex(loaded);
+  assert.equal(index.entity('L_empty'), undefined);
+});
+
 test('near and nearest sort by distance and support kind filters', () => {
   const index = new MapIndex(queryMap());
   const near = index.near([1, 1], 3);
@@ -65,7 +91,9 @@ test('near and nearest sort by distance and support kind filters', () => {
 test('search matches id, name, kind and respects the result limit', () => {
   const index = new MapIndex(queryMap());
   assert.deepEqual(index.search('iron').map((item) => item.id), ['P1']);
-  assert.deepEqual(index.search('shop').map((item) => item.id), ['P1']);
+  // Routes are indexed now, so an id that contains the term matches too. Order is score-then-id; P1 (name hit)
+  // outranks the route id hit.
+  assert.deepEqual(index.search('shop').map((item) => item.id), ['P1', 'R.home_shop']);
   assert.deepEqual(index.search('p', 2).map((item) => item.id), ['P1', 'P2']);
   assert.equal(index.search('p', 1).length, 1);
   assert.deepEqual(index.search(''), []);
