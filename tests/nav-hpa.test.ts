@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { astar } from '../src/nav/astar.ts';
-import { astarHpa, clearHpaCache } from '../src/nav/hpa.ts';
+import { astarHpa, clearHpaCache, walkableSignature } from '../src/nav/hpa.ts';
 import type { Pos } from '../src/map/types.ts';
 
 function openGrid(width: number, height: number, seed = 1): Uint8Array {
@@ -232,4 +232,25 @@ test('HPA reports unreachable when the goal is walled off', () => {
   }
   const result = astarHpa(walkable, width, height, [1, 1], goal, { clusterSize: 32 });
   assert.equal(result.found, false);
+});
+
+test('walkable signature is computed once per array identity', () => {
+  let reads = 0;
+  const proxy = new Proxy(new Uint8Array(16).fill(1), {
+    get(target, property, receiver) {
+      if (property === 'length' || (typeof property === 'string' && /^\d+$/.test(property))) {
+        reads += 1;
+      }
+      return Reflect.get(target, property, target);
+    },
+  });
+  const walkable = proxy as unknown as Uint8Array;
+
+  const first = walkableSignature(walkable);
+  assert.ok(reads > 0, 'the first call has to read the array');
+  const afterFirst = reads;
+
+  const second = walkableSignature(walkable);
+  assert.equal(second, first);
+  assert.equal(reads, afterFirst, 'the second call must not read the array again');
 });

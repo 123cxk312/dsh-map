@@ -40,7 +40,7 @@ export interface CrossMapRoute {
   readonly legs: readonly CrossMapLeg[];
   readonly cost: number;
   readonly maps: readonly string[];
-  readonly reason?: 'NO_PATH' | 'UNREACHABLE' | 'REQUIREMENT';
+  readonly reason?: 'NO_PATH' | 'UNREACHABLE' | 'REQUIREMENT' | 'PORTAL_MISSING';
   readonly missing?: readonly PortalRequirement[];
 }
 
@@ -111,8 +111,8 @@ export function findMapChain(
   fromMap: string,
   toMap: string,
   context: VarContext | undefined,
-): { maps: string[] | null; missing: PortalRequirement[] } {
-  if (fromMap === toMap) return { maps: [fromMap], missing: [] };
+): { maps: string[] | null; missing: PortalRequirement[]; edges: PortalEdge[] | null } {
+  if (fromMap === toMap) return { maps: [fromMap], missing: [], edges: [] };
   const adjacency = new Map<string, PortalEdge[]>();
   for (const edge of edges) {
     const list = adjacency.get(edge.mapId) ?? [];
@@ -149,18 +149,22 @@ export function findMapChain(
     }
   }
 
-  if (!distance.has(toMap)) return { maps: null, missing };
+  if (!distance.has(toMap)) return { maps: null, missing, edges: null };
   const chain: string[] = [toMap];
+  const chainEdges: PortalEdge[] = [];
   let cursor = toMap;
   while (cursor !== fromMap) {
     const previous = parent.get(cursor);
-    if (previous === undefined) return { maps: null, missing };
+    if (previous === undefined) return { maps: null, missing, edges: null };
     chain.push(previous.map);
+    // `previous.edge` is the edge that entered `cursor`; reversing both keeps them aligned with `chain`.
+    chainEdges.push(previous.edge);
     cursor = previous.map;
   }
   chain.reverse();
+  chainEdges.reverse();
   void blocked;
-  return { maps: chain, missing };
+  return { maps: chain, missing, edges: chainEdges };
 }
 
 export interface CrossMapRouteOptions {
@@ -286,9 +290,9 @@ export async function crossMapRoute(options: CrossMapRouteOptions): Promise<Cros
       break;
     }
     const nextMap = chain.maps[i + 1]!;
-    const edge = edges.find(
-      (item) => item.mapId === mapId && item.to.map_id === nextMap,
-    );
+    // Use the edge the chain actually chose. `edges.find` picked the first portal between two maps, which could
+    // be the one a requirement had just rejected.
+    const edge = chain.edges?.[i];
     if (edge === undefined) {
       return {
         found: false,
@@ -298,6 +302,20 @@ export async function crossMapRoute(options: CrossMapRouteOptions): Promise<Cros
         cost: Number.POSITIVE_INFINITY,
         maps: chain.maps,
         reason: 'NO_PATH',
+      };
+    }
+    // Defence in depth: the chain filtered on requirements, but context is evaluated again here so a caller
+    // cannot get a route through a gate the final check would reject.
+    if (!portalRequirementMet(edge.req, options.context)) {
+      return {
+        found: false,
+        from: { map_id: options.fromMap, pos: startResolved.pos },
+        to: { map_id: options.toMap, pos: goalResolved.pos },
+        legs,
+        cost: Number.POSITIVE_INFINITY,
+        maps: chain.maps,
+        reason: 'REQUIREMENT',
+        missing: edge.req === undefined ? [] : [edge.req],
       };
     }
     const snapshot = await ensure(mapId);
@@ -318,11 +336,34 @@ export async function crossMapRoute(options: CrossMapRouteOptions): Promise<Cros
     total += leg.cost + edge.cost;
     cursorMap = nextMap;
     const targetSnapshot = await ensure(nextMap);
-    if (targetSnapshot === undefined) break;
+    if (targetSnapshot === undefined) {
+      return {
+        found: false,
+        from: { map_id: options.fromMap, pos: startResolved.pos },
+        to: { map_id: options.toMap, pos: goalResolved.pos },
+        legs,
+        cost: Number.POSITIVE_INFINITY,
+        maps: chain.maps,
+        reason: 'PORTAL_MISSING',
+      };
+    }
     const targetPortal = (targetSnapshot.base.entities.portals ?? []).find(
       (portal) => portal.id === edge.to.portal_id,
     );
-    cursorPoint = targetPortal?.pos ?? cursorPoint;
+    if (targetPortal === undefined) {
+      // The edge points at a portal the target map does not have. Continuing would place the next leg at the old
+      // cursor and still report `found: true`, which is a silently wrong route.
+      return {
+        found: false,
+        from: { map_id: options.fromMap, pos: startResolved.pos },
+        to: { map_id: options.toMap, pos: goalResolved.pos },
+        legs,
+        cost: Number.POSITIVE_INFINITY,
+        maps: chain.maps,
+        reason: 'PORTAL_MISSING',
+      };
+    }
+    cursorPoint = targetPortal.pos;
   }
   void cursorMap;
 

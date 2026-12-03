@@ -86,6 +86,19 @@ export const EXPERIENCE_PROFILES: Readonly<Record<string, ExperienceProfile>> = 
   collect: { id: 'collect', maxRisk: 0.5, tolerance: 1.25, riskWeight: 1, resourceWeight: 2, timeWeight: 0.5 },
 };
 
+/**
+ * Unit conversions for the experience cost.
+ *
+ * The cost is **weighted seconds**: connector distance is converted from tiles at one second per tile, and every
+ * edge term carries its own unit constant. Without this the connector stayed in tiles while edge time was in
+ * seconds, and `risk * 2` was an unexplained magic number. `timeWeight` now scales both the connector and the
+ * edge time, so a profile means the same thing along the whole path.
+ */
+const SECONDS_PER_TILE = 1;
+const RISK_SECONDS = 2;
+const RESOURCE_SECONDS = 1;
+const CONFIDENCE_SECONDS = 1;
+
 export class ExperienceError extends Error {
   readonly code: string;
 
@@ -328,7 +341,7 @@ export interface ExperienceQuery {
   readonly baseHash: string;
   readonly profile?: string;
   readonly maxNodeDistance?: number;
-  /** Base planner result used for the tolerance check. */
+  /** Base planner result used for the tolerance check. Unit: tiles. */
   readonly baseCost: number;
   /** True when every cell of a segment is walkable in the current snapshot. */
   readonly isClear: (from: Pos, to: Pos) => boolean;
@@ -460,7 +473,7 @@ export function routeWithExperience(
   for (const node of startNodes) {
     if (!query.isClear(query.start, node.pos)) continue;
     const state: PathState = {
-      cost: distance(query.start, node.pos),
+      cost: profile.timeWeight * distance(query.start, node.pos) * SECONDS_PER_TILE,
       risk: 0,
       path: [node.id],
     };
@@ -478,7 +491,9 @@ export function routeWithExperience(
       const goalNode = byId.get(current.id);
       if (goalNode !== undefined && query.isClear(goalNode.pos, query.goal)) {
         const state: PathState = {
-          cost: current.state.cost + distance(goalNode.pos, query.goal),
+          cost:
+            current.state.cost +
+            profile.timeWeight * distance(goalNode.pos, query.goal) * SECONDS_PER_TILE,
           risk: current.state.risk,
           path: current.state.path,
         };
@@ -492,9 +507,9 @@ export function routeWithExperience(
       if (other === undefined || !query.isClear(byId.get(current.id)!.pos, other.pos)) continue;
       const edgeCost =
         profile.timeWeight * Math.max(0, edge.time) +
-        profile.riskWeight * edge.risk * 2 +
-        profile.resourceWeight * edge.resource +
-        (1 - Math.min(1, edge.conf)) * 1;
+        profile.riskWeight * edge.risk * RISK_SECONDS +
+        profile.resourceWeight * edge.resource * RESOURCE_SECONDS +
+        (1 - Math.min(1, edge.conf)) * CONFIDENCE_SECONDS;
       const state: PathState = {
         cost: current.state.cost + edgeCost,
         risk: current.state.risk + edge.risk,
@@ -521,7 +536,7 @@ export function routeWithExperience(
   if (totalRisk > profile.maxRisk) {
     return { found: true, used: false, path, cost: winner.cost, risk: totalRisk, reason: 'RISK', nodes, edges };
   }
-  if (winner.cost > query.baseCost * profile.tolerance) {
+  if (winner.cost > query.baseCost * SECONDS_PER_TILE * profile.timeWeight * profile.tolerance) {
     return { found: true, used: false, path, cost: winner.cost, risk: totalRisk, reason: 'SLOWER', nodes, edges };
   }
   return { found: true, used: true, path, cost: winner.cost, risk: totalRisk, nodes, edges };

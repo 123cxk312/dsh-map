@@ -159,3 +159,73 @@ test('crossMapRoute reports REQUIREMENT when a portal is gated', async () => {
     await cleanup(dir);
   }
 });
+
+test('crossMapRoute uses the requirement-checked portal', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    // Two portals connect the same pair of maps; the first is gated. Picking the first edge by array order would
+    // route the player through a door the context does not open.
+    const mapA = mapWithPortals('pick_a', 10, 10, [
+      {
+        id: 'X_BLOCKED',
+        pos: [8, 2],
+        to: { map_id: 'pick_b', portal_id: 'Y1' },
+        req: { quest: 'Q7', state: 'done' },
+      },
+      { id: 'X_OPEN', pos: [8, 7], to: { map_id: 'pick_b', portal_id: 'Y1' } },
+    ]);
+    const mapB = mapWithPortals('pick_b', 10, 10, [
+      { id: 'Y1', pos: [1, 5], to: { map_id: 'pick_a', portal_id: 'X_OPEN' } },
+    ]);
+    await store.save(mapA.base, { walkable: mapA.walkable });
+    await store.save(mapB.base, { walkable: mapB.walkable });
+    const snapshots = new Map([
+      ['pick_a', snapshotOf(mapA)],
+      ['pick_b', snapshotOf(mapB)],
+    ]);
+    const route = await crossMapRoute({
+      store,
+      fromMap: 'pick_a',
+      toMap: 'pick_b',
+      from: 'S1',
+      to: [8, 8],
+      load: async (mapId) => snapshots.get(mapId)!,
+    });
+    assert.equal(route.found, true);
+    assert.equal(route.legs[0]?.via_portal, 'X_OPEN');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('crossMapRoute reports PORTAL_MISSING when the target portal is absent', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    const mapA = mapWithPortals('miss_a', 10, 10, [
+      { id: 'X1', pos: [8, 5], to: { map_id: 'miss_b', portal_id: 'Y1' } },
+    ]);
+    // The edge promises Y1 on miss_b, but that map has no portals. Continuing would keep the old cursor and
+    // still report found:true.
+    const mapB = mapWithPortals('miss_b', 10, 10, []);
+    await store.save(mapA.base, { walkable: mapA.walkable });
+    await store.save(mapB.base, { walkable: mapB.walkable });
+    const snapshots = new Map([
+      ['miss_a', snapshotOf(mapA)],
+      ['miss_b', snapshotOf(mapB)],
+    ]);
+    const route = await crossMapRoute({
+      store,
+      fromMap: 'miss_a',
+      toMap: 'miss_b',
+      from: 'S1',
+      to: [8, 8],
+      load: async (mapId) => snapshots.get(mapId)!,
+    });
+    assert.equal(route.found, false);
+    assert.equal(route.reason, 'PORTAL_MISSING');
+  } finally {
+    await cleanup(dir);
+  }
+});

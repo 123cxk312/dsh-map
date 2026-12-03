@@ -76,15 +76,33 @@ interface AbstractGraph {
 
 const graphCache = new Map<string, AbstractGraph>();
 
-function hashWalkable(walkable: Uint8Array, blocked: Uint8Array | undefined): string {
-  // FNV-1a over the byte arrays; collisions only cost a rebuild, never a wrong path.
+/**
+ * Signature cache keyed by array identity.
+ *
+ * HPA used to hash the whole walkable array on every query, so a "cache hit" still cost a megabyte scan on a
+ * 1024² map. A `Uint8Array` is treated as immutable once loaded (the planner never writes into it), so the hash
+ * can be memoised per object. `blocked` is part of the key because a different overlay produces a different graph.
+ */
+let signatureCache = new WeakMap<Uint8Array, { blocked: Uint8Array | undefined; hash: string }>();
+
+/**
+ * FNV-1a signature of a walkable/blocked pair.
+ *
+ * Exported so a test can prove the second call on the same array performs no reads. Collisions only cost a graph
+ * rebuild, never a wrong path.
+ */
+export function walkableSignature(walkable: Uint8Array, blocked?: Uint8Array): string {
+  const cached = signatureCache.get(walkable);
+  if (cached !== undefined && cached.blocked === blocked) return cached.hash;
   let hash = 0x811c9dc5;
   for (let i = 0; i < walkable.length; i++) {
     const value = blocked === undefined ? walkable[i]! : walkable[i]! ^ (blocked[i]! << 1);
     hash ^= value;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
-  return `${hash.toString(16)}`;
+  const signature = `${hash.toString(16)}`;
+  signatureCache.set(walkable, { blocked, hash: signature });
+  return signature;
 }
 
 /**
@@ -461,7 +479,7 @@ export function astarHpa(
     `c${clusterSize}`,
     movement,
     options.cornerCutting === true ? 'cut' : 'nocut',
-    hashWalkable(walkable, options.blocked),
+    walkableSignature(walkable, options.blocked),
   ].join(':');
   let graph = useCache ? graphCache.get(key) : undefined;
   let graphCached = graph !== undefined;
@@ -1100,4 +1118,7 @@ function rasterLine(
 /** Clear the abstract graph cache (tests, or after a map mutation). */
 export function clearHpaCache(): void {
   graphCache.clear();
+  // A WeakMap cannot be cleared; replacing it is the equivalent. Callers that mutate a walkable in place must
+  // call this for the signature to be recomputed.
+  signatureCache = new WeakMap();
 }

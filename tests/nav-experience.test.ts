@@ -114,6 +114,34 @@ test('experience route is used when cheaper than the tolerance budget', () => {
   assert.ok(routed.risk <= 0.2);
 });
 
+test('connector distance and edge time share one weighted unit', () => {
+  const learned = learnFromTraversal(
+    emptyExperienceGraph(MAP, BASE, VERSION),
+    [
+      [0, 0],
+      [2, 0],
+    ],
+    { time: 2, risk: 0 },
+    { now: 100 },
+  );
+  const graph = {
+    ...learned.graph,
+    edges: learned.graph.edges.map((edge) => ({ ...edge, conf: 1 })),
+  };
+  const result = routeWithExperience(graph, {
+    start: [-1, 0],
+    goal: [3, 0],
+    mapVersion: VERSION,
+    baseHash: BASE,
+    profile: 'safe',
+    baseCost: 10,
+    isClear: alwaysClear,
+  });
+  assert.equal(result.found, true);
+  // 0.6 (start connector, 1 tile) + 1.2 (edge time 2 * 0.6) + 0.6 (goal connector) = 2.4 weighted seconds.
+  assert.ok(Math.abs(result.cost - 2.4) < 1e-9, `cost was ${result.cost}`);
+});
+
 test('experience route is refused when stale, too slow or too risky', () => {
   let graph = emptyExperienceGraph(MAP, BASE, VERSION);
   for (let i = 0; i < 5; i++) {
