@@ -1,6 +1,6 @@
 {
   "name": "dsh-map",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "Apache-2.0",
   "author": "刘东岭",
   "publishConfig": { "access": "public" },
@@ -53,6 +53,7 @@
     "PROJECT_OVERVIEW.md",
     "PARAMS.md",
     "NOTICE",
+    "maps/rpg_dungeon_2",
     "!lib/**/*.map"
   ],
   "dsh": {
@@ -69,7 +70,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1"
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 <0.3.0"
   },
   "scripts": {
     "prepack": "npm run build",

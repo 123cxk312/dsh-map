@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.1 — 2026-12-06
+
+兼容性与分发修复。0.2.0 的代码行为不变，但用户第一次安装就能用上地图。
+
+- **peer 放宽**：`@deepseek-ai/dsh-tools` 从精确 `0.2.2-rc.1` 改为
+  `>=0.2.2-rc.1 <0.3.0`。此前 DSH 0.2.2-rc.5 会以
+  `Plugin dsh-map@0.2.0 is incompatible with dsh 0.2.2-rc.5: requirements
+  {"@deepseek-ai/dsh-tools":"0.2.2-rc.1"}` 跳过插件，设置页不出现「地图」。
+  rc.5 下实测 Tier 1 7/7、Tier 2 2/2，库测试 977 / 918 / 0 / 59。
+- **npm 包内置示例地图**：`maps/rpg_dungeon_2` 随包发布（19 个文件，
+  约 702 KB），打包从 18 files 增至 37 files。`npm install dsh-map` 后
+  无需 clone 仓库即可看到一张已冻结的 completed 地图。
+- 分辨率解析顺序不变；`DSH_MAP_ROOT` 仍优先于包内地图。
+
+未包含：P1-7（B-09 读存储矩阵）、P1-2/P1-3（ID 迁移）、`ctx.settings`。
+
 ## 0.2.0 — 2026-11-29
 
 首个公开版本。安全加固的 11 个阶段与发布整理一起进入本版本。

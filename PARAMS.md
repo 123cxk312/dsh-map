@@ -53,7 +53,7 @@
 1. `process.env.DSH_MAP_ROOT`：`trim()` 后非空才生效（`src/plugin.ts:57-58`）。
 2. `config.root`：`trim()` 后非空才生效（`src/plugin.ts:59`）。
 3. `<cwd>/maps`：`resolve('maps')`，存在才用（`src/plugin.ts:60-61`）。
-4. 构建产物旁的 `../maps`：从 `import.meta.url` 所在目录向上一级，存在才用（`src/plugin.ts:62-63`）。npm 包不含 `maps/`，通常不命中。
+4. 构建产物旁的 `../maps`：从 `import.meta.url` 所在目录向上一级，存在才用（`src/plugin.ts:62-63`）。（npm 安装时即包内 `maps/`，0.2.1 起随包发布 `rpg_dungeon_2`）
 5. `$DSH_HOME/dsh-map/maps`：`DSH_HOME` 空或纯空白时用 `~/.dsh`（`src/plugin.ts:64-66`）。
 
 前者命中即返回，不会继续往后看。最常见的误配是同时设置了 `DSH_MAP_ROOT` 和 `config.root`：`DSH_MAP_ROOT` 胜出（`src/plugin.ts:57-59`）。

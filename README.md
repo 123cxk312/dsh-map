@@ -544,6 +544,10 @@ dsh web --no-open
 
 如果是发布包而不是本地 link，则按 DSH 的插件安装方式安装包名 `dsh-map`。
 
+npm 包自带示例地图 `rpg_dungeon_2`（已冻结，status=completed）。安装后如果不设置
+`DSH_MAP_ROOT`，插件会先找当前工作目录下的 `maps/`，再找包内的 `maps/`；
+包内地图位于 `<node_modules>/dsh-map/maps`。
+
 ### 地图根目录
 
 插件按以下顺序解析地图库：
@@ -555,6 +559,9 @@ dsh web --no-open
 5. `$DSH_HOME/dsh-map/maps`
 
 推荐显式设置 `DSH_MAP_ROOT`，避免不同工作目录下读到不同地图库。
+
+包内地图因为随包发布，第 4 步（`../maps`）在 npm 安装下通常就能命中；
+这就是「装完即有图」的原因。
 
 ### 插件配置
 
