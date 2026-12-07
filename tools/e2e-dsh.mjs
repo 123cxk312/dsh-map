@@ -47,7 +47,14 @@ function resolveDshBin() {
 
 const DSH_BIN = resolveDshBin();
 const TOKEN_LINE = /^dsh web: (http:\/\/127\.0\.0\.1:(\d+)\/\?token=([A-Za-z0-9_-]+))\s*$/;
-const ENTRY_URL = /^plugins\/\?\?dsh-map\/client\.js&rev=[0-9a-f]{12}$/;
+// The npm package name and the DSH plugin id are deliberately different: npm
+// rejects `dsh-map` as too similar to the published `is-map`, so the package
+// ships as `mapforge` while the loader still registers plugin id `dsh-map`.
+const PACKAGE_NAME = 'mapforge';
+const PLUGIN_ID = 'dsh-map';
+const ENTRY_URL = new RegExp(
+  `^plugins/\\?\\?${PACKAGE_NAME}/client\\.js&rev=[0-9a-f]{12}$`,
+);
 
 // ------------------------------------------------------------------------------------------------ args
 
@@ -327,7 +334,7 @@ function tier1Checks(state) {
   // C1: artefacts + module exports (collected before boot).
   checks.push(section('C1', state.c1 ? 'PASS' : 'FAIL', state.c1Detail));
 
-  // C2: compose config contains dsh-map exactly once.
+  // C2: the composed config carries the plugin id and the package name, which differ by design.
   checks.push(section('C2', state.c2 ? 'PASS' : 'FAIL', state.c2Detail));
 
   const home = state.home;
@@ -351,13 +358,14 @@ function tier1Checks(state) {
     ),
   );
 
-  // C4: graph entry with a 12-hex rev, also listed by the application batch.
-  const entry = state.boot?.entries?.find((item) => item.id === 'dsh-map');
+  // C4: graph entry with a 12-hex rev, also listed by the application batch. Entries are keyed by the
+  // npm package name; the plugin id inside the bundle is asserted separately in C5.
+  const entry = state.boot?.entries?.find((item) => item.id === PACKAGE_NAME);
   const entryUrl = entry?.url ?? '';
   // Two batches share phase "application": the core app and the plugin batch. The plugin may be in either, so
   // ask whether *any* application batch lists it rather than only looking at the first.
   const inApplication = (state.boot?.batches ?? []).some(
-    (batch) => batch.phase === 'application' && (batch.entries ?? []).includes('dsh-map'),
+    (batch) => batch.phase === 'application' && (batch.entries ?? []).includes(PACKAGE_NAME),
   );
   const c4 = entry !== undefined && ENTRY_URL.test(entryUrl) && inApplication;
   checks.push(
@@ -471,10 +479,11 @@ async function runTier1() {
   const yaml = `${dump.stdout ?? ''}`;
   writeEvidence('dump-config.yml', yaml);
   const count = (pattern) => (yaml.match(pattern) ?? []).length;
-  const idCount = count(/^- id: dsh-map\s*$/gm);
-  const nameCount = count(/^\s+name: dsh-map\s*$/gm);
+  // `id` is the plugin identity and stays `dsh-map`; `name` and the banner are the npm package.
+  const idCount = count(new RegExp(`^- id: ${PLUGIN_ID}\\s*$`, 'gm'));
+  const nameCount = count(new RegExp(`^\\s+name: ${PACKAGE_NAME}\\s*$`, 'gm'));
   const defaultCount = count(/defaultMap: rpg_dungeon_2/g);
-  const headerCount = count(/^# == dsh-map\s*$/gm);
+  const headerCount = count(new RegExp(`^# == ${PACKAGE_NAME}\\s*$`, 'gm'));
   state.c2 = dump.status === 0 && idCount === 1 && nameCount === 1 && defaultCount === 1 && headerCount === 1;
   state.c2Detail = `exit=${String(dump.status)} id=${idCount} name=${nameCount} defaultMap=${defaultCount} header=${headerCount}`;
   if (!state.c2) return { checks: tier1Checks(state), state };
@@ -506,8 +515,9 @@ async function runTier1() {
   state.alive = session.alive;
   state.urlCount = session.urlCount;
 
-  // C4 needs the graph; fetch the bundle when the entry exists.
-  const entry = home.boot?.entries?.find((item) => item.id === 'dsh-map');
+  // C4 needs the graph; fetch the bundle when the entry exists. The loader keys client modules by the
+  // npm package name (`mapforge`), while the bundle itself registers the plugin id (`dsh-map`).
+  const entry = home.boot?.entries?.find((item) => item.id === PACKAGE_NAME);
   if (entry !== undefined) {
     const bundleUrl = new URL(entry.url, session.origin + '/');
     recordCommand('bundle', ['GET', bundleUrl.pathname]);
@@ -523,7 +533,7 @@ async function runTier1() {
       bytes: Buffer.byteLength(text),
       markers: {
         loader: text.includes('window.__ModuleLoader__.load({'),
-        id: text.includes('id: "dsh-map"'),
+        id: text.includes(`id: "${PLUGIN_ID}"`),
         settings: text.includes('settings.section'),
         icon: text.includes('settings.section.icon'),
         react: text.includes('require("react")'),
@@ -566,9 +576,9 @@ async function runNegative(home) {
   const batchIds = (boot?.batches ?? []).flatMap((batch) => batch.entries ?? []);
   const graph = {
     entries: ids.length,
-    hasDshMapEntry: ids.includes('dsh-map'),
-    hasDshMapScript: homeResult.html.includes('plugins/??dsh-map/'),
-    batchesInclude: batchIds.includes('dsh-map'),
+    hasDshMapEntry: ids.includes(PACKAGE_NAME),
+    hasDshMapScript: homeResult.html.includes(`plugins/??${PACKAGE_NAME}/`),
+    batchesInclude: batchIds.includes(PACKAGE_NAME),
     basePresent: ids.includes('@deepseek-ai/dsh-client-ui-settings'),
     loaderPresent: homeResult.html.includes('__ModuleLoader__'),
   };
@@ -605,8 +615,12 @@ function tier2Home() {
   const pkg = {
     name: 'dsh-profile-headless',
     private: true,
-    dependencies: { 'dsh-map': 'link:D:/opencode/MAP' },
-    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-map'] } },
+    dependencies: { [PACKAGE_NAME]: 'link:D:/opencode/MAP' },
+    dsh: {
+      profile: {
+        bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', PACKAGE_NAME],
+      },
+    },
   };
   writeFileSync(join(profile, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`, 'utf8');
   writeFileSync(join(profile, 'cordis.yml'), '[]\n', 'utf8');
@@ -615,7 +629,7 @@ function tier2Home() {
     'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n',
     'utf8',
   );
-  const link = join(profile, 'node_modules', 'dsh-map');
+  const link = join(profile, 'node_modules', PACKAGE_NAME);
   if (!existsSync(link)) {
     try {
       symlinkSync(REPO, link, 'junction');
