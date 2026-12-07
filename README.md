@@ -542,11 +542,15 @@ dsh plugin --profile web add "link:$($PWD.Path)"
 dsh web --no-open
 ```
 
-如果是发布包而不是本地 link，则按 DSH 的插件安装方式安装包名 `dsh-map`。
+如果是发布包而不是本地 link，则按 DSH 的插件安装方式安装包名 `mapforge`。
+
+npm 包名是 `mapforge`，但插件在 DSH 中的 id 仍是 `dsh-map`——设置页 section、
+`map` / `nav` 工具名、`dsh-map/*` 协议标识与地图根目录 `~/.dsh/dsh-map` 都不变，
+因此升级只是换安装来源，不动已有数据和配置。
 
 npm 包自带示例地图 `rpg_dungeon_2`（已冻结，status=completed）。安装后如果不设置
 `DSH_MAP_ROOT`，插件会先找当前工作目录下的 `maps/`，再找包内的 `maps/`；
-包内地图位于 `<node_modules>/dsh-map/maps`。
+包内地图位于 `<node_modules>/mapforge/maps`。
 
 ### 地图根目录
 
@@ -570,12 +574,12 @@ npm 包自带示例地图 `rpg_dungeon_2`（已冻结，status=completed）。�
 ```yaml
 - insert:
     - id: dsh-map
-      name: dsh-map
+      name: mapforge
       config:
         defaultMap: rpg_dungeon_2
 ```
 
-> 行名必须是**裸包名**（`dsh-map`）：DSH 只对裸包名的 loader 行扫描 `dsh.client` 并加载浏览器半侧。写成 `dsh-map/plugin` 时主机侧仍能启动，但设置页不会出现。
+> 行名必须是**裸包名**（`mapforge`）：DSH 只对裸包名的 loader 行扫描 `dsh.client` 并加载浏览器半侧。写成 `mapforge/plugin` 时主机侧仍能启动，但设置页不会出现。`id` 仍是 `dsh-map`，这是插件身份而不是包名。
 配置还支持 `security`，可覆盖 `mode`、`roots`、`deny`、`limits`、`audit` 等安全字段。默认读取需要 DSH approval；缺少 approval 时 fail closed，不会静默放宽权限。
 
 完整参数（插件配置、root 解析顺序、环境变量、安全限额与拒绝清单）见 [PARAMS.md](PARAMS.md)。

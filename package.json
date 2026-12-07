@@ -1,6 +1,6 @@
 {
-  "name": "dsh-map",
-  "version": "0.2.1",
+  "name": "mapforge",
+  "version": "0.2.2",
   "license": "Apache-2.0",
   "author": "刘东岭",
   "publishConfig": {

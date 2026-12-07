@@ -20,7 +20,7 @@
 ```yaml
 - insert:
     - id: dsh-map
-      name: dsh-map
+      name: mapforge
       config:
         root: /srv/dsh-maps
         defaultMap: rpg_dungeon_2

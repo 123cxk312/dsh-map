@@ -48,7 +48,7 @@ export function findRepoRoot(start: string): string | null {
     if (existsSync(manifest)) {
       try {
         const pkg = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: unknown };
-        if (pkg.name === 'dsh-map') return dir;
+        if (pkg.name === 'mapforge' || pkg.name === 'dsh-map') return dir;
       } catch {
         // An unparseable package.json is not this repository's; keep walking.
       }

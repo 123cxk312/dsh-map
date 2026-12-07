@@ -22,7 +22,9 @@ test('dsh.plugin.json matches package metadata and the documented entry contract
     await readFile(join(root, 'dsh.plugin.json'), 'utf8'),
   ) as PluginManifest;
 
-  assert.equal(manifest.name, pkg.name);
+  // The distribution name and the plugin identity are allowed to differ: npm rejects `dsh-map`,
+  // so the package ships as `mapforge` while the DSH loader still sees plugin id `dsh-map`.
+  assert.equal(manifest.name, 'dsh-map');
   assert.equal(manifest.version, pkg.version);
   assert.equal(manifest.entry.name, 'dsh-map');
   assert.deepEqual(manifest.entry.inject, ['tools', 'systemPrompt']);

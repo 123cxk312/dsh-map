@@ -1,5 +1,5 @@
 - insert:
     - id: dsh-map
-      name: dsh-map
+      name: mapforge
       config:
         defaultMap: rpg_dungeon_2

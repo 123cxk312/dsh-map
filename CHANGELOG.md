@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.2 — 2026-12-07
+
+首个发布到 npm 的版本。包名从 `dsh-map` 改为 `mapforge`：npm 以
+「Package name too similar to existing package is-map」拒绝了旧名，而该判定
+把名字拆成 `dsh` + `map` 两个已发布包，连字符与后缀变体同样会被拒。
+
+- **插件身份不变**：DSH 插件 id、设置页 section、工具名、`dsh-map/*` 协议标识、
+  `~/.dsh/dsh-map` 地图根目录全部保持原样；已冻结的 `rpg_dungeon_2` 不受影响。
+- 包内随附 `maps/rpg_dungeon_2`（19 个文件，约 702 KB），安装后即有可用地图。
+- peer 范围 `@deepseek-ai/dsh-tools >=0.2.2-rc.1 <0.3.0`，DSH 0.2.2-rc.5 可直接加载。
+
 ## 0.2.1 — 2026-12-06
 
 兼容性与分发修复。0.2.0 的代码行为不变，但用户第一次安装就能用上地图。
