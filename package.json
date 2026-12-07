@@ -3,7 +3,9 @@
   "version": "0.2.1",
   "license": "Apache-2.0",
   "author": "刘东岭",
-  "publishConfig": { "access": "public" },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -39,7 +41,7 @@
     "./cli": "./lib/mapforge.js"
   },
   "bin": {
-    "mapforge": "./lib/mapforge.js"
+    "mapforge": "lib/mapforge.js"
   },
   "files": [
     "lib",
