@@ -1,5 +1,7 @@
 ﻿# dsh-map
 
+[![npm](https://img.shields.io/npm/v/mapforge.svg)](https://www.npmjs.com/package/mapforge)
+[![node](https://img.shields.io/node/v/mapforge.svg)](https://www.npmjs.com/package/mapforge)
 [![ci](https://github.com/123cxk312/dsh-map/actions/workflows/ci.yml/badge.svg)](https://github.com/123cxk312/dsh-map/actions/workflows/ci.yml)
 
 面向 AI 的 2D 地图数据层与 DSH 插件。核心能力：
@@ -22,7 +24,23 @@
 
 ## 快速开始
 
+### 使用者：装插件
+
+```powershell
+dsh plugin --profile web add mapforge
+dsh web --no-open
+```
+
+装完即可用：npm 包自带一张已冻结的示例地图 `rpg_dungeon_2`（`status=completed`），
+不设置 `DSH_MAP_ROOT` 时插件会回退到包内 `maps/`。设置页「地图」section 会出现，
+`map` / `nav` 两个工具立即可用。
+
+npm 包名是 `mapforge`，插件在 DSH 中的 id 仍是 `dsh-map`。设置页 section、
+工具名、`dsh-map/*` 协议标识与地图根目录都不变，已有 profile 与地图无需迁移。
+
 需要 Node.js **24.0+**。`npm test` 使用 `--test-global-setup`，该参数在 Node 24 才可用；Node 22 会在启动测试前报错。`zstd` 解码同样需要较新的 Node。
+
+### 开发者：从源码
 
 ```powershell
 npm install
@@ -529,7 +547,7 @@ node lib/mapforge.js finalize --all --out maps
 
 ### 安装与启用
 
-推荐开发期使用隔离的 DSH home，避免污染真实 profile：
+开发期用隔离的 DSH home，避免污染真实 profile：
 
 ```powershell
 cd <path-to-dsh-map>
@@ -542,7 +560,17 @@ dsh plugin --profile web add "link:$($PWD.Path)"
 dsh web --no-open
 ```
 
-如果是发布包而不是本地 link，则按 DSH 的插件安装方式安装包名 `mapforge`。
+从 npm 安装（不需要 clone）：
+
+```powershell
+dsh plugin --profile web add mapforge
+dsh web --no-open
+```
+
+两者装的都是同一个插件，区别只有来源：`link:` 指向本地工作副本（改代码立即生效），
+`mapforge` 指向 npm 上的发布版本。卸载分别用
+`dsh plugin --profile web remove "link:$($PWD.Path)"` 与
+`dsh plugin --profile web remove mapforge`。
 
 npm 包名是 `mapforge`，但插件在 DSH 中的 id 仍是 `dsh-map`——设置页 section、
 `map` / `nav` 工具名、`dsh-map/*` 协议标识与地图根目录 `~/.dsh/dsh-map` 都不变，
