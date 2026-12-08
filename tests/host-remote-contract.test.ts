@@ -214,3 +214,29 @@ test('the client bundle carries the descriptors the Host registers', async () =>
     'bundle must wait for the mounted namespace before rendering',
   );
 });
+
+test('every client call site supplies as many arguments as its descriptor declares', async () => {
+  // Typert checks positional arity before dispatch: a declared second parameter
+  // must be supplied even when `acceptsUndefined` is set. Reading the call sites
+  // from source is deliberate — a type-level `view?: string` hides the mismatch,
+  // which is exactly how the settings preview shipped broken.
+  const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+  const source = await readFile(join(repoRoot, 'src', 'client', 'settings-page.ts'), 'utf8');
+  // Normalise whitespace first so a call wrapped across lines still counts as one
+  // `requireRemote().method(...)` site; the argument text itself is untouched.
+  const flat = source.replace(/\s+/g, ' ');
+  const calls = [...flat.matchAll(/requireRemote\(\)\.(\w+)\(([^)]*)\)/g)];
+  assert.ok(calls.length > 0, 'expected at least one remote call');
+
+  for (const call of calls) {
+    const method = call[1]!;
+    const args = call[2]!.trim();
+    const supplied = args.length === 0 ? 0 : args.split(',').length;
+    const descriptor = REMOTE_DESCRIPTORS.find((item) => item.method === method);
+    assert.ok(descriptor !== undefined, `no descriptor for ${method}`);
+    assert.ok(
+      supplied >= descriptor.parameters.length,
+      `${method}: supplied ${supplied} argument(s), descriptor declares ${descriptor.parameters.length}`,
+    );
+  }
+});

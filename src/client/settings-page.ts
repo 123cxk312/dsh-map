@@ -716,7 +716,10 @@ export class MapSettingsPage {
 
   private async loadPreview(mapId: string): Promise<void> {
     await this.withBusy(async () => {
-      this.state.preview = await unwrap(this.requireRemote().preview(mapId));
+      // Typert validates positional arity, not optionality: `view` is declared as a
+      // second parameter, so the call must supply it. Passing undefined keeps the
+      // default view.
+      this.state.preview = await unwrap(this.requireRemote().preview(mapId, undefined));
     });
   }
 

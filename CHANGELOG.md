@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.3 — 2026-12-08
+
+修复 0.2.2 中设置页预览完全不可用的问题。
+
+- **预览不可用**：客户端调用 `mapAdmin/preview` 只传了 `mapId`，而 Typert 按位置参数
+  个数校验，descriptor 声明了两个参数，调用在发出前就被拒绝：
+  `client api: mapAdmin/preview expected 2 argument(s), got 1`。
+  表现为设置页「地图」详情里只有一行红字、没有预览图。
+- 修复方式：客户端显式传 `view` 的 `undefined`，保留未来指定视图的能力；
+  descriptor 契约不变。
+- 新增契约测试：从源码读取每个 `requireRemote().<method>(...)` 调用，断言传入
+  参数个数不少于该 method 的 descriptor 声明数。类型层面的 `view?: string`
+  掩盖了这个不一致，所以只能在调用点检查。
+- `card` 有相同的契约形态（第二个参数可选），当前客户端未调用；测试已覆盖。
+
 ## 0.2.2 — 2026-12-07
 
 首个发布到 npm 的版本。包名从 `dsh-map` 改为 `mapforge`：npm 以
