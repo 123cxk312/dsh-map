@@ -13,6 +13,7 @@ await rm('lib', { recursive: true, force: true });
  * here and injected as a define — the same recipe `computeValidationCodeHash`
  * uses, so a test-run report and a bundled report agree.
  */
+const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 const validationCodeHash = await computeValidationCodeHash();
 console.log(`validation code hash ${validationCodeHash}`);
 
@@ -31,6 +32,7 @@ await build({
   external: ['fast-xml-parser', '@deepseek-ai/dsh-tools', 'sharp'],
   define: {
     'globalThis.__DSH_MAP_VALIDATION_CODE_HASH__': JSON.stringify(validationCodeHash),
+    'globalThis.__DSH_MAP_PLUGIN_VERSION__': JSON.stringify(pkg.version),
   },
   logLevel: 'info',
 });
@@ -44,7 +46,7 @@ await build({
  * the loader, then wrap it. React stays external: the host supplies it through
  * `require('react')` from the module table.
  */
-const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+const clientPkg = JSON.parse(await readFile('package.json', 'utf8'));
 await build({
   entryPoints: { client: 'src/client/index.ts' },
   outdir: '.client-build',
@@ -62,7 +64,7 @@ await build({
 
 const bundle = await readFile('.client-build/client.js', 'utf8');
 const wrapped = `window.__ModuleLoader__.load({
-  id: ${JSON.stringify(pkg.name)},
+  id: ${JSON.stringify(clientPkg.name)},
   factory: (require) => {
     var module = { exports: {} };
     var exports = module.exports;

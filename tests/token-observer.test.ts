@@ -82,6 +82,38 @@ test('an empty summary is zero rather than NaN', () => {
   assert.equal(summary.maxTokens, 0);
 });
 
+test('an unknown map id is refused before any directory is created', async () => {
+  const dir = await tempDir();
+  const store = new MapStore(dir);
+  const result = fixture('empty', { width: 4, height: 4, id: 'known_map' });
+  await store.save(result.base, result);
+  try {
+    // A typo used to create `<typo>/log/tokens.jsonl`, which left `list` degraded
+    // forever because the directory existed with no base.json.
+    const outcome = await appendTokenRecord(store, 'typoo_map', {
+      at: 1,
+      surface: 'map',
+      op: 'status',
+      chars: 4,
+      tokens: 1,
+      ms: 0.5,
+    });
+    assert.equal(outcome.ok, false);
+    assert.match(outcome.ok === false ? outcome.reason : '', /unknown map/);
+    await assert.rejects(
+      () => readFile(join(dir, 'typoo_map', 'log', 'tokens.jsonl'), 'utf8'),
+      /ENOENT/,
+      'a mistyped id must not leave a directory behind',
+    );
+
+    const listed = await store.listWithStatus();
+    assert.equal(listed.degraded, false, 'the store must stay healthy after a typo');
+    assert.deepEqual(listed.maps.map((map) => map.id), ['known_map']);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
 test('a record appends as one JSON line under the map', async () => {
   const dir = await tempDir();
   const store = new MapStore(dir);
@@ -127,6 +159,9 @@ test('concurrent appends are serialized per map', async () => {
   let maxActive = 0;
   const lines: string[] = [];
   const fakeFs = {
+    // The observer now refuses an unknown map before mkdir; this test is about
+    // append ordering, so report the map as present.
+    exists: async () => true,
     mkdir: async () => {
       await new Promise((resolve) => setTimeout(resolve, 1));
     },

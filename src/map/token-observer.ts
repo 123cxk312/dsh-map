@@ -131,6 +131,14 @@ export async function appendTokenRecord(
     // lines into one torn record. The queue is in-process; the store's
     // single-writer rule still excludes a second process on the same root.
     return await enqueueAppend(`token:${dir}`, async () => {
+      // Refuse an unknown map before creating anything: a mistyped id used to
+      // leave `<typo>/log/tokens.jsonl` behind, which made `list` degraded forever.
+      const exists = await store.safeFs.exists({
+        path: store.dirFor(mapId),
+        mode: 'stat',
+        purpose: 'map',
+      });
+      if (!exists) return { ok: false, reason: `unknown map ${mapId}` } as const;
       // The store's policy confines writes to its own subtree, so the directory
       // has to exist — same sequence the LOG writer uses.
       await store.safeFs.mkdir({ path: dir, mode: 'write', purpose: 'map' });

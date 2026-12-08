@@ -186,7 +186,38 @@ export function resolveInteraction(
   // Resolve without the verb first, so a verb mismatch can still report *which*
   // hotspot was found. Returning a bare NO_TARGET would hide an existing door and
   // read as "nothing here".
-  const found = pickHotspot(loaded, query.target ?? query.at, { index });
+  // A caller that named a target must get that target or an explicit refusal.
+  // Falling through to "nearest entity" made `target:"K3"` return the player's
+  // own spawn and read as success. An id that does not exist at all throws
+  // UNKNOWN_ID from resolve(); it is the same refusal, not an exception.
+  let found: ReturnType<typeof pickHotspot>;
+  try {
+    found = pickHotspot(loaded, query.target ?? query.at, { index });
+  } catch (error) {
+    if (query.target !== undefined && error instanceof MapQueryError && error.code === 'UNKNOWN_ID') {
+      return {
+        map_id: loaded.base.id,
+        mode,
+        from,
+        facing,
+        targets: [],
+        hit: null,
+        reason: 'TARGET_UNKNOWN',
+      };
+    }
+    throw error;
+  }
+  if (found === null && query.target !== undefined) {
+    return {
+      map_id: loaded.base.id,
+      mode,
+      from,
+      facing,
+      targets: [],
+      hit: null,
+      reason: 'TARGET_UNKNOWN',
+    };
+  }
   if (found === null) {
     return {
       map_id: loaded.base.id,

@@ -25,11 +25,14 @@ function answerText(answer: unknown): string {
   return typeof text === 'string' ? text : '';
 }
 
-/** The `map_id` a call answered about, when it named one. */
-function answerMap(answer: unknown, args: unknown): string | undefined {
-  const fromAnswer = readMapId(answer);
-  if (fromAnswer !== undefined) return fromAnswer;
-  return readMapId(args);
+/**
+ * Only the answer names the map. Falling back to the caller's `args.map_id`
+ * recorded a token line under whatever the caller typed — a typo created
+ * `typo/log/tokens.jsonl`, and `list` then reported the store as degraded
+ * forever.
+ */
+function answerMap(answer: unknown): string | undefined {
+  return readMapId(answer);
 }
 
 function readMapId(source: unknown): string | undefined {
@@ -95,7 +98,7 @@ export function withTokenAccounting(
       // pending set keeps the promise alive long enough to be awaited by `flushTokenAccounting`.
       try {
         const meta = answerMeta(answer);
-        const mapId = answerMap(answer, args);
+        const mapId = answerMap(answer);
         const record = tokenRecord({
           surface,
           op: meta.op ?? readOp(args) ?? 'unknown',

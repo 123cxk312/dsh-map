@@ -1867,7 +1867,10 @@ async function main(): Promise<void> {
     console.log(HELP);
     return;
   }
-  const outDir = str(values.out) ?? 'maps';
+  // `DSH_MAP_ROOT` is what the plugin already honours, so the CLI defaults to the same
+  // store instead of a second, silent `./maps` when the two disagree.
+  const envRoot = process.env.DSH_MAP_ROOT?.trim();
+  const outDir = str(values.out) ?? (envRoot !== undefined && envRoot.length > 0 ? envRoot : 'maps');
   const store = new MapStore(outDir, {
     // `freeze` always records its decisions: a bypass there is a security event, not a routine write.
     safeFs: buildCliSafeFs(
@@ -2236,7 +2239,7 @@ async function main(): Promise<void> {
       cropToContent: !values['no-crop'],
       dedupPercent,
       sourceScale: int(values['source-scale']),
-      outDir: str(values.out) ?? 'maps',
+      outDir: str(values.out) ?? (process.env.DSH_MAP_ROOT?.trim() || 'maps'),
       safeFs: store.safeFs,
     });
     const elapsedMs = performance.now() - startedAt;

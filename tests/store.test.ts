@@ -252,3 +252,66 @@ test('concurrent saves serialize per map', async () => {
     await cleanup(dir);
   }
 });
+
+test('a non-SyntaxError read failure is not reported as malformed JSON', async () => {
+  const dir = await tempDir();
+  try {
+    const seeded = new MapStore(dir);
+    const result = fixture('empty', { width: 8, height: 8, id: 'read_error' });
+    await seeded.save(result.base, result);
+
+    // Wrap the real SafeFs and fail only the base.json read, the way a permission
+    // or hard-link policy error arrives: the JSON itself is fine.
+    const real = seeded.safeFs;
+    const deniedFs = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop === 'readText') {
+          return async (request: { path: string }) => {
+            if (request.path.endsWith('base.json')) {
+              const error = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
+              error.code = 'EACCES';
+              throw error;
+            }
+            return target.readText(request as Parameters<typeof target.readText>[0]);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const store = new MapStore(dir, { safeFs: deniedFs });
+
+    await assert.rejects(
+      () => store.load('read_error'),
+      (error: unknown) => {
+        const code = (error as { code?: unknown }).code;
+        assert.notEqual(code, 'MAP_INVALID', 'a read error must not masquerade as bad JSON');
+        // The original error surfaces instead of being swallowed.
+        assert.equal((error as NodeJS.ErrnoException).code, 'EACCES');
+        return true;
+      },
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('malformed JSON still reports MAP_INVALID', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    const result = fixture('empty', { width: 8, height: 8, id: 'bad_json' });
+    await store.save(result.base, result);
+    await writeFile(join(dir, 'bad_json', 'base.json'), '{ not json', 'utf8');
+    await assert.rejects(
+      () => store.load('bad_json'),
+      (error: unknown) => {
+        assert.equal((error as { code?: unknown }).code, 'MAP_INVALID');
+        assert.match((error as Error).message, /not valid JSON/);
+        return true;
+      },
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});

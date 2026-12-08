@@ -181,7 +181,7 @@ test('refuses to remove a granted root', async () => {
   }
 });
 
-test('rejects hard-linked files', async (t) => {
+test('reads hard-linked files but still refuses to write them', async (t) => {
   const { dir, workspace, safe } = await setup();
   try {
     const source = join(workspace, 'ok.txt');
@@ -192,8 +192,15 @@ test('rejects hard-linked files', async (t) => {
       t.skip('hard links are not permitted');
       return;
     }
+    // pnpm links every installed file back to its content-addressable store, so
+    // nlink > 1 is the normal state of a published package. Reads must work.
+    const text = await safe.readText({ path: hardLink, mode: 'read', purpose: 'map' });
+    assert.equal(text, 'hello');
+
+    // Writes stay refused: a reader must not be able to rewrite the file another
+    // tree owns through the shared inode.
     await assert.rejects(
-      () => safe.readText({ path: hardLink, mode: 'read', purpose: 'map' }),
+      () => safe.appendFile({ path: hardLink, mode: 'write', purpose: 'map' }, 'x'),
       denied('FS_HARD_LINK'),
     );
   } finally {

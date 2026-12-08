@@ -499,8 +499,14 @@ export class MapStore {
     let base: BaseMap;
     try {
       base = JSON.parse(await this.readText(basePath)) as BaseMap;
-    } catch {
-      throw new MapStoreError('MAP_INVALID', 'base.json is not valid JSON');
+    } catch (error) {
+      // A read that fails for another reason (permission, hard-link policy, I/O) is
+      // not a malformed file. MAP_INVALID here sends the reader hunting for a JSON
+      // problem that does not exist.
+      if (error instanceof SyntaxError) {
+        throw new MapStoreError('MAP_INVALID', `base.json is not valid JSON: ${error.message}`);
+      }
+      throw error;
     }
     const schemaIssues = blockingIssues(validateSchema(base), options);
     if (schemaIssues.length > 0) {

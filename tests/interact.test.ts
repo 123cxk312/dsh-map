@@ -159,6 +159,27 @@ test('resolveInteraction reports OUT_OF_RANGE and FACING_REQUIRED', () => {
   assert.equal(ray.hit?.id, 'D1');
 });
 
+test('an unknown named target is refused instead of substituted', () => {
+  const loaded = mapWith([door]);
+  // `K3` is not a hotspot and not an entity. Before this, resolve() fell through
+  // to the nearest entity, so the caller saw a hit and read it as success.
+  const unknown = resolveInteraction(loaded, 'proximity', {
+    at: [2, 3],
+    target: 'K3',
+    range: 2,
+  });
+  assert.equal(unknown.reason, 'TARGET_UNKNOWN');
+  assert.equal(unknown.hit, null);
+  assert.deepEqual(unknown.targets, []);
+
+  // Without a named target the old behaviour stays: nearest entity or NO_TARGET.
+  const noTarget = resolveInteraction(loaded, 'proximity', { at: [0, 0], range: 1 });
+  assert.notEqual(noTarget.reason, 'TARGET_UNKNOWN');
+
+  const hit = resolveInteraction(loaded, 'proximity', { at: [2, 3], target: [2, 2], range: 2 });
+  assert.equal(hit.hit?.id, 'D1');
+});
+
 test('interactionIssues flags duplicate and out-of-bounds hotspots', () => {
   const loaded = mapWith([
     door,

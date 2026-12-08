@@ -18,6 +18,19 @@ import { ConfigError, resolvePluginConfig, type DisplayMode } from './config.ts'
 
 export type { DisplayMode, MapPluginConfig } from './config.ts';
 
+/**
+ * The package version, baked in by `build.mjs` from package.json.
+ *
+ * Reading `dsh.plugin.json` at runtime would tie the bundle to a file that is not
+ * inside `lib/`, and the settings page only needs the number. The fallback keeps
+ * source-mode tests working, where the define is absent.
+ */
+const PLUGIN_VERSION: string =
+  typeof (globalThis as { __DSH_MAP_PLUGIN_VERSION__?: unknown }).__DSH_MAP_PLUGIN_VERSION__ ===
+  'string'
+    ? ((globalThis as { __DSH_MAP_PLUGIN_VERSION__?: string }).__DSH_MAP_PLUGIN_VERSION__ as string)
+    : '0.0.0-dev';
+
 interface ApprovalServiceLike {
   request(input: {
     agent: unknown;
@@ -156,7 +169,7 @@ function mountSettingsBackend(
   const options = { rootLabel: root, mode };
   try {
     ctx.inject(['typert'], (remoteCtx) => {
-      const admin = createMapAdminService(store, options);
+      const admin = createMapAdminService(store, { ...options, version: PLUGIN_VERSION });
       const disposers: Array<() => void> = [];
       disposers.push(remoteCtx.provide?.(MAP_ADMIN_SERVICE_KEY, admin) ?? (() => {}));
       const typert = remoteCtx.get?.('typert') as

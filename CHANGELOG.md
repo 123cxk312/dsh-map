@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.4 — 2026-12-09
+
+- **pnpm 安装后地图不可读（P0）**：pnpm 用硬链接落盘（nlink > 1），`SafeFs` 一刀切
+  拒绝，导致 `map({op:"list"})` 返回 FS_HARD_LINK、设置页列表为空。
+  现在读路径允许硬链接、写路径仍拒绝。
+- **假诊断（P0）**：读取失败（权限/硬链接）被包装成 `MAP_INVALID: base.json is not
+  valid JSON`，把底层错误藏了起来。只有 `SyntaxError` 才报 MAP_INVALID。
+- **拼错 map_id 污染地图库（P1）**：token 记账回退使用入参 id，拼错即创建
+  `<typo>/log/tokens.jsonl`，之后 `list` 永久 DEGRADED。只读查询不再写盘。
+- **interact 静默换目标（P1）**：指定 target 找不到时回退到"最近实体"，看起来像成功。
+  现在返回 TARGET_UNKNOWN。
+- 设置页显示真实版本（构建时从 package.json 注入）；CLI 支持 `DSH_MAP_ROOT`。
+- 测试者说明书按实测修正 6 处误报，并补充 pnpm `minimumReleaseAge` 说明。
+
 ## 0.2.3 — 2026-12-08
 
 修复 0.2.2 中设置页预览完全不可用的问题。

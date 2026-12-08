@@ -213,7 +213,7 @@ export class SafeFs {
       if (!info.isFile()) {
         throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
       }
-      this.assertHardLink(info, resolved);
+      this.assertHardLink(info, resolved, 'read');
       const max = Math.min(
         request.maxBytes ?? this.limits.maxReadBytes,
         this.limits.maxReadBytes,
@@ -360,7 +360,7 @@ export class SafeFs {
       if (!info.isFile()) {
         throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
       }
-      this.assertHardLink(info, resolved);
+      this.assertHardLink(info, resolved, 'write');
       await this.assertUnchanged(resolved, info);
       const buffer = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
       await handle.write(buffer);
@@ -409,7 +409,7 @@ export class SafeFs {
       if (!info.isFile()) {
         throw new FsDeniedError('FS_UNSUPPORTED_TYPE', resolved.realPath, 'not a regular file');
       }
-      this.assertHardLink(info, resolved);
+      this.assertHardLink(info, resolved, 'read');
       if (info.size > this.limits.maxReadBytes) {
         throw new FsDeniedError(
           'FS_TOO_LARGE',
@@ -469,12 +469,20 @@ export class SafeFs {
     }
   }
 
-  private assertHardLink(info: Stats, resolved: ResolvedPath): void {
-    if (info.isFile() && info.nlink > 1) {
+  private assertHardLink(
+    info: Stats,
+    resolved: ResolvedPath,
+    access: 'read' | 'write',
+  ): void {
+    // A content-addressed store (pnpm links every installed file back to its own
+    // store) is a legitimate source of nlink > 1, and bundled maps are read-only
+    // assets. Hard links stay refused for writes so a reader cannot rewrite a file
+    // another tree owns; refusing reads broke every pnpm install.
+    if (access === 'write' && info.isFile() && info.nlink > 1) {
       throw new FsDeniedError(
         'FS_HARD_LINK',
         resolved.realPath,
-        `hard-linked file is not allowed (nlink=${info.nlink})`,
+        `hard-linked file is not writable (nlink=${info.nlink})`,
         resolved.root,
       );
     }
