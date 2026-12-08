@@ -1,6 +1,6 @@
 # dsh-map 项目总览
 
-最后更新：2026-11-30
+最后更新：2026-12-08
 适用范围：`D:\opencode\MAP`
 维护规则：功能、接口、目录结构变化后同步本文档；用户文档见 `README.md`，硬规则见 `AGENTS.md`。本文档与 §8 变更记录是唯一的进度来源。
 
@@ -35,21 +35,33 @@ WorldSnapshot = BASE + 可选 VAR + DYN（只读投影，TTL/conf 过滤）
 
 ## 3. 当前状态
 
-- 地图：维护者库 **13 张**（11 draft + 2 completed），`verify --all` 13/13 OK，validation 统一到 `dsh-map/validation/2`（无日志时 B-26 skip）。**公开仓库只发布 `maps/rpg_dungeon_2` 一张**（19 个文件，约 700 KB），见 README 的「从零克隆」。
+- 地图：维护者库 **13 张**（11 draft + 3 completed），`verify --all` 13/13 OK，validation 统一到 `dsh-map/validation/2`（无日志时 B-26 skip）。**公开仓库与 npm 包都只含 `maps/rpg_dungeon_2` 一张**（19 个文件，约 700 KB），已冻结（`status=completed`），安装后即可用。
 - DYN 默认后端：本地 SQLite（WAL），`maps/<id>/dyn/dyn.sqlite`；JSON 保留为导入/导出兼容格式。
-- 测试：**960 条**（901 pass / 0 fail / 59 skip，2026-11-30，v0.2.0 快照；此后以 `npm test` 输出与 CI 为准）；typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。
+- 测试：以 `npm test` 输出与 CI 为准；2026-12-08 实测 **977 条**（918 pass / 0 fail / 59 skip）。typecheck、build、`manifest verify`、`hash-acceptance` 通过；`npm run bench:nav` 的 1024² HPA p95 门禁通过。59 skip 来自采集帧不随仓库发布，属预期。
 - G7 设置页已可用：Host `mapAdmin` Typert Remote（显式 strict 注册）+ 浏览器 `settings.section`；两段式导入；轻量/高级模式；配置校验；token 只记录不设门禁。模型下载与四点标定明确不在本轮。
 - 本轮修掉 5 个只有真实 DSH 环境才暴露的缺陷（导航条目消失、内容空白、一直连接、按钮黑底、B-12 误报），当时单元测试全绿——**已经用真实渲染测试和变异验证补上门禁**，细节见 §8。
-- hash profile：`dsh-map/hash/2`；MapSet `set_hash=sha256:902aa969…`，`manifest_hash=sha256:f076b94d…`。
+- hash profile：地图 `dsh-map/hash/2`，MapSet `dsh-map/mapset/1`；`set_hash=sha256:38dcac90…`，`manifest_hash=sha256:ac49fdc2…`。
 
-旗舰地图 `rpg_dungeon_2` v12：
+## 3.1 分发
+
+- npm 包名 **`mapforge`**，插件在 DSH 中的 id 仍是 **`dsh-map`**（设置页 section、工具名、
+  `dsh-map/*` 协议标识、地图根目录都不变）。改名的原因：npm 以「Package name too similar
+  to existing package is-map」拒绝 `dsh-map`。
+- 安装：`dsh plugin --profile web add mapforge`。包内自带已冻结的 `rpg_dungeon_2`，
+  不需要 clone 或额外下载地图。
+- 源码开发仍走 `link:`，见 README 的「安装与启用」。
+- 版本与 tag：`v0.2.2` 对应 `mapforge@0.2.2`；`v0.2.1` 与 `v0.2.0-hardened` 保留为历史快照。
+- `mapforge@0.0.0-stage` 是 npm staged publishing 的占位符，无害，`latest` 指向 `0.2.2`。
+
+旗舰地图 `rpg_dungeon_2` v12（已冻结，`status=completed`）：
 
 ```text
 14x18, tile 64, canvas 896x1152, game=rpg_maker_vxace_dungeon
 coverage canvas 1 / content 0.798 / walkable 0.617
 4 regions, 7 chokes, 1 route
 C2 (8,15) 静态 NPC；C1 主角在 dyn @ (1,3)
-content sha256:5f4463a1…  visual sha256:ab5ed1a9…  files sha256:1e47ca17…
+content sha256:5f4463a1…  visual sha256:ab5ed1a9…  files sha256:0b33bf0a…
+freeze sha256:e2e57699…
 dyn/2 rev=2  dyn_hash sha256:0aae90f6…
 ```
 
@@ -76,7 +88,7 @@ src/
   plugin.ts         DSH 插件入口（apply / approval / systemPrompt / 设置页挂载）
 plugin/             icon.svg、locale
 config/             安全与插件配置说明
-maps/               地图库（公开仓库只含 rpg_dungeon_2；维护者本地 13 张）
+maps/               地图库（公开仓库与 npm 包只含 rpg_dungeon_2；维护者本地 13 张）
 tests/              node:test 测试（数量以 `npm test` 输出为准）
 tools/              verify-map、verify-mapset、hash-acceptance、showcase、extract-platform-fixture
 .opencode/          项目级 OpenCode agent 配置（6 个 subagent，见 §11）
@@ -144,6 +156,22 @@ CLI 分组：`init/import/build-image/vision/derive/finalize/verify`、`dyn *`�
 - 设置页 token 统计是**估算**（CJK 每字 1、其余 4 字符 1），不是真实分词结果；记录里同时保存 `chars`，可用真实分词器重算。
 
 ## 8. 变更记录
+
+### 2026-12-08
+
+- **发布到 npm**：包名 `mapforge@0.2.2`。`dsh-map` 被 npm 判定与 `is-map` 相似而拒绝；
+  插件 id、设置页 section、工具名、`dsh-map/*` 协议标识与地图根目录均未变。
+- **地图冻结**：`rpg_dungeon_2` 冻结为 `status=completed`，freeze `sha256:e2e57699…`；
+  冻结后重跑 `finalize` 重写 README/validation，发布基线三处同步。
+- **peer 放宽**：`@deepseek-ai/dsh-tools` 从精确 `0.2.2-rc.1` 改为 `>=0.2.2-rc.1 <0.3.0`；
+  DSH `0.2.2-rc.5` 不再以 incompatible 跳过插件。
+- **Windows 健壮性**：`SafeFs.writeFileAtomic` 对 `EPERM`/`EBUSY` 做有界重试（4 次 / ~85 ms），
+  覆盖杀毒软件占用临时文件的场景。
+- **P1 质量债**：完成 13 项（查询索引补 routes/portals/lanes、卡面 requirements 展开、
+  默认 focus 玩家、viewer 行合并、token 记账旁路、跨图 portal 复检、HPA 签名缓存、
+  经验图单位统一、strictIds（默认关）、schema 13 条检查、hash_profile 严格化、
+  deny 补 credentials.json、rollback 二次确认）。
+- **E2E**：DSH `0.2.2-rc.5` 下从 registry 安装 `mapforge`，Tier 1 7/7、Tier 2 2/2。
 
 ### 2026-11-15
 
