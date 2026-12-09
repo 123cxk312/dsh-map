@@ -1,0 +1,56 @@
+name: publish
+
+# Manual, main-only release. Trusted publishing (OIDC) makes this the only place a
+# release can be minted: no npm token lives on any machine, and the package gets a
+# provenance statement tying it to this commit and workflow file.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "publish" to confirm'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write # required for OIDC / trusted publishing
+
+jobs:
+  publish:
+    name: node 24 / ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: require explicit confirmation
+        run: |
+          if [ "${{ inputs.confirm }}" != "publish" ]; then
+            echo 'confirmation must be exactly: publish'
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: refuse to overwrite a published version
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          echo "publishing $name@$version"
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already published; bump the version first"
+            exit 1
+          fi
+
+      - name: publish
+        run: npm publish --provenance --access public
