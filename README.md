@@ -80,6 +80,8 @@ node lib/mapforge.js viewer rpg_dungeon_2
 
 插件安装、配置和 `map` / `nav` 工具用法见 [DSH Web 插件](#dsh-web-插件)。
 
+验证记录（三轮独立测试、修复清单与未覆盖范围）见 [TESTING.md](TESTING.md)。
+
 ## 目录结构
 
 ```text

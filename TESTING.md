@@ -1,0 +1,185 @@
+# 验证记录
+
+这个项目经过三轮独立测试：由没有项目上下文的测试者按 `TESTER-BRIEF-2026-12-08.md`
+操作真实 DSH，报告写入仓库根（未跟踪）。本文只汇总结论与可复现的证据，不复制原始报告。
+
+## 当前状态
+
+| 项 | 值 |
+|---|---|
+| npm | `mapforge@0.2.5`（latest，带 SLSA provenance） |
+| 插件 id | `dsh-map`（与包名不同，见 README） |
+| 测试 | `npm test` 986 tests / 927 pass / 0 fail / 59 skip |
+| CI | windows-latest + ubuntu-latest |
+| 发布 | GitHub Actions + OIDC trusted publishing，无长期 token |
+| 冻结地图 | `rpg_dungeon_2` v12，`status=completed`，freeze `sha256:e2e57699…` |
+
+## 测试基线
+
+| 时点 | `npm test` |
+|---|---|
+| 第 1 轮（0.2.3） | 978 tests / 919 pass / 0 fail / 59 skip |
+| 当前（0.2.5） | 986 tests / 927 pass / 0 fail / 59 skip |
+
+增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
+token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN`、审计位置。59 个 skip 是
+采集帧不随仓库发布导致的预期跳过。
+
+严重度沿用测试说明书的定义：
+
+| 级别 | 含义 |
+|---|---|
+| P0 | 插件装不上、加载失败、核心功能完全不可用 |
+| P1 | 功能可用但结果错误、数据不一致、崩溃 |
+| P2 | 报错信息不清、边缘用例失败、体验问题 |
+| P3 | 文档与实现不符、建议改进 |
+
+## 为什么单元测试没有发现
+
+- 单测在临时目录里复制地图，落盘是普通文件（`nlink=1`）；pnpm 的硬链接只出现在真实安装。
+- 审计在 `createDefaultSafeFs` 中默认关闭，单测路径不会写 `.audit`；只有真实 DSH 走
+  `createSafeFs` 并开启审计。
+- 设置页与真实 store 的路径解析（包内 `../maps`、`DSH_HOME` 回退）只有在装成包之后才成立。
+
+这三轮的价值就在于此：它们跑的是发布产物与真实宿主，而不是源码加临时目录。
+
+## 三轮测试
+
+三轮使用的环境并不相同，结论也因此覆盖了不同的安装路径：
+
+| 轮次 | 日期 | 被测版本 | 安装方式 | nlink | 设置页验证方式 |
+|---|---|---|---|---|---|
+| 1 | 2026-12-08 | 0.2.3 | pnpm（主）/ npm（对照） | 7 / 1 | HTTP 产物 + Node 侧 `mapAdmin`，未开浏览器 |
+| 2 | 2026-12-08 | 0.2.4 | pnpm（主）/ npm（对照） | 9 / 1 | 真实浏览器（headless Chrome） |
+| 3 | 2026-12-09 | 0.2.5 | `dsh plugin add mapforge@0.2.5`（pnpm） | 11 | 真实浏览器（headless Chrome） |
+
+### 第 1 轮 — 0.2.3
+
+| ID | 问题 | 修复版本 |
+|---|---|---|
+| P0 | pnpm 用硬链接落盘（实测 nlink=7；0.2.2 为 8），`SafeFs` 拒绝一切 nlink>1，包内地图全不可读：`list` 返回 `FS_HARD_LINK`，设置页列表为空 | 0.2.4 |
+| P1 | 拼错 `map_id` 会创建 `<typo>/log/tokens.jsonl`（98 B），此后 `list` 变成 `MAPS 1 DEGRADED`，`verify --all` exit 1 | 0.2.4 |
+| P1 | `interact` 在指定 target 不存在时静默返回最近实体（`target:"K3"` 得到 `S1`），看起来像成功 | 0.2.4 |
+| P1 | 读取失败被包装成 `MAP_INVALID: base.json is not valid JSON`，把硬链接/权限原因藏起来 | 0.2.4 |
+| P2 | 设置页版本号恒为 `0.2.0`（硬编码默认值） | 0.2.4 |
+
+同一轮还确认了一批正向能力：`card` 六个视图、`C1→C2` 与反向同为 `23.0t / 23 steps`、
+VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` 后 4 步可达）、
+路径穿越拒绝、配置校验 7/7、打包 37 files。这些没有变成修复项，但构成了后续轮次的基线。
+
+### 第 2 轮 — 0.2.4（复测）
+
+- P0 与三项 P1 全部确认修复：pnpm（nlink=9）与 npm（nlink=1）的
+  `list` / `load` 输出逐字相同。
+- 设置页版本显示为 `0.2.4`，第 1 轮的 P2 同步修复。
+- 真实浏览器下确认地图列表、详情与预览：caption 三项为 `top_down`、`128×160`、`64`，
+  `.dsh-map-preview svg` = 1，`POST /api/mapAdmin/preview` 返回 200。
+- 发现新 P1：仅打开设置页就向包内写 `.audit/security.jsonl`（20068 字节）。
+
+### 第 3 轮 — 0.2.5（定向复测）
+
+- 包内 `.audit` = **False**，包内文件数 = **19**。
+- 外部审计写入 `$DSH_HOME/dsh-map/audit/<sha256(storePath)[:12]>.jsonl`，
+  实测文件名 `ce9fe900eac2.jsonl`（104 行 / 20068 字节），可由 store 路径复算。
+- 普通（非 `node_modules`）store 仍写 `.audit/security.jsonl`
+  （实测 81 行 / 15569 字节），兼容行为保留。
+- 回归全部通过：
+  - pnpm 硬链接读取（nlink=11）→ `LOADED rpg_dungeon_2 completed`、`LIST maps=1 degraded=false`；
+  - 拼错 `map_id` → `E MAP_NOT_FOUND`，`list` 前后 `identical=true`，目录未创建；
+  - `interact` 未知 target → `E TARGET_UNKNOWN`，真实 `S1` 仍正常命中；
+  - 预览 caption 三项 + SVG 渲染，无 arity 错误。
+- 结论：**未发现 P0 / P1 / P2**。
+
+### 覆盖范围
+
+| 面 | 第 1 轮 | 第 2 轮 | 第 3 轮 |
+|---|---|---|---|
+| `map` / `nav` 全部 op | 是 | 抽查 | 抽查 |
+| 负向用例与路径穿越 | 是 | 是 | 是 |
+| npm 安装读取 | 是 | 是 | 对照 |
+| pnpm 硬链接读取 | 失败（P0） | 是 | 是 |
+| 设置页列表 / 详情 / 预览 | 后端方法 | 浏览器 | 浏览器 |
+| 包内审计隔离 | 未覆盖 | 失败（P1） | 是 |
+| 普通 store 审计 | 未覆盖 | 未覆盖 | 是 |
+| 性能（14×18） | 是 | 是 | 未重复 |
+
+## 如何复现这些验证
+
+最小读取路径（npm 或 pnpm 安装后，在消费者项目根执行）：
+
+```powershell
+npm install mapforge@0.2.5
+# 或： pnpm add mapforge@0.2.5 --config.minimumReleaseAge=0
+
+node --input-type=module -e "
+const { MapStore, createDefaultSafeFs } = await import('mapforge/library');
+const root = 'node_modules/mapforge/maps';
+const store = new MapStore(root, { safeFs: createDefaultSafeFs(root) });
+const listed = await store.listWithStatus();
+console.log('maps=' + listed.maps.length + ' degraded=' + listed.degraded);
+const loaded = await store.load('rpg_dungeon_2');
+console.log(loaded.base.id + ' v' + loaded.base.version + ' ' + loaded.base.meta.status);
+"
+```
+
+预期的两行输出：
+
+```text
+maps=1 degraded=false
+rpg_dungeon_2 v12 completed
+```
+
+仓库内的冻结校验：
+
+```powershell
+node lib/mapforge.js verify rpg_dungeon_2 --field freeze --out maps --json
+node lib/mapforge.js verify --all --out maps
+```
+
+审计文件名可独立复算（第 3 轮的修复点）：
+
+```powershell
+node --input-type=module -e "
+import { createHash } from 'node:crypto';
+const store = 'C:/Users/<you>/AppData/Local/Temp/.../profiles/web/node_modules/mapforge/maps';
+console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
+"
+```
+
+设置页与真实 DSH 的完整流程见 `TESTER-BRIEF-2026-12-08.md`；它不依赖维护者环境，
+只要求 Node 24 与 DSH（peer 范围 `>=0.2.2-rc.1 <0.3.0`）。
+
+## 未验证的范围
+
+| 项 | 说明 |
+|---|---|
+| Linux / macOS | 未实测；CI 只在 Linux 跑单测，没有真实 DSH |
+| `map({op:"build"})` 截图建图 | 需要真实素材，包内不含 |
+| 多地图 / MapSet / 跨图路线 | 包内只有一张图 |
+| 车道图、VAR、LOG 回放 | 本图无对应数据 |
+| DSH 版本 | 实测 rc.1 与 rc.5；peer 范围 `>=0.2.2-rc.1 <0.3.0` |
+| 11 张本地 draft 图 | 不随包发布，未纳入 |
+
+## 已知限制
+
+以下均为 0.2.5 上复测仍然成立的行为，不是回归：
+
+- `where` 对路线返回端点中点，可能是半格坐标。实测
+  `map({op:"where", at:"R.S1_C2"})` → `AT R.S1_C2 (4.5,9)`；把该坐标喂回
+  `near` / `route` 会得到 `OUT_OF_BOUNDS`，把路线 id 当作 `route.from` 会得到 `NO_PATH`。
+- 错误里的 `Next:` 建议不总是可直接复制。实测不可达路线的建议写作
+  `nav({op:"reach", from:"C1", to:"(13,0)"})`，带括号的坐标会被当作未知实体；
+  只缺 `to` 时，`reach` 的文案仍说 `from and to are required`。
+- `theta:true` 只在连续空间生效；`rpg_dungeon_2` 是 grid4，该参数被静默忽略，
+  输出与默认逐字相同（`23.0t / 23 steps`）。
+- 审计按每次 store 访问记录。第 3 轮打开一次设置页并浏览详情，产生
+  104 行 / 20068 字节；长期使用会触发 `maxBytes` / `maxFiles` 轮转。
+
+## 如何报告问题
+
+请开 GitHub Issue：<https://github.com/123cxk312/dsh-map/issues>。附上：
+
+- `mapforge` 版本（`npm view mapforge version` 或 `node -p "require('mapforge/package.json').version"`）；
+- 安装方式（npm / pnpm / `link:`）与 `nlink`（`fs.statSync(...).nlink`）；
+- 是否设置了 `DSH_MAP_ROOT`，以及实际读到的 store 路径；
+- 原始输出或最小复现命令；设置页问题另附 Console 第一条红色错误。
