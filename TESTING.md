@@ -179,7 +179,9 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 
 请开 GitHub Issue：<https://github.com/123cxk312/dsh-map/issues>。附上：
 
-- `mapforge` 版本（`npm view mapforge version` 或 `node -p "require('mapforge/package.json').version"`）；
+- `mapforge` 版本（`npm view mapforge version` 取 registry 最新版；
+  取**已安装**版本用
+  `node -p "JSON.parse(require('fs').readFileSync('node_modules/mapforge/package.json','utf8')).version"`）；
 - 安装方式（npm / pnpm / `link:`）与 `nlink`（`fs.statSync(...).nlink`）；
 - 是否设置了 `DSH_MAP_ROOT`，以及实际读到的 store 路径；
 - 原始输出或最小复现命令；设置页问题另附 Console 第一条红色错误。
