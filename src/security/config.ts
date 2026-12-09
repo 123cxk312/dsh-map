@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createJsonlAuditSink } from './audit.ts';
 import type { AuditSink } from './audit.ts';
@@ -53,6 +55,30 @@ export interface SecurityConfigInput {
   readonly audit?: Partial<AuditConfig>;
 }
 
+/**
+ * A store inside `node_modules` belongs to an installed package.
+ *
+ * Writing the audit log there contradicts the read-only promise of queries,
+ * changes files the package manager owns, and can invalidate a content-addressed
+ * store. The log is about access to the store, so it moves to the user's DSH home.
+ */
+function isPackageStore(storeRoot: string): boolean {
+  return storeRoot
+    .split(/[\\/]+/)
+    .some((segment) => segment.toLowerCase() === 'node_modules');
+}
+
+/**
+ * Audit file for a package store, keyed by the store path so two installs do not
+ * interleave. Uses DSH_HOME when set, matching the plugin's map-root fallback.
+ */
+function packageStoreAuditFile(storeRoot: string): string {
+  const home = process.env.DSH_HOME?.trim();
+  const base = home !== undefined && home.length > 0 ? home : join(homedir(), '.dsh');
+  const key = createHash('sha256').update(storeRoot).digest('hex').slice(0, 12);
+  return join(base, 'dsh-map', 'audit', `${key}.jsonl`);
+}
+
 export function resolveSecurityConfig(input: SecurityConfigInput): SecurityConfig {
   const storeRoot = resolve(input.storeRoot);
   const configRoot =
@@ -65,13 +91,21 @@ export function resolveSecurityConfig(input: SecurityConfigInput): SecurityConfi
       { path: storeRoot, read: true, write: true, label: 'workspace' },
       { path: configRoot, read: true, write: false, label: 'plugin-config' },
     ];
-  const auditFile = resolve(
-    storeRoot,
-    input.audit?.file ?? join(SECURITY_AUDIT_DIR, 'security.jsonl'),
-  );
-  const auditRelative = relative(storeRoot, auditFile);
-  if (auditRelative.startsWith('..') || isAbsolute(auditRelative)) {
-    throw new Error('security.audit.file must stay inside the store root');
+  // An explicit `security.audit.file` keeps the old contract: it must stay inside
+  // the store. The default is allowed to leave the store when the store is a
+  // package install, because writing there is not the plugin's to do.
+  const configuredAuditFile = input.audit?.file;
+  const auditFile =
+    configuredAuditFile !== undefined
+      ? resolve(storeRoot, configuredAuditFile)
+      : isPackageStore(storeRoot)
+        ? packageStoreAuditFile(storeRoot)
+        : resolve(storeRoot, join(SECURITY_AUDIT_DIR, 'security.jsonl'));
+  if (configuredAuditFile !== undefined) {
+    const auditRelative = relative(storeRoot, auditFile);
+    if (auditRelative.startsWith('..') || isAbsolute(auditRelative)) {
+      throw new Error('security.audit.file must stay inside the store root');
+    }
   }
 
   return {

@@ -1,7 +1,7 @@
 # dsh-map 插件测试说明书
 
 > 面向：第一次接触本插件、没有项目上下文的 AI 测试者。
-> 版本：`mapforge@0.2.3`（npm）｜插件 id `dsh-map`
+> 版本：`mapforge@0.2.5`（npm）｜插件 id `dsh-map`
 > 日期：2026-12-08
 > 本文只描述**实际存在的功能**与**如何验证**，不承诺未实现的能力。
 
@@ -308,8 +308,10 @@ client api: mapAdmin/preview expected 2 argument(s), got 1
 | `map({op:"status", map_id:"../../etc"})` | 必须拒绝（路径穿越） |
 | 在设置页触发导入，选择越界路径 | 应请求审批或拒绝，不静默读取 |
 | 只读查询（`list`/`status`/`card`/`route`）后检查 `maps/` | **不应有任何新文件被写入** |
+| 只读查询后检查 store 目录 | 正常 store 会写 `.audit/security.jsonl`（审计日志，非地图数据）；<br>包内 store（`node_modules`）的审计改写到 `$DSH_HOME/dsh-map/audit/<hash>.jsonl` |
 
-最后一条很重要：`map` / `nav` 的查询路径应当纯只读。唯一例外是 token 统计会追加 `maps/<id>/log/tokens.jsonl`（旁路、失败不影响应答）。
+最后一条很重要：`map` / `nav` 的查询路径应当纯只读。只有返回值带 `map_id` 的调用才写
+`maps/<id>/log/tokens.jsonl`（旁路、失败不影响应答）；未知 id 不写。
 
 ---
 

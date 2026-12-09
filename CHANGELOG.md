@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.5 — 2026-12-09
+
+- **审计日志写入包内（P1）**：`security.audit.file` 默认被强制放在 store root 内。
+  当 store 是 npm/pnpm 安装的包（`node_modules/.../maps`）时，每次只读查询都会在
+  包里写 `.audit/security.jsonl`，违反只读承诺、污染包目录，并可能影响内容寻址存储。
+  现在：包内 store 的审计改写到 `$DSH_HOME/dsh-map/audit/<store-hash>.jsonl`；
+  显式配置的 `security.audit.file` 仍须位于 store root 内。
+- `card` 的 view 报错补齐 `grid_fp` / `point_click`。
+- 测试说明书同步版本号与 token 记账、审计位置的表述。
+
 ## 0.2.4 — 2026-12-09
 
 - **pnpm 安装后地图不可读（P0）**：pnpm 用硬链接落盘（nlink > 1），`SafeFs` 一刀切

@@ -158,7 +158,7 @@ async function card(
     return errorResult(
       'BAD_REQUEST',
       `unknown card view: ${view}`,
-      'map({op:"card", view:"top_down|isometric|hex|side_view"})',
+      'map({op:"card", view:"' + CARD_VIEWS.join('|') + '"})',
     );
   }
   const text = renderCard(snapshot.map, {
