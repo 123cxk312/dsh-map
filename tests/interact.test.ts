@@ -180,6 +180,56 @@ test('an unknown named target is refused instead of substituted', () => {
   assert.equal(hit.hit?.id, 'D1');
 });
 
+test('a named target that exists but is not interactable is refused, not substituted', () => {
+  // The old fallback resolved `K3` to (1,9), found no hotspot, then took the
+  // nearest entity anywhere on the map — S1 — and reported a hit.
+  const loaded = mapWith([]);
+  const base = loaded.base as unknown as {
+    entities: Record<string, unknown>;
+    derived: Record<string, unknown>;
+  };
+  base.entities.spawns = [{ id: 'S1', pos: [1, 8] }];
+  base.entities.pois = [{ id: 'P1', pos: [3, 3], kind: 'npc' }];
+  base.derived.chokes = [{ id: 'K3', pos: [1, 9], width: 1 }];
+
+  const notInteractable = resolveInteraction(loaded, 'proximity', {
+    at: [1, 3],
+    target: 'K3',
+    range: 30,
+  });
+  assert.equal(notInteractable.reason, 'TARGET_NOT_INTERACTABLE');
+  assert.equal(notInteractable.hit, null);
+  assert.deepEqual(notInteractable.targets, []);
+
+  const spawn = resolveInteraction(loaded, 'proximity', {
+    at: [1, 3],
+    target: 'S1',
+    range: 30,
+  });
+  assert.equal(spawn.hit?.id, 'S1');
+
+  // A bare coordinate still snaps — but only nearby.
+  const farPoint = resolveInteraction(loaded, 'proximity', {
+    at: [1, 3],
+    target: '9,3',
+    range: 30,
+  });
+  assert.equal(farPoint.reason, 'NO_TARGET');
+  const nearPoint = resolveInteraction(loaded, 'proximity', {
+    at: [1, 3],
+    target: '1,8',
+    range: 30,
+  });
+  assert.equal(nearPoint.hit?.id, 'S1');
+
+  const unknown = resolveInteraction(loaded, 'proximity', {
+    at: [1, 3],
+    target: 'no_such_target',
+    range: 30,
+  });
+  assert.equal(unknown.reason, 'TARGET_UNKNOWN');
+});
+
 test('interactionIssues flags duplicate and out-of-bounds hotspots', () => {
   const loaded = mapWith([
     door,

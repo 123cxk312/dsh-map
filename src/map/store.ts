@@ -151,6 +151,8 @@ function interpretGateFindings(id: string, base: BaseMap, hasProvenance: boolean
 export interface MapListResult {
   readonly maps: MapSummary[];
   readonly degraded: boolean;
+  /** Directories that look like maps but have no base.json; they are not errors. */
+  readonly ignored?: readonly string[];
   readonly error?: {
     readonly code: string;
     readonly message: string;
@@ -910,6 +912,7 @@ export class MapStore {
     }
 
     const summaries: MapSummary[] = [];
+    const ignored: string[] = [];
     let degraded = false;
     let firstError: { code: string; message: string } | undefined;
     for (const entry of entries) {
@@ -918,6 +921,13 @@ export class MapStore {
         isAuditPath(entry.name) ||
         !MAP_ID.test(entry.name)
       ) {
+        continue;
+      }
+      // A leftover log directory (a typo once created `<typo>/log/tokens.jsonl`)
+      // is not a broken map. Degrading the whole store for it made every later
+      // list/overview/selfcheck report a failure that did not exist.
+      if (!(await this.fileExists(join(this.root, entry.name, 'base.json')))) {
+        ignored.push(entry.name);
         continue;
       }
       try {
@@ -954,6 +964,7 @@ export class MapStore {
     return {
       maps: summaries.sort((a, b) => a.id.localeCompare(b.id)),
       degraded,
+      ...(ignored.length === 0 ? {} : { ignored }),
       ...(firstError === undefined ? {} : { error: firstError }),
     };
   }
@@ -1062,8 +1073,12 @@ export class MapStore {
     if (!(await this.fileExists(path))) return undefined;
     try {
       return JSON.parse(await this.readText(path)) as MapManifest;
-    } catch {
-      throw new MapStoreError('MAP_INVALID', `meta.json is not valid JSON for map ${id}`);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new MapStoreError(
+        'MAP_INVALID',
+        `meta.json is not valid JSON for map ${id}: ${error.message}`,
+      );
     }
   }
 
@@ -1090,8 +1105,9 @@ export class MapStore {
     let manifest: VisualManifest;
     try {
       manifest = JSON.parse(await this.readText(manifestPath)) as VisualManifest;
-    } catch {
-      throw new MapStoreError('VISUAL_INVALID', 'visual.json is not valid JSON');
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new MapStoreError('VISUAL_INVALID', `visual.json is not valid JSON: ${error.message}`);
     }
     const binary = await this.readFile(binaryPath);
     try {
@@ -1202,8 +1218,9 @@ export class MapStore {
       let base: BaseMap;
       try {
         base = JSON.parse(await this.readText(basePath)) as BaseMap;
-      } catch {
-        throw new MapStoreError('MAP_INVALID', 'base.json is not valid JSON');
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw new MapStoreError('MAP_INVALID', `base.json is not valid JSON: ${error.message}`);
       }
       this.assertMapSize(base);
       assertNoPlayerInBase(base);
@@ -2063,8 +2080,9 @@ export class MapStore {
       let base: BaseMap;
       try {
         base = JSON.parse(await this.readText(basePath)) as BaseMap;
-      } catch {
-        throw new MapStoreError('MAP_INVALID', 'base.json is not valid JSON');
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw new MapStoreError('MAP_INVALID', `base.json is not valid JSON: ${error.message}`);
       }
       if (base.id !== mapId) {
         throw new MapStoreError('MAP_INVALID', `base.id ${String(base.id)} does not match directory ${mapId}`);

@@ -2474,9 +2474,22 @@ async function main(): Promise<void> {
 
   if (command === 'verify') {
     const all = values.all === true;
-    const ids = all
-      ? await listMapIds(store)
-      : [requirePositional(positionals, 1, 'map id')];
+    // `--all` needs the full list so directories without base.json can be named
+    // without turning them into failures; `listMapIds` only returns ids.
+    const listedForAll = all ? await store.listWithStatus() : undefined;
+    if (listedForAll?.degraded === true) {
+      throw new MapStoreError(
+        listedForAll.error?.code ?? 'MAP_STORE_DEGRADED',
+        listedForAll.error?.message ?? 'map store is degraded',
+      );
+    }
+    const ids =
+      listedForAll !== undefined
+        ? listedForAll.maps.map((map) => map.id)
+        : [requirePositional(positionals, 1, 'map id')];
+    if (all && values.json !== true && listedForAll?.ignored !== undefined) {
+      for (const id of listedForAll.ignored) console.log(`IGNORED ${id} (no base.json)`);
+    }
     const expected = str(values.expect);
     if (all && expected !== undefined) {
       throw new Error('--expect requires a single map id');

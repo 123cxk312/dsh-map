@@ -18,6 +18,7 @@
 
 import { join } from 'node:path';
 import type { SafeFs } from '../security/safe-fs.ts';
+import { isPackageStore } from '../security/config.ts';
 import { enqueueAppend } from './append-queue.ts';
 
 /** What produced the answer. */
@@ -119,11 +120,16 @@ export function tokenLogPath(mapId: string): string {
  * @param record - the observation.
  */
 export async function appendTokenRecord(
-  store: { safeFs: SafeFs; dirFor(mapId: string): string },
+  store: { safeFs: SafeFs; dirFor(mapId: string): string; root: string },
   mapId: string,
   record: TokenRecord,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
+    // An installed package is read-only: writing <map>/log/tokens.jsonl there would
+    // mutate files the package manager owns, the same reason audit moved outside.
+    if (isPackageStore(store.root)) {
+      return { ok: false, reason: 'package store is read-only' };
+    }
     // Resolving the path can itself fail (an invalid map id), and the caller
     // treats any failure as "record skipped", so it stays inside the guard.
     const dir = join(store.dirFor(mapId), 'log');

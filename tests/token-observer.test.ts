@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   appendTokenRecord,
@@ -114,6 +115,31 @@ test('an unknown map id is refused before any directory is created', async () =>
   }
 });
 
+test('a package store refuses token records and stays untouched', async () => {
+  const base = await tempDir();
+  const root = join(base, 'node_modules', 'mapforge', 'maps');
+  await mkdir(root, { recursive: true });
+  const store = new MapStore(root);
+  try {
+    const before = readdirSync(root).length;
+    const outcome = await appendTokenRecord(store, 'rpg_dungeon_2', {
+      at: 1,
+      surface: 'map',
+      op: 'status',
+      chars: 4,
+      tokens: 1,
+      ms: 0.5,
+    });
+    assert.equal(outcome.ok, false);
+    assert.match(outcome.ok === false ? outcome.reason : '', /package store is read-only/);
+    assert.equal(existsSync(join(root, '.audit')), false);
+    assert.equal(existsSync(join(root, 'rpg_dungeon_2', 'log', 'tokens.jsonl')), false);
+    assert.equal(readdirSync(root).length, before, 'a package store must not gain files');
+  } finally {
+    await cleanup(base);
+  }
+});
+
 test('a record appends as one JSON line under the map', async () => {
   const dir = await tempDir();
   const store = new MapStore(dir);
@@ -173,7 +199,7 @@ test('concurrent appends are serialized per map', async () => {
       active -= 1;
     },
   } as unknown as import('../src/security/safe-fs.ts').SafeFs;
-  const target = { safeFs: fakeFs, dirFor: () => 'fake' };
+  const target = { safeFs: fakeFs, dirFor: () => 'fake', root: 'fake-root' };
 
   const outcomes = await Promise.all(
     Array.from({ length: 12 }, (_, index) =>

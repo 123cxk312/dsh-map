@@ -1,6 +1,16 @@
 import type { BaseMap, Hotspot, LoadedMap, Pos } from '../map/types.ts';
 import { MapIndex, MapQueryError, type PointRef } from '../query/index.ts';
 
+/** A bare `"x,y"` target is a point, not an id. Same shape as the facing parser in nav.ts. */
+const COORDINATE = /^\s*-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?\s*$/;
+const INTERACTABLE_GROUPS = new Set(['poi', 'objective', 'slot', 'resource', 'spawn', 'actor']);
+/**
+ * How far a bare coordinate may snap to an entity. Picking the nearest entity
+ * across the map made `target:"9,3"` return a spawn eleven tiles away and read
+ * as a hit.
+ */
+const TARGET_SNAP_TILES = 1.5;
+
 export type InteractionMode = 'proximity' | 'raycast' | 'mouse' | 'graph';
 
 export interface InteractionTarget {
@@ -77,7 +87,7 @@ function hotspotContains(hotspot: Hotspot, point: Pos): boolean {
 export function pickHotspot(
   loaded: LoadedMap,
   at: PointRef,
-  options: { index?: MapIndex; verb?: string } = {},
+  options: { index?: MapIndex; verb?: string; namedIdOnly?: boolean } = {},
 ): InteractionTarget | null {
   const index = options.index ?? new MapIndex(loaded);
   const point = index.resolve(at).pos;
@@ -91,9 +101,37 @@ export function pickHotspot(
     if (options.verb !== undefined && !target.verbs.includes(options.verb)) return null;
     return target;
   }
-  const entity = index.nearest(point, ['poi', 'objective', 'slot', 'resource', 'spawn'], 1)[0];
-  if (entity === undefined) return null;
-  const entityTarget: InteractionTarget = {
+  if (options.namedIdOnly === true) {
+    // The caller named an id. Returning the nearest entity here is how `target:"K3"`
+    // came back as the player's own spawn: the choke exists, but it is not in an
+    // interactable group, so the honest answer is a refusal.
+    const named = index.entity(at as string);
+    if (named === undefined || !INTERACTABLE_GROUPS.has(named.group)) return null;
+    const target = entityTarget(named);
+    if (options.verb !== undefined && !target.verbs.includes(options.verb)) return null;
+    return target;
+  }
+  const nearest = index.nearest(point, ['poi', 'objective', 'slot', 'resource', 'spawn'], 1)[0];
+  if (nearest === undefined) return null;
+  if (
+    Math.hypot(nearest.pos[0] - point[0], nearest.pos[1] - point[1]) > TARGET_SNAP_TILES
+  ) {
+    return null;
+  }
+  const target = entityTarget(nearest);
+  // The same rule applies to the fallback: a generic entity does not support
+  // arbitrary verbs either.
+  if (options.verb !== undefined && !target.verbs.includes(options.verb)) return null;
+  return target;
+}
+
+/** A generic entity as an interaction target; verbs stay the same for every kind. */
+function entityTarget(entity: {
+  id: string;
+  kind: string;
+  pos: Pos;
+}): InteractionTarget {
+  const target: InteractionTarget = {
     id: entity.id,
     kind: entity.kind,
     pos: entity.pos,
@@ -102,10 +140,7 @@ export function pickHotspot(
     requires: [],
     source: 'entity',
   };
-  // The same rule applies to the fallback: a generic entity does not support
-  // arbitrary verbs either.
-  if (options.verb !== undefined && !entityTarget.verbs.includes(options.verb)) return null;
-  return entityTarget;
+  return target;
 }
 
 /**
@@ -188,13 +223,17 @@ export function resolveInteraction(
   // read as "nothing here".
   // A caller that named a target must get that target or an explicit refusal.
   // Falling through to "nearest entity" made `target:"K3"` return the player's
-  // own spawn and read as success. An id that does not exist at all throws
-  // UNKNOWN_ID from resolve(); it is the same refusal, not an exception.
+  // own spawn and read as success; a bare "x,y" stays a point and only snaps nearby.
+  const namedTarget =
+    typeof query.target === 'string' && !COORDINATE.test(query.target) ? query.target : undefined;
   let found: ReturnType<typeof pickHotspot>;
   try {
-    found = pickHotspot(loaded, query.target ?? query.at, { index });
+    found = pickHotspot(loaded, query.target ?? query.at, {
+      index,
+      ...(namedTarget === undefined ? {} : { namedIdOnly: true }),
+    });
   } catch (error) {
-    if (query.target !== undefined && error instanceof MapQueryError && error.code === 'UNKNOWN_ID') {
+    if (namedTarget !== undefined && error instanceof MapQueryError && error.code === 'UNKNOWN_ID') {
       return {
         map_id: loaded.base.id,
         mode,
@@ -207,7 +246,10 @@ export function resolveInteraction(
     }
     throw error;
   }
-  if (found === null && query.target !== undefined) {
+  if (found === null && namedTarget !== undefined) {
+    // An id that exists but is not in an interactable group is a different answer
+    // from an id that does not exist at all.
+    const known = index.entity(namedTarget) !== undefined;
     return {
       map_id: loaded.base.id,
       mode,
@@ -215,7 +257,7 @@ export function resolveInteraction(
       facing,
       targets: [],
       hit: null,
-      reason: 'TARGET_UNKNOWN',
+      reason: known ? 'TARGET_NOT_INTERACTABLE' : 'TARGET_UNKNOWN',
     };
   }
   if (found === null) {

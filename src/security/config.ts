@@ -62,7 +62,7 @@ export interface SecurityConfigInput {
  * changes files the package manager owns, and can invalidate a content-addressed
  * store. The log is about access to the store, so it moves to the user's DSH home.
  */
-function isPackageStore(storeRoot: string): boolean {
+export function isPackageStore(storeRoot: string): boolean {
   return storeRoot
     .split(/[\\/]+/)
     .some((segment) => segment.toLowerCase() === 'node_modules');

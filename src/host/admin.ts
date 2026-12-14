@@ -20,7 +20,6 @@ import { loadWorldSnapshot } from '../map/world.ts';
 import { runNavBench } from '../../tools/nav-bench.ts';
 import {
   summarizeTokens,
-  tokenLogPath,
   type TokenRecord,
 } from '../map/token-observer.ts';
 
@@ -533,8 +532,14 @@ export class MapAdmin {
 
   /** Read one map's token records; a missing log is an empty list, not an error. */
   private async readTokenRecords(mapId: string): Promise<TokenRecord[]> {
+    // Absolute path: a bare `<id>/log/tokens.jsonl` resolved against process.cwd(),
+    // which is the profile directory under a real DSH, so the rollup always read 0.
     const payload = await this.store.safeFs
-      .tryReadFile({ path: tokenLogPath(mapId), mode: 'read', purpose: 'map' })
+      .tryReadFile({
+        path: join(this.store.dirFor(mapId), 'log', 'tokens.jsonl'),
+        mode: 'read',
+        purpose: 'map',
+      })
       .catch(() => undefined);
     if (payload === undefined) return [];
     const records: TokenRecord[] = [];

@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { join } from 'node:path';
 import { MapAdmin } from '../src/host/admin.ts';
 import { MapAdminActions } from '../src/host/admin-actions.ts';
+import { appendTokenRecord } from '../src/map/token-observer.ts';
 import {
   REMOTE_METHODS,
   MAP_ADMIN_NAMESPACE,
@@ -406,6 +407,52 @@ test('remote receiver binds its own service key and namespace', async () => {
     for (const method of REMOTE_METHODS) {
       assert.equal(typeof findMethod(method), 'function', `${method} must be a prototype method`);
     }
+  } finally {
+    await cleanupParent(dirname(dir));
+  }
+});
+
+test('overview token rollup reads the log by absolute path', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const outcome = await appendTokenRecord(store, 'admin_map', {
+      at: 1,
+      surface: 'map',
+      op: 'status',
+      chars: 4,
+      tokens: 1,
+      ms: 0.5,
+    });
+    assert.deepEqual(outcome, { ok: true });
+    // The settings page runs from the profile directory, not the store root; a
+    // cwd-relative log path made this rollup always report 0.
+    const overview = await new MapAdmin(store).overview();
+    assert.equal(overview.tokens.records, 1);
+    assert.equal(overview.tokens.max, 1);
+  } finally {
+    await cleanupParent(dirname(dir));
+  }
+});
+
+test('overview token rollup is zero for a package store and does not throw', async () => {
+  const parent = await tempDir('f10-host-admin-pkg-');
+  const dir = join(parent, 'node_modules', 'mapforge', 'maps');
+  await mkdir(dir, { recursive: true });
+  const store = new MapStore(dir);
+  const result = fixture('empty', { width: 8, height: 8, id: 'pkg_map' });
+  await store.save(result.base, result);
+  try {
+    const outcome = await appendTokenRecord(store, 'pkg_map', {
+      at: 1,
+      surface: 'map',
+      op: 'status',
+      chars: 4,
+      tokens: 1,
+      ms: 0.5,
+    });
+    assert.equal(outcome.ok, false);
+    const overview = await new MapAdmin(store).overview();
+    assert.equal(overview.tokens.records, 0);
   } finally {
     await cleanupParent(dirname(dir));
   }

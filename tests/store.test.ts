@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fixture, cleanup, tempDir, writePassingValidation } from './helpers.ts';
 import { MapStore, MapStoreError } from '../src/map/store.ts';
@@ -311,6 +311,90 @@ test('malformed JSON still reports MAP_INVALID', async () => {
         return true;
       },
     );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('verify reports the underlying read failure instead of malformed JSON', async () => {
+  const dir = await tempDir();
+  try {
+    const seeded = new MapStore(dir);
+    const result = fixture('empty', { width: 8, height: 8, id: 'verify_read_error' });
+    await seeded.save(result.base, result);
+
+    const real = seeded.safeFs;
+    const lockedFs = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop === 'readText') {
+          return async (request: { path: string }) => {
+            if (request.path.endsWith('base.json')) {
+              const error = new Error('locked') as NodeJS.ErrnoException;
+              error.code = 'EBUSY';
+              throw error;
+            }
+            return target.readText(request as Parameters<typeof target.readText>[0]);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    // verify is the first command run against a broken store; it must not blame the JSON.
+    const store = new MapStore(dir, { safeFs: lockedFs });
+    await assert.rejects(
+      () => store.verify('verify_read_error'),
+      (error: unknown) => {
+        assert.equal((error as NodeJS.ErrnoException).code, 'EBUSY');
+        assert.notEqual((error as { code?: unknown }).code, 'MAP_INVALID');
+        return true;
+      },
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('verify still reports MAP_INVALID for genuinely malformed JSON', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    const result = fixture('empty', { width: 8, height: 8, id: 'verify_bad_json' });
+    await store.save(result.base, result);
+    await writeFile(join(dir, 'verify_bad_json', 'base.json'), '{ not json', 'utf8');
+    await assert.rejects(
+      () => store.verify('verify_bad_json'),
+      (error: unknown) => {
+        assert.equal((error as { code?: unknown }).code, 'MAP_INVALID');
+        assert.match((error as Error).message, /not valid JSON/);
+        return true;
+      },
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('a directory without base.json is ignored, not degraded', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    const result = fixture('empty', { width: 8, height: 8, id: 'real_map' });
+    await store.save(result.base, result);
+
+    // A typo once left exactly this behind: a log directory with no base.json.
+    await mkdir(join(dir, 'ghost_map', 'log'), { recursive: true });
+    await writeFile(
+      join(dir, 'ghost_map', 'log', 'tokens.jsonl'),
+      '{"op":"status"}\n',
+      'utf8',
+    );
+
+    const listed = await store.listWithStatus();
+    assert.equal(listed.degraded, false);
+    assert.deepEqual(listed.ignored, ['ghost_map']);
+    assert.deepEqual(listed.maps.map((map) => map.id), ['real_map']);
+    assert.equal(listed.error, undefined);
   } finally {
     await cleanup(dir);
   }
