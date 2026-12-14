@@ -7,9 +7,10 @@
 
 | 项 | 值 |
 |---|---|
-| npm | `mapforge@0.2.5`（latest，带 SLSA provenance） |
+| 已发布 | `mapforge@0.2.5`（latest，带 SLSA provenance；tag `v0.2.5` = `6e27850`） |
+| 工作树 | `ecf8f1f`（0.2.6 修复已合并，未发布） |
 | 插件 id | `dsh-map`（与包名不同，见 README） |
-| 测试 | `npm test` 986 tests / 927 pass / 0 fail / 59 skip |
+| 测试 | `npm test` 993 tests / 934 pass / 0 fail / 59 skip |
 | CI | windows-latest + ubuntu-latest |
 | 发布 | GitHub Actions + OIDC trusted publishing，无长期 token |
 | 冻结地图 | `rpg_dungeon_2` v12，`status=completed`，freeze `sha256:e2e57699…` |
@@ -19,10 +20,11 @@
 | 时点 | `npm test` |
 |---|---|
 | 第 1 轮（0.2.3） | 978 tests / 919 pass / 0 fail / 59 skip |
-| 当前（0.2.5） | 986 tests / 927 pass / 0 fail / 59 skip |
+| 当前工作树（0.2.6 修复，未发布） | 993 tests / 934 pass / 0 fail / 59 skip |
 
 增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
-token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN`、审计位置。59 个 skip 是
+token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN` 与 `TARGET_NOT_INTERACTABLE`、
+审计位置、ignored 目录、token rollup 绝对路径。59 个 skip 是
 采集帧不随仓库发布导致的预期跳过。
 
 严重度沿用测试说明书的定义：
@@ -42,6 +44,18 @@ token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN`、审计位置�
 - 设置页与真实 store 的路径解析（包内 `../maps`、`DSH_HOME` 回退）只有在装成包之后才成立。
 
 这三轮的价值就在于此：它们跑的是发布产物与真实宿主，而不是源码加临时目录。
+
+## 回归测试的规则
+
+从下面两个实例提炼，写进任何一次修复的验收清单：
+
+- **每个修复必须附原始 repro 的输入**，不能只测简化后的等价构造。
+  - pnpm：必须用真实 `pnpm add`。`npm install` 通过不代表 pnpm 通过——两者 `nlink` 不同，
+    硬链接分支根本不会走到。
+  - interact：必须用「存在但不可交互」的 id（如 choke `K3`）。用「不存在的 id」会走
+    `UNKNOWN_ID` 分支，恰好绕过被修复的那条路径。
+- **修复提交里如果引用了具体输入**（例如 `target:"K3"`），测试就必须覆盖该输入。
+- **「测试通过」不等于「问题消失」**：验收时先跑原始 repro，再看测试是否覆盖它。
 
 ## 三轮测试
 
@@ -89,6 +103,11 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
   - `interact` 未知 target → `E TARGET_UNKNOWN`，真实 `S1` 仍正常命中；
   - 预览 caption 三项 + SVG 渲染，无 arity 错误。
 - 结论：**未发现 P0 / P1 / P2**。
+
+> **后续更正（2026-12-14）**：第 3 轮的 interact 用例只覆盖了「不存在的 id」，
+> 没有覆盖「存在但不可交互的 id」。复核发现 `target:"K3"` 仍返回 `S1`，属 P1。
+> 该问题在 0.2.6 代码中修复（`ecf8f1f`），并补了包含真实 choke 的回归测试。
+> 上面的原结论保留，作为「当时实际测了什么」的记录。
 
 ### 覆盖范围
 
