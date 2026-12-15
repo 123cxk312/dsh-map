@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { link, mkdir, readFile, readdir, rename as fsRename, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanup, tempDir } from './helpers.ts';
 import { createJsonlAuditSink } from '../src/security/audit.ts';
 import type { ApprovalBridge } from '../src/security/approval.ts';
-import { DEFAULT_DENY_PATTERNS } from '../src/security/config.ts';
+import { DEFAULT_DENY_PATTERNS, resolveSecurityConfig } from '../src/security/config.ts';
 import { DEFAULT_SECURITY_LIMITS } from '../src/security/limits.ts';
 import { PathPolicy } from '../src/security/policy.ts';
 import { SafeFs } from '../src/security/safe-fs.ts';
@@ -494,6 +496,87 @@ test('a non-transient rename error is not retried', async () => {
       },
     );
     assert.equal(attempts, 1, 'EACCES is a real denial and must fail immediately');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('audit.read: false silences allowed reads but keeps denials and writes', async () => {
+  const { dir, workspace, outside, policy } = await setup();
+  try {
+    const auditFile = join(dir, '.audit', 'security.jsonl');
+    const audit = createJsonlAuditSink(auditFile, {
+      redactPaths: true,
+      maxBytes: 1024 * 1024,
+      maxFiles: 3,
+    });
+    const safe = new SafeFs({
+      policy,
+      limits: { ...DEFAULT_SECURITY_LIMITS, maxReadBytes: 16 },
+      mode: 'strict',
+      audit,
+      auditRead: false,
+    });
+
+    await safe.readText({ path: join(workspace, 'ok.txt'), mode: 'read', purpose: 'map' });
+    await safe.readdir({ path: workspace, mode: 'list', purpose: 'map' });
+    assert.equal(existsSync(auditFile), false, 'allowed reads must not create the audit file');
+
+    await assert.rejects(
+      () => safe.readText({ path: join(outside, 'secret.txt'), mode: 'read', purpose: 'map' }),
+      denied('FS_OUTSIDE_ROOT'),
+    );
+    await safe.writeFileAtomic(
+      { path: join(workspace, 'new.txt'), mode: 'write', purpose: 'map' },
+      'data',
+    );
+
+    const events = (await readFile(auditFile, 'utf8'))
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => JSON.parse(line) as { op: string; decision: string });
+    assert.ok(events.some((e) => e.decision === 'deny'), 'deny must still be recorded');
+    assert.ok(
+      events.some((e) => e.op === 'write' && e.decision === 'allow'),
+      'write allow must still be recorded',
+    );
+    assert.equal(
+      events.some(
+        (e) => ['read', 'stat', 'list'].includes(e.op) && e.decision === 'allow',
+      ),
+      false,
+      'allowed reads must stay out of the log',
+    );
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('audit.read defaults to true, and resolveSecurityConfig honours an explicit false', async () => {
+  const dir = await tempDir();
+  try {
+    assert.equal(resolveSecurityConfig({ storeRoot: dir }).audit.read, true);
+    assert.equal(
+      resolveSecurityConfig({ storeRoot: dir, audit: { read: false } }).audit.read,
+      false,
+    );
+    // Default SafeFs still records an allowed read.
+    const auditFile = join(dir, '.audit', 'security.jsonl');
+    const audit = createJsonlAuditSink(auditFile, {
+      redactPaths: true,
+      maxBytes: 1024 * 1024,
+      maxFiles: 3,
+    });
+    const policy = new PathPolicy({
+      roots: [{ path: dir, read: true, write: true, label: 'workspace' }],
+      deny: DEFAULT_DENY_PATTERNS,
+      platform: process.platform,
+    });
+    const safe = new SafeFs({ policy, limits: DEFAULT_SECURITY_LIMITS, mode: 'strict', audit });
+    await writeFile(join(dir, 'a.txt'), 'a');
+    await safe.readText({ path: join(dir, 'a.txt'), mode: 'read', purpose: 'map' });
+    const text = await readFile(auditFile, 'utf8');
+    assert.ok(text.includes('"decision":"allow"'));
   } finally {
     await cleanup(dir);
   }

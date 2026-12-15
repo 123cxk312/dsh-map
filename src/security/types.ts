@@ -47,6 +47,8 @@ export interface AuditConfig {
   readonly redactPaths: boolean;
   readonly maxBytes: number;
   readonly maxFiles: number;
+  /** Record allowed read/stat/list events. Denials, degradations and writes are always recorded. */
+  readonly read: boolean;
 }
 
 export interface SecurityConfig {

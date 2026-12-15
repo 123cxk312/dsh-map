@@ -45,6 +45,28 @@ test('MapIndex indexes entities and resolves ids/coordinates', () => {
   );
 });
 
+test('a midpoint coordinate is floored to its cell, while out-of-bounds fractions stay rejected', () => {
+  const index = new MapIndex(queryMap());
+  // 10x10 fixture: (4.5, 9) is inside, (10.5, 1) is not.
+  const resolved = index.resolve('4.5,9');
+  assert.deepEqual(resolved.pos, [4, 9]);
+  assert.equal(resolved.label, '(4.5,9)');
+  const fromArray = index.resolve([4.5, 9]);
+  assert.deepEqual(fromArray.pos, [4, 9]);
+  assert.equal(fromArray.label, '(4.5,9)');
+
+  assert.throws(
+    () => index.resolve('10.5,1'),
+    (error: unknown) => error instanceof MapQueryError && error.code === 'OUT_OF_BOUNDS',
+  );
+  assert.throws(
+    () => index.resolve('-0.5,1'),
+    (error: unknown) => error instanceof MapQueryError && error.code === 'OUT_OF_BOUNDS',
+  );
+  // A route has no position of its own; its midpoint is marked synthetic.
+  assert.equal(index.entity('R.home_shop')?.synthetic, true);
+});
+
 test('MapIndex indexes routes, portals and lanes', () => {
   const loaded = queryMap();
   loaded.base.entities.portals = [{ id: 'Y1', pos: [7, 1] }];

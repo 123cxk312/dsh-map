@@ -10,7 +10,7 @@ import { defaultRouteCache } from '../src/nav/cache.ts';
 import { cleanup, tempDir } from './helpers.ts';
 
 async function toolStore(
-  options: { cornerCutting?: boolean } = {},
+  options: { cornerCutting?: boolean; withRoute?: boolean } = {},
 ): Promise<{ store: MapStore; dir: string }> {
   const dir = await tempDir();
   const walkable = new Uint8Array(64).fill(1);
@@ -25,7 +25,12 @@ async function toolStore(
       { id: 'P2', pos: [7, 7], kind: 'home', name: 'Home' },
     ],
   };
-  base.derived = { chokes: [{ id: 'K1', pos: [2, 2], width: 1 }] };
+  base.derived = {
+    chokes: [{ id: 'K1', pos: [2, 2], width: 1 }],
+    ...(options.withRoute
+      ? { routes: [{ id: 'R.P1_P2', from: 'P1', to: 'P2', landmarks: [], time: 1, risk: 0 }] }
+      : {}),
+  };
   const store = new MapStore(dir);
   await store.save(base, { walkable });
   return { store, dir };
@@ -409,6 +414,33 @@ test('nav failures include a stable meta.code', async () => {
     const reach = await handleNav({ op: 'reach', map_id: 'tool_blocked', from: 'S1', to: '7,0' }, store);
     assert.match(reach.text, /^NO S1 -> \(7,0\)/);
     assert.equal(reach.meta.code, 'NO_PATH');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('where/near accept a midpoint coordinate; where marks synthetic routes in meta', async () => {
+  const { store, dir } = await toolStore({ withRoute: true });
+  try {
+    // P1 (4,4) to P2 (7,7): midpoint (5.5, 5.5).
+    const near = await handleMap({ op: 'near', map_id: 'tool_map', at: '5.5,5.5' }, store);
+    assert.doesNotMatch(near.text, /^E /, near.text);
+    assert.equal(near.meta.code, undefined);
+
+    const whereRoute = await handleMap({ op: 'where', map_id: 'tool_map', at: 'R.P1_P2' }, store);
+    assert.equal(whereRoute.meta.synthetic, true);
+    assert.match(whereRoute.text, /^AT R\.P1_P2 \(5\.5,5\.5\) map=tool_map kind=route/);
+
+    const wherePoint = await handleMap({ op: 'where', map_id: 'tool_map', at: '5.5,5.5' }, store);
+    assert.doesNotMatch(wherePoint.text, /^E /, wherePoint.text);
+    assert.equal(wherePoint.meta.synthetic, undefined);
+    assert.deepEqual(wherePoint.meta.pos, [5, 5]);
+
+    const route = await handleNav(
+      { op: 'route', map_id: 'tool_map', from: '5.5,5.5', to: 'P1' },
+      store,
+    );
+    assert.doesNotMatch(route.text, /^E /, route.text);
   } finally {
     await cleanup(dir);
   }

@@ -32,6 +32,8 @@ export interface SafeFsOptions {
   readonly limits: SecurityLimits;
   readonly mode?: 'strict' | 'ask' | 'permissive';
   readonly audit?: AuditSink;
+  /** Record allowed read/stat/list events. Denials, degradations and writes are always recorded. */
+  readonly auditRead?: boolean;
   readonly approval?: ApprovalBridge;
   /**
    * Whether writes are flushed to the storage device before they are reported as done.
@@ -117,6 +119,8 @@ const DEFAULT_SYNC: SyncHooks = {
 
 /** The directory-flush errors that mean "this platform cannot do it", not "this write failed". */
 const DIRECTORY_SYNC_UNSUPPORTED = new Set(['EPERM', 'ENOTSUP', 'EINVAL', 'EBADF', 'EISDIR', 'EACCES']);
+/** Allowed events of these ops are what `audit.read: false` suppresses; everything else is kept. */
+const READ_ONLY_OPS = new Set(['read', 'stat', 'list']);
 
 /**
  * Transient rename failures on Windows: antivirus and the indexer can hold the temporary file for a
@@ -131,6 +135,7 @@ export class SafeFs {
   private readonly limits: SecurityLimits;
   private readonly mode: 'strict' | 'ask' | 'permissive';
   private readonly audit: AuditSink | undefined;
+  private readonly auditRead: boolean;
   private readonly approval: ApprovalBridge | undefined;
   private readonly durability: 'fsync' | 'none';
   private readonly sync: SyncHooks;
@@ -141,6 +146,7 @@ export class SafeFs {
     this.limits = options.limits;
     this.mode = options.mode ?? 'strict';
     this.audit = options.audit;
+    this.auditRead = options.auditRead ?? true;
     this.approval = options.approval;
     this.durability = options.durability ?? 'fsync';
     this.sync = options.sync ?? DEFAULT_SYNC;
@@ -654,6 +660,10 @@ export class SafeFs {
   }
 
   private log(event: Omit<AuditEvent, 'ts'>): void {
+    // `audit.read: false` only silences successful reads. Denials, degradations and
+    // every mutating op (write/mkdir/append/remove) are still recorded — turning the
+    // read noise off must not turn the security events off with it.
+    if (!this.auditRead && event.decision === 'allow' && READ_ONLY_OPS.has(event.op)) return;
     this.audit?.write({ ts: new Date().toISOString(), ...event });
   }
 

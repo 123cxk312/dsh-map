@@ -120,6 +120,7 @@ export function resolveSecurityConfig(input: SecurityConfigInput): SecurityConfi
       maxBytes: 10 * 1024 * 1024,
       maxFiles: 5,
       ...input.audit,
+      read: input.audit?.read ?? true,
       file: auditFile,
     },
   };
@@ -174,6 +175,7 @@ export function createSafeFs(
     limits: config.limits,
     mode: config.mode,
     ...(audit === undefined ? {} : { audit }),
+    auditRead: config.audit.read,
     ...(options.approval === undefined ? {} : { approval: options.approval }),
     ...(options.durability === undefined ? {} : { durability: options.durability }),
     ...(options.sync === undefined ? {} : { sync: options.sync }),

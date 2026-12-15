@@ -1,7 +1,7 @@
-import { inBounds } from '../map/coord.ts';
+import { inBounds, isGridType } from '../map/coord.ts';
 import type { DynActorState } from '../core/hash/types.ts';
 import type { DynFactView } from '../map/dyn-facts.ts';
-import type { BaseMap, LoadedMap, Pos } from '../map/types.ts';
+import type { BaseMap, CoordSpec, LoadedMap, Pos } from '../map/types.ts';
 
 export type PointRef = string | Pos;
 
@@ -17,6 +17,8 @@ export interface IndexedEntity {
   conf?: number;
   ttl?: number;
   blocking?: boolean;
+  /** No real position of its own; `pos` is derived (a route's midpoint). */
+  synthetic?: boolean;
 }
 
 export interface MapIndexOptions {
@@ -117,6 +119,7 @@ function collectEntities(base: BaseMap): IndexedEntity[] {
       group: 'route',
       kind: 'route',
       pos: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2],
+      synthetic: true,
     });
   }
   return entities;
@@ -138,6 +141,21 @@ function collectDynEntities(facts: readonly DynFactView[]): IndexedEntity[] {
     ...(fact.actor.ttl === undefined ? {} : { ttl: fact.actor.ttl }),
     ...(fact.blocking ? { blocking: true } : {}),
   }));
+}
+
+/**
+ * A midpoint such as (4.5, 9) is a display coordinate, not a cell. On a grid map
+ * it can be served by flooring — the cell that contains the point — but only
+ * when the point itself is inside the map. Out-of-bounds fractions stay rejected.
+ */
+function snapToCell(coord: CoordSpec | undefined, pos: Pos): Pos | undefined {
+  if (!coord || !Array.isArray(coord.size)) return undefined;
+  if (!isGridType(coord.type)) return undefined;
+  if (pos.every(Number.isInteger)) return undefined;
+  if (![pos[0], pos[1]].every(Number.isFinite)) return undefined;
+  const [w, h] = coord.size;
+  if (pos[0] < 0 || pos[1] < 0 || pos[0] >= w || pos[1] >= h) return undefined;
+  return [Math.floor(pos[0]), Math.floor(pos[1])];
 }
 
 export class MapIndex {
@@ -175,14 +193,18 @@ export class MapIndex {
 
   resolve(ref: PointRef): ResolvedPoint {
     if (Array.isArray(ref)) {
-      const pos: Pos = [ref[0], ref[1]];
-      if (!Number.isFinite(pos[0]) || !Number.isFinite(pos[1])) {
+      const raw: Pos = [ref[0], ref[1]];
+      if (!Number.isFinite(raw[0]) || !Number.isFinite(raw[1])) {
         throw new MapQueryError('INVALID_POINT', 'point must contain finite numbers');
       }
-      if (!inBounds(this.map.base.coord, pos)) {
-        throw new MapQueryError('OUT_OF_BOUNDS', `point (${pos[0]},${pos[1]}) is outside the map`);
+      const pos = inBounds(this.map.base.coord, raw)
+        ? raw
+        : snapToCell(this.map.base.coord, raw);
+      if (pos === undefined) {
+        throw new MapQueryError('OUT_OF_BOUNDS', `point (${raw[0]},${raw[1]}) is outside the map`);
       }
-      return { pos, label: `(${pos[0]},${pos[1]})` };
+      // The label keeps the coordinate the caller wrote; `pos` is the cell used for math.
+      return { pos, label: `(${raw[0]},${raw[1]})` };
     }
 
     const text = ref.trim();
@@ -192,11 +214,14 @@ export class MapIndex {
     }
     const match = COORDINATE.exec(text);
     if (match) {
-      const pos: Pos = [Number(match[1]), Number(match[2])];
-      if (!inBounds(this.map.base.coord, pos)) {
-        throw new MapQueryError('OUT_OF_BOUNDS', `point (${pos[0]},${pos[1]}) is outside the map`);
+      const raw: Pos = [Number(match[1]), Number(match[2])];
+      const pos = inBounds(this.map.base.coord, raw)
+        ? raw
+        : snapToCell(this.map.base.coord, raw);
+      if (pos === undefined) {
+        throw new MapQueryError('OUT_OF_BOUNDS', `point (${raw[0]},${raw[1]}) is outside the map`);
       }
-      return { pos, label: `(${pos[0]},${pos[1]})` };
+      return { pos, label: `(${raw[0]},${raw[1]})` };
     }
     throw new MapQueryError('UNKNOWN_ID', `unknown entity id: ${text}`);
   }

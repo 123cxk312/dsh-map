@@ -312,6 +312,7 @@ async function where(
             id: resolved.entity.id,
             group: resolved.entity.group,
             kind: resolved.entity.kind,
+            ...(resolved.entity.synthetic === true ? { synthetic: true } : {}),
             ...(resolved.entity.dyn === true
               ? { dyn: true, state: resolved.entity.state, conf: resolved.entity.conf }
               : {}),
