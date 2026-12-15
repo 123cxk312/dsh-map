@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.6 — 2026-12-15
+
+修复 0.2.5 遗留的 1 个 P1 与 4 个 P2。
+
+### 修复
+
+- **`interact` 把存在的不可交互 id 换成最近实体（P1）**：`target:"K3"`（存在的 choke）
+  会被替换成最近的 spawn `S1`；裸坐标也会吸附到任意远的实体。现在：命名 id 不在
+  可交互分组内时返回 `TARGET_NOT_INTERACTABLE`；裸坐标只在 1.5 格内吸附，否则
+  `NO_TARGET`。
+- **读失败被报成 JSON 损坏（P2）**：`verify`、`readManifest`、`visual.json`、
+  `migrateLayout` 四处 catch-all 把权限/占用错误报成 `MAP_INVALID` / `VISUAL_INVALID`。
+  现在只有 `SyntaxError` 才这样报，其余原样上抛。
+- **包内 store 写 token 记录（P2）**：`log/tokens.jsonl` 仍写进 `node_modules`。
+  现在包内 store 拒绝写入（`ok:false, reason:"package store is read-only"`）。
+- **设置页 token 统计恒为 0（P2）**：相对路径按进程 cwd 解析。现在改用
+  `store.dirFor(mapId)` 的绝对路径；包内 store 按设计为 0。
+- **幽灵目录让整库 DEGRADED（P2）**：只有 `log/` 没有 `base.json` 的旧目录仍使
+  `list` degraded。现在列为 `ignored`，`verify --all` 打印 `IGNORED <id>` 且不失败。
+
+### 依赖变化
+
+- `fast-xml-parser` `^4.5.0` → `^5.12.1`。0.2.5 发布的是 v4；它是外部依赖，
+  本次发布后才生效。v5 新增传递依赖 `@nodable/entities`。
+
+### 测试
+
+- 993 tests / 934 pass / 0 fail / 59 skip。新增 7 个回归用例，其中 interact 用例
+  构造了「存在但不可交互」的 choke。
+
 ## 0.2.5 — 2026-12-09
 
 - **审计日志写入包内（P1）**：`security.audit.file` 默认被强制放在 store root 内。
