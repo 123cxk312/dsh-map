@@ -7,8 +7,8 @@
 
 | 项 | 值 |
 |---|---|
-| 已发布 | `mapforge@0.2.5`（latest，带 SLSA provenance；tag `v0.2.5` = `6e27850`） |
-| 工作树 | `ecf8f1f`（0.2.6 修复已合并，未发布） |
+| 已发布 | `mapforge@0.2.6`（latest，带 SLSA provenance；tag `v0.2.6` = `0728873`） |
+| 工作树 | `0728873`（v0.2.6 release commit；其上仅有文档回填提交） |
 | 插件 id | `dsh-map`（与包名不同，见 README） |
 | 测试 | `npm test` 993 tests / 934 pass / 0 fail / 59 skip |
 | CI | windows-latest + ubuntu-latest |
@@ -20,7 +20,7 @@
 | 时点 | `npm test` |
 |---|---|
 | 第 1 轮（0.2.3） | 978 tests / 919 pass / 0 fail / 59 skip |
-| 当前工作树（0.2.6 修复，未发布） | 993 tests / 934 pass / 0 fail / 59 skip |
+| 当前（0.2.6） | 993 tests / 934 pass / 0 fail / 59 skip |
 
 增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
 token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN` 与 `TARGET_NOT_INTERACTABLE`、
@@ -106,7 +106,7 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
 
 > **后续更正（2026-12-14）**：第 3 轮的 interact 用例只覆盖了「不存在的 id」，
 > 没有覆盖「存在但不可交互的 id」。复核发现 `target:"K3"` 仍返回 `S1`，属 P1。
-> 该问题在 0.2.6 代码中修复（`ecf8f1f`），并补了包含真实 choke 的回归测试。
+> 该问题在 0.2.6 中修复（`ecf8f1f`，已随 `v0.2.6` 发布），并补了包含真实 choke 的回归测试。
 > 上面的原结论保留，作为「当时实际测了什么」的记录。
 
 ### 覆盖范围
