@@ -7,10 +7,10 @@
 
 | 项 | 值 |
 |---|---|
-| 已发布 | `mapforge@0.2.6`（latest，带 SLSA provenance；tag `v0.2.6` = `0728873`） |
-| 工作树 | `0728873`（v0.2.6 release commit；其上仅有文档回填提交） |
+| 已发布 | `mapforge@0.3.0`（latest，带 SLSA provenance；tag `v0.3.0` = `ea77bf8`） |
+| 工作树 | `ea77bf8`（v0.3.0 release commit；其上仅有文档回填提交） |
 | 插件 id | `dsh-map`（与包名不同，见 README） |
-| 测试 | `npm test` 993 tests / 934 pass / 0 fail / 59 skip |
+| 测试 | `npm test` 997 tests / 938 pass / 0 fail / 59 skip |
 | CI | windows-latest + ubuntu-latest |
 | 发布 | GitHub Actions + OIDC trusted publishing，无长期 token |
 | 冻结地图 | `rpg_dungeon_2` v12，`status=completed`，freeze `sha256:e2e57699…` |
@@ -20,7 +20,8 @@
 | 时点 | `npm test` |
 |---|---|
 | 第 1 轮（0.2.3） | 978 tests / 919 pass / 0 fail / 59 skip |
-| 当前（0.2.6） | 993 tests / 934 pass / 0 fail / 59 skip |
+| 0.2.6 | 993 tests / 934 pass / 0 fail / 59 skip |
+| 当前（0.3.0） | 997 tests / 938 pass / 0 fail / 59 skip |
 
 增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
 token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN` 与 `TARGET_NOT_INTERACTABLE`、
@@ -181,11 +182,11 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 
 ## 已知限制
 
-以下均为 0.2.5 上复测仍然成立的行为，不是回归：
+以下为 0.2.5 复测后仍成立的行为；括号内注明 0.3.0 的变化：
 
-- `where` 对路线返回端点中点，可能是半格坐标。实测
-  `map({op:"where", at:"R.S1_C2"})` → `AT R.S1_C2 (4.5,9)`；把该坐标喂回
-  `near` / `route` 会得到 `OUT_OF_BOUNDS`，把路线 id 当作 `route.from` 会得到 `NO_PATH`。
+- `where` 对路线返回中点；0.3.0 起 `near`/`route` 接受该小数坐标（按 floor 吸附到格）。
+  实测 `map({op:"where", at:"R.S1_C2"})` → `AT R.S1_C2 (4.5,9)`；把路线 id 本身当作
+  `route.from` 仍得 `NO_PATH`。
 - 错误里的 `Next:` 建议不总是可直接复制。实测不可达路线的建议写作
   `nav({op:"reach", from:"C1", to:"(13,0)"})`，带括号的坐标会被当作未知实体；
   只缺 `to` 时，`reach` 的文案仍说 `from and to are required`。
@@ -193,6 +194,7 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
   输出与默认逐字相同（`23.0t / 23 steps`）。
 - 审计按每次 store 访问记录。第 3 轮打开一次设置页并浏览详情，产生
   104 行 / 20068 字节；长期使用会触发 `maxBytes` / `maxFiles` 轮转。
+  0.3.0 起可用 `security.audit.read: false` 关闭允许读记录（deny/写仍保留）。
 
 ## 如何报告问题
 
