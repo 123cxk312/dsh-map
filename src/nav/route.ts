@@ -51,12 +51,17 @@ export function routeText(result: {
   readonly cost: number;
   readonly steps: number;
   readonly landmarks: readonly IndexedEntity[];
+  readonly theta?: { readonly used: boolean; readonly reason?: string };
 }): string {
   const via =
     result.landmarks.length > 0
       ? ` via ${result.landmarks.map((entity) => entity.id).join(',')}`
       : '';
-  return `R ${result.from.label} -> ${result.to.label}${via} | ${result.cost.toFixed(1)}t | ${result.steps} steps`;
+  const thetaNote =
+    result.theta?.used === false && result.theta.reason !== undefined
+      ? ` | theta UNUSED (${result.theta.reason})`
+      : '';
+  return `R ${result.from.label} -> ${result.to.label}${via} | ${result.cost.toFixed(1)}t | ${result.steps} steps${thetaNote}`;
 }
 
 function entityBuckets(index: MapIndex): Map<number, IndexedEntity[]> {
@@ -172,6 +177,21 @@ export function computeRoute(
     movement === 'grid8';
   let result: RouteResult & { algorithm: 'astar' | 'hpa' | 'jps' | 'theta' };
   let thetaMeta: { used: boolean; reason?: string } | undefined;
+  if (options.theta === true && !thetaEligible) {
+    // Explicitly asked for Theta* but this call will not try it. Say why instead of
+    // silently returning the same route as without the flag.
+    thetaMeta = {
+      used: false,
+      reason:
+        movement !== 'grid8'
+          ? 'UNSUPPORTED_MOVEMENT'
+          : options.cost !== undefined
+            ? 'COST_LAYER'
+            : hpaEligible
+              ? 'HPA'
+              : 'JPS',
+    };
+  }
   if (jpsEligible) {
     const jps = astarJps({
       walkable,
@@ -322,7 +342,14 @@ export function computeRoute(
     options.landmarks ?? 4,
   );
   const steps = Math.max(0, result.path.length - 1);
-  const text = routeText({ from, to, cost: result.cost, steps, landmarks });
+  const text = routeText({
+    from,
+    to,
+    cost: result.cost,
+    steps,
+    landmarks,
+    ...(thetaMeta === undefined ? {} : { theta: thetaMeta }),
+  });
 
   return {
     found: true,

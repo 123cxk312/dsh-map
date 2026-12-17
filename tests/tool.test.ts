@@ -445,3 +445,92 @@ test('where/near accept a midpoint coordinate; where marks synthetic routes in m
     await cleanup(dir);
   }
 });
+
+test('a Next hint can be pasted back into reach', async () => {
+  const dir = await tempDir();
+  try {
+    const walkable = new Uint8Array(64).fill(1);
+    for (let y = 0; y < 8; y++) walkable[y * 8 + 4] = 0;
+    const base = createBase(8, 8, { id: 'tool_blocked', name: 'Blocked', source: 'manual' });
+    attachBinaryLayers(base, { walkable });
+    base.entities = { spawns: [{ id: 'S1', pos: [0, 0] }] };
+    const store = new MapStore(dir);
+    await store.save(base, { walkable });
+
+    const route = await handleNav(
+      { op: 'route', map_id: 'tool_blocked', from: 'S1', to: '7,0' },
+      store,
+    );
+    assert.equal(
+      route.text,
+      'E NO_PATH: S1 -> (7,0). Next: nav({op:"reach", from:"S1", to:"(7,0)"})',
+    );
+    const match = /from:"([^"]+)", to:"([^"]+)"/.exec(route.text);
+    assert.ok(match, route.text);
+    // The hint quotes the label verbatim, parentheses included.
+    const back = await handleNav(
+      { op: 'reach', map_id: 'tool_blocked', from: match[1], to: match[2] },
+      store,
+    );
+    assert.match(back.text, /^NO S1 -> \(7,0\)/, back.text);
+    assert.equal(back.meta.code, 'NO_PATH');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('route and reach name the missing endpoint instead of claiming both are missing', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    for (const op of ['route', 'reach'] as const) {
+      const missingTo = await handleNav({ op, map_id: 'tool_map', from: 'S1' }, store);
+      assert.match(
+        missingTo.text,
+        /^E BAD_REQUEST: to is required(\.|$)/,
+        `${op}: ${missingTo.text}`,
+      );
+    }
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('theta:true on grid4 reports UNSUPPORTED_MOVEMENT instead of being ignored silently', async () => {
+  const dir = await tempDir();
+  try {
+    const walkable = new Uint8Array(64).fill(1);
+    const base = createBase(8, 8, { id: 'tool_theta4', name: 'Theta grid4', source: 'manual' });
+    attachBinaryLayers(base, { walkable });
+    base.profile = { ...base.profile, movement: 'grid4' } as typeof base.profile;
+    base.rules = { ...base.rules, movement: 'grid4' } as typeof base.rules;
+    base.entities = {
+      spawns: [{ id: 'S1', pos: [0, 0] }],
+      pois: [{ id: 'P1', pos: [7, 7], kind: 'shop' }],
+    };
+    const store = new MapStore(dir);
+    await store.save(base, { walkable });
+    defaultRouteCache.clear();
+
+    const plain = await handleNav({ op: 'route', map_id: 'tool_theta4', from: 'S1', to: 'P1' }, store);
+    assert.equal(plain.meta.theta, undefined);
+    assert.doesNotMatch(plain.text, /theta/, plain.text);
+
+    const first = await handleNav(
+      { op: 'route', map_id: 'tool_theta4', from: 'S1', to: 'P1', theta: true },
+      store,
+    );
+    assert.match(first.text, / \| theta UNUSED \(UNSUPPORTED_MOVEMENT\)$/, first.text);
+    assert.deepEqual(first.meta.theta, { used: false, reason: 'UNSUPPORTED_MOVEMENT' });
+    assert.notEqual(first.meta.algorithm, 'theta');
+
+    // A cache hit rebuilds the same text and meta as the miss.
+    const second = await handleNav(
+      { op: 'route', map_id: 'tool_theta4', from: 'S1', to: 'P1', theta: true },
+      store,
+    );
+    assert.equal(second.text, first.text);
+    assert.deepEqual(second.meta.theta, first.meta.theta);
+  } finally {
+    await cleanup(dir);
+  }
+});

@@ -143,6 +143,11 @@ function collectDynEntities(facts: readonly DynFactView[]): IndexedEntity[] {
   }));
 }
 
+/** Next hints quote a coordinate label such as "(13,0)"; accept one matching pair of parentheses. */
+function unwrapCoordinate(text: string): string {
+  return text.startsWith('(') && text.endsWith(')') ? text.slice(1, -1).trim() : text;
+}
+
 /**
  * A midpoint such as (4.5, 9) is a display coordinate, not a cell. On a grid map
  * it can be served by flooring — the cell that contains the point — but only
@@ -212,7 +217,7 @@ export class MapIndex {
     if (entity) {
       return { pos: entity.pos, label: entity.id, id: entity.id, entity };
     }
-    const match = COORDINATE.exec(text);
+    const match = COORDINATE.exec(unwrapCoordinate(text));
     if (match) {
       const raw: Pos = [Number(match[1]), Number(match[2])];
       const pos = inBounds(this.map.base.coord, raw)

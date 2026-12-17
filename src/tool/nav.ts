@@ -173,9 +173,15 @@ async function route(
   const from = pointArg(input.from) ?? worldPlayerRef(loaded.snapshot);
   const to = pointArg(input.to);
   if (from === undefined || to === undefined) {
+    const message =
+      from === undefined && to === undefined
+        ? 'from and to are required (no player/spawn to default from)'
+        : from === undefined
+          ? 'from is required (no player/spawn to default from)'
+          : 'to is required';
     return errorResult(
       'BAD_REQUEST',
-      'from and to are required (no player/spawn to default from)',
+      message,
       'nav({op:"route", from:"S1", to:"P1"})',
     );
   }
@@ -392,9 +398,15 @@ async function reach(
   const from = pointArg(input.from) ?? worldPlayerRef(loaded.snapshot);
   const to = pointArg(input.to);
   if (from === undefined || to === undefined) {
+    const message =
+      from === undefined && to === undefined
+        ? 'from and to are required (no player/spawn to default from)'
+        : from === undefined
+          ? 'from is required (no player/spawn to default from)'
+          : 'to is required';
     return errorResult(
       'BAD_REQUEST',
-      'from and to are required (no player/spawn to default from)',
+      message,
       'nav({op:"reach", from:"S1", to:"P1"})',
     );
   }

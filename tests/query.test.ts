@@ -67,6 +67,29 @@ test('a midpoint coordinate is floored to its cell, while out-of-bounds fraction
   assert.equal(index.entity('R.home_shop')?.synthetic, true);
 });
 
+test('a coordinate in one pair of parentheses resolves like the bare coordinate', () => {
+  const index = new MapIndex(queryMap());
+  assert.deepEqual(index.resolve('(2,3)'), {
+    pos: [2, 3],
+    label: '(2,3)',
+  });
+  const midpoint = index.resolve('(4.5,9)');
+  assert.deepEqual(midpoint.pos, [4, 9]);
+  assert.equal(midpoint.label, '(4.5,9)');
+
+  assert.throws(
+    () => index.resolve('(10.5,1)'),
+    (error: unknown) => error instanceof MapQueryError && error.code === 'OUT_OF_BOUNDS',
+  );
+  for (const malformed of ['(4,9', '4,9)', '((4,9))']) {
+    assert.throws(
+      () => index.resolve(malformed),
+      (error: unknown) => error instanceof MapQueryError && error.code === 'UNKNOWN_ID',
+      malformed,
+    );
+  }
+});
+
 test('MapIndex indexes routes, portals and lanes', () => {
   const loaded = queryMap();
   loaded.base.entities.portals = [{ id: 'Y1', pos: [7, 1] }];
