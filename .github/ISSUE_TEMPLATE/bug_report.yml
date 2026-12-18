@@ -1,0 +1,112 @@
+name: Bug report
+description: 报告可复现的问题（工具输出错误、崩溃、设置页异常等）
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **提交前请先脱敏。** 不要在 Issue 里粘贴 token、OTP、凭据、`.credentials.yaml`、`.env`
+        或私有地图全文；请给最小复现命令或脱敏片段。
+
+        请尽量附上：`mapforge` 版本、安装方式、是否设置了 `DSH_MAP_ROOT`、完整输入
+        （含 `map({...})` / `nav({...})` 的 op 与参数）以及实际输出（含 `E <CODE>` 错误码）。
+
+  - type: input
+    id: version
+    attributes:
+      label: mapforge 版本
+      description: 可用 `npm ls mapforge`，或读取 node_modules 内 package.json 的 version
+      placeholder: "例：0.3.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: 安装方式
+      options:
+        - dsh plugin add mapforge
+        - npm install
+        - pnpm add
+        - link: 或源码
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: dsh
+    attributes:
+      label: DSH 版本
+      description: 例如 `dsh --version`
+      placeholder: "例：0.2.2-rc.1 / 0.2.2-rc.5"
+    validations:
+      required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: 系统与终端
+      description: 操作系统 + 终端/Shell
+      placeholder: "例：Windows 11 + PowerShell 7"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请给出使用的工具名 / CLI 命令与完整 op 输入
+      placeholder: |
+        例：
+        1. dsh plugin --profile web add mapforge
+        2. 调用 nav({op:"interact", map_id:"rpg_dungeon_2", at:"C1", target:"K3"})
+        3. ...
+      render: markdown
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际输出
+      description: 尽量包含错误码（E XXX）与完整文本；有 meta 可附上
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: map
+    attributes:
+      label: 地图信息
+      description: map id、是否冻结图（completed）/ 自制图；如可附最小复现或脱敏片段
+      placeholder: "例：rpg_dungeon_2（completed，包内自带）"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: blocking
+    attributes:
+      label: 是否阻塞使用
+      options:
+        - 完全不可用
+        - 部分功能受阻
+        - 文档或提示疑问
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已确认移除了 token / OTP / 凭据与私有地图原文（仅保留最小复现或脱敏片段）
+          required: true

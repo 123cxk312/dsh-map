@@ -1,0 +1,71 @@
+name: 使用反馈 / 疑问
+description: 非 bug 的使用反馈、疑问或改进建议（装插件、map/nav 用法、设置页、截图建图等）
+title: "[feedback] "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **提交前请先脱敏。** 不要在 Issue 里粘贴 token、OTP、凭据、`.credentials.yaml`、`.env`
+        或私有地图全文；请给最小复现命令或脱敏片段。
+
+        如果是可复现的 bug（输出错误、崩溃、设置页异常），请改用 Bug report 模板。
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你的使用场景
+      description: 装插件 / map 查询 / nav 寻路 / 设置页 / 截图建图 / 其他
+      placeholder: "例：设置页预览 / nav({op:\"route\"}) / 截图建图"
+    validations:
+      required: true
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: 你尝试了什么
+      description: 问题或目标 + 具体输入
+      render: markdown
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: 实际发生了什么
+      description: 输出/现象；若报错请贴 E 码与完整文本
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: blocked
+    attributes:
+      label: 卡在哪一步 / 希望怎么改进
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: mapforge 版本
+      placeholder: "例：0.3.1"
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 安装方式与系统
+      description: "建议填写（npm install / pnpm add / link: + 操作系统与终端）"
+      placeholder: "例：npm install + Windows 11 PowerShell"
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我已确认移除了 token / OTP / 凭据与私有地图原文（仅保留最小复现或脱敏片段）
+          required: true

@@ -40,6 +40,13 @@ npm 包名是 `mapforge`，插件在 DSH 中的 id 仍是 `dsh-map`。设置页 
 
 需要 Node.js **24.0+**。`npm test` 使用 `--test-global-setup`，该参数在 Node 24 才可用；Node 22 会在启动测试前报错。`zstd` 解码同样需要较新的 Node。
 
+### 遇到问题？
+
+先看 [README 的 DSH Web 插件章节](#dsh-web-插件) 与 [已知限制](https://github.com/123cxk312/dsh-map/blob/main/TESTING.md#已知限制)。
+仍然卡住请开 GitHub Issue：<https://github.com/123cxk312/dsh-map/issues/new/choose>
+（有 bug 模板与使用反馈模板；附上 mapforge 版本、安装方式、系统、完整输入与输出/错误码）。
+**不要**在 Issue 里粘贴 token、OTP、凭据或私有地图全文；给最小复现或脱敏片段即可。
+
 ### 开发者：从源码
 
 ```powershell
