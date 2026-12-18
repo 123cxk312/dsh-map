@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.1 — 2026-12-18
+
+修复 0.3.0 遗留的两个可用性问题：错误提示可直接复制，Theta* 不可用不再静默忽略。
+
+### 修复
+
+- **`Next:` 建议可直接复制**：不可达路线的提示会引用坐标标签如 `to:"(13,0)"`，此前
+  `resolve` 把带括号的坐标当作未知实体。现在接受一对成对括号包裹的坐标 `(x,y)`；
+  畸形括号与越界坐标仍然拒绝，整数/小数/实体 id 行为不变。
+- **缺参数文案准确**：`route` / `reach` 只缺 `to` 时报 `to is required`；只缺 `from`
+  （且无 player/spawn 可默认）时报 `from is required (no player/spawn to default from)`；
+  两者都缺时才保留原句。
+- **`theta:true` 不可用时报告原因**：在 grid4、cost 层、HPA 或 JPS 优先时此前静默忽略。
+  现在 meta 带 `theta: { used:false, reason }`（`UNSUPPORTED_MOVEMENT` / `COST_LAYER` /
+  `HPA` / `JPS`），成功路由文本末尾追加 ` | theta UNUSED (REASON)`；缓存命中结果与首次
+  一致。未传 `theta` 的输出逐字不变。
+
+### 测试
+
+- 1001 tests / 942 pass / 0 fail / 59 skip；新增 4 个回归用例。
+
 ## 0.3.0 — 2026-12-15
 
 两项行为变更：路线中点坐标可以被喂回，审计可关闭允许读记录。
