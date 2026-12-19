@@ -31,6 +31,10 @@ dsh plugin --profile web add mapforge
 dsh web --no-open
 ```
 
+> **刚发布的新版本可能延迟拿到**：pnpm 默认 `minimumReleaseAge=1440`（24 小时），
+> 发布不足 24 小时的版本可能被回退到上一版。需要立即安装指定版本时显式写版本号，例如
+> `dsh plugin --profile web add mapforge@0.3.2`；不着急可等 24 小时后重试。
+
 装完即可用：npm 包自带一张已冻结的示例地图 `rpg_dungeon_2`（`status=completed`），
 不设置 `DSH_MAP_ROOT` 时插件会回退到包内 `maps/`。设置页「地图」section 会出现，
 `map` / `nav` 两个工具立即可用。
@@ -700,6 +704,13 @@ map({op:"near", map_id:"rpg_dungeon_2", at:"C1", radius:6})
 map({op:"search", map_id:"rpg_dungeon_2", q:"npc"})
 map({op:"where", map_id:"rpg_dungeon_2", at:"C1"})
 ```
+
+> 路线实体（如 `R.S1_C2`）的位置是两端点之间的合成中点（`where` 的 meta 带
+> `synthetic: true`），仅用于展示/`where`/`near`。把它作为 `route`/`reach` 端点时按 floor
+> 落到包含它的格；如果该格是墙（如 `rpg_dungeon_2` 的 `R.S1_C2` 中点 `(4.5,9)` →
+> `(4,9)`，是墙格），`route` 返回 `NO_PATH` 属预期行为，路径端点请使用实际实体
+> （如 `S1` / `C2`）。`where` 对小数坐标会标出吸附格：
+> `AT (4.5,9) cell=(4,9) map=rpg_dungeon_2`。
 
 ### `nav` 工具
 
