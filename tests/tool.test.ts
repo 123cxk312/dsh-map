@@ -433,6 +433,7 @@ test('where/near accept a midpoint coordinate; where marks synthetic routes in m
 
     const wherePoint = await handleMap({ op: 'where', map_id: 'tool_map', at: '5.5,5.5' }, store);
     assert.doesNotMatch(wherePoint.text, /^E /, wherePoint.text);
+    assert.equal(wherePoint.text, 'AT (5.5,5.5) cell=(5,5) map=tool_map');
     assert.equal(wherePoint.meta.synthetic, undefined);
     assert.deepEqual(wherePoint.meta.pos, [5, 5]);
 
@@ -530,6 +531,31 @@ test('theta:true on grid4 reports UNSUPPORTED_MOVEMENT instead of being ignored 
     );
     assert.equal(second.text, first.text);
     assert.deepEqual(second.meta.theta, first.meta.theta);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('where prints the floored cell for a coordinate instead of a second coordinate', async () => {
+  const { store, dir } = await toolStore({ withRoute: true });
+  try {
+    const fractional = await handleMap(
+      { op: 'where', map_id: 'tool_map', at: '5.5,5.5' },
+      store,
+    );
+    assert.equal(fractional.text, 'AT (5.5,5.5) cell=(5,5) map=tool_map');
+    assert.deepEqual(fractional.meta.pos, [5, 5]);
+    assert.equal(fractional.meta.label, '(5.5,5.5)');
+
+    const integer = await handleMap({ op: 'where', map_id: 'tool_map', at: '2,3' }, store);
+    assert.equal(integer.text, 'AT (2,3) map=tool_map');
+
+    const entity = await handleMap({ op: 'where', map_id: 'tool_map', at: 'P1' }, store);
+    assert.match(entity.text, /^AT P1 \(4,4\) map=tool_map kind=shop/);
+
+    const route = await handleMap({ op: 'where', map_id: 'tool_map', at: 'R.P1_P2' }, store);
+    assert.match(route.text, /^AT R\.P1_P2 \(5\.5,5\.5\) map=tool_map kind=route/);
+    assert.equal(route.meta.synthetic, true);
   } finally {
     await cleanup(dir);
   }

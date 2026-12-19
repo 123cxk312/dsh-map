@@ -299,7 +299,12 @@ async function where(
   const runtime =
     resolved.entity?.dyn === true ? ` dyn=${resolved.entity.state ?? 'current'}` : '';
   const coord = `(${resolved.pos[0]},${resolved.pos[1]})`;
-  const label = resolved.label === coord ? '' : `${resolved.label} `;
+  const label =
+    resolved.entity !== undefined
+      ? `${resolved.label} `
+      : resolved.label === coord
+        ? ''
+        : `${resolved.label} cell=`;
   return {
     text: `AT ${label}${coord} map=${snapshot.base.id}${kind}${runtime}`,
     meta: {
