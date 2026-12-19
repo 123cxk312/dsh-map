@@ -7,13 +7,16 @@
 
 | 项 | 值 |
 |---|---|
-| 已发布 | `mapforge@0.3.1`（latest，带 SLSA provenance；tag `v0.3.1` = `9c92751`） |
-| 工作树 | `9c92751`（v0.3.1 release commit；其上仅有文档回填提交） |
+| 已发布 | `mapforge@0.3.2`（latest，带 SLSA provenance；tag `v0.3.2` = `ef413ad`） |
+| 工作树 | `ef413ad`（v0.3.2 release commit；其上仅有文档回填提交） |
 | 插件 id | `dsh-map`（与包名不同，见 README） |
-| 测试 | `npm test` 1001 tests / 942 pass / 0 fail / 59 skip |
+| 测试 | `npm test` 1002 tests / 943 pass / 0 fail / 59 skip |
 | CI | windows-latest + ubuntu-latest |
 | 发布 | GitHub Actions + OIDC trusted publishing，无长期 token |
 | 冻结地图 | `rpg_dungeon_2` v12，`status=completed`，freeze `sha256:e2e57699…` |
+
+> 安装提示：pnpm 12 的 `minimumReleaseAge` 默认 24 小时，刚发布的版本可能被回退到上一版；
+> 需要立即安装请显式指定版本（如 `dsh plugin --profile web add mapforge@0.3.2`）。
 
 ## 测试基线
 
@@ -22,12 +25,13 @@
 | 第 1 轮（0.2.3） | 978 tests / 919 pass / 0 fail / 59 skip |
 | 0.2.6 | 993 tests / 934 pass / 0 fail / 59 skip |
 | 0.3.0 | 997 tests / 938 pass / 0 fail / 59 skip |
-| 当前（0.3.1） | 1001 tests / 942 pass / 0 fail / 59 skip |
+| 0.3.1 | 1001 tests / 942 pass / 0 fail / 59 skip |
+| 当前（0.3.2） | 1002 tests / 943 pass / 0 fail / 59 skip |
 
 增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
 token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN` 与 `TARGET_NOT_INTERACTABLE`、
 审计位置、ignored 目录、token rollup 绝对路径；0.3.1 起还包括括号坐标可复制、
-缺参数文案、theta 不可用报告。59 个 skip 是
+缺参数文案、theta 不可用报告；0.3.2 起还包括 where 小数坐标的 cell= 文案。59 个 skip 是
 采集帧不随仓库发布导致的预期跳过。
 
 严重度沿用测试说明书的定义：
@@ -184,15 +188,18 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 
 ## 已知限制
 
-以下为 0.2.5 复测后仍成立、且截至 0.3.1 仍需注意的行为；括号内注明后续版本的变化：
+以下为 0.2.5 复测后仍成立、且截至 0.3.2 仍需注意的行为；括号内注明后续版本的变化：
 
 0.3.1 起，`Next:` 建议中的 `(x,y)` 坐标可直接复制（`resolve` 接受成对括号），
-缺参数文案按实际缺失项报告。
+缺参数文案按实际缺失项报告。0.3.2 起，`where` 对小数坐标输出
+`AT (4.5,9) cell=(4,9) ...`。
 
 - `where` 对路线返回中点；0.3.0 起 `near`/`route` 接受该小数坐标（按 floor 吸附到格），
-  0.3.1 起 `(4.5,9)` 这种带括号标签也可解析。
-  实测 `map({op:"where", at:"R.S1_C2"})` → `AT R.S1_C2 (4.5,9)`；把路线 id 本身当作
-  `route.from` 仍得 `NO_PATH`。
+  0.3.1 起 `(4.5,9)` 这种带括号标签也可解析，0.3.2 起 `where` 用 `cell=(4,9)` 标出吸附格。
+  路线中点是合成位置（`synthetic: true`），仅用于展示/`where`/`near`；若 floor 后的格是墙
+  （实测 `rpg_dungeon_2` 的 `R.S1_C2` 中点 `(4.5,9)` → `(4,9)`，墙格），`route` 仍返回
+  `NO_PATH` 是预期行为（不吸附最近可走格），路径端点请用实际实体如 `S1`/`C2`；把路线 id
+  本身当作 `route.from` 也仍是 `NO_PATH`。
 - `theta:true` 仍只在 grid8 生效；`rpg_dungeon_2` 是 grid4 不生效，但 0.3.1 起会报告 meta
   `theta:{used:false,reason:'UNSUPPORTED_MOVEMENT'}` 与文本
   ` | theta UNUSED (UNSUPPORTED_MOVEMENT)`，不再静默忽略。
