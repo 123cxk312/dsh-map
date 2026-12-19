@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { apply } from '../src/plugin.ts';
 import { MapStore } from '../src/map/store.ts';
@@ -63,5 +65,88 @@ test('DSH_MAP_ROOT takes precedence over config.root', async () => {
     // The map tool records tokens in the background; deleting the directory first would race that write.
     await flushTokenAccounting();
     await cleanup(dir);
+  }
+});
+
+async function auditEvents(file: string): Promise<Array<{ op: string; decision: string }>> {
+  if (!existsSync(file)) return [];
+  const raw = await readFile(file, 'utf8');
+  return raw
+    .split(/\r?\n/)
+    .filter((line) => line.trim().length > 0)
+    .map((line) => JSON.parse(line) as { op: string; decision: string });
+}
+
+test('plugin config security.audit.read: false silences allowed reads end to end', async () => {
+  const silentDir = await tempDir();
+  const defaultDir = await tempDir();
+  const previous = process.env.DSH_MAP_ROOT;
+  try {
+    delete process.env.DSH_MAP_ROOT;
+
+    const silentStore = new MapStore(silentDir);
+    const silentFixture = fixture('empty', { width: 10, height: 10, id: 'plugin_audit' });
+    await silentStore.save(silentFixture.base, silentFixture);
+
+    const silent = fakeContext();
+    const disposeSilent = apply(silent.ctx, {
+      root: silentDir,
+      security: { audit: { enabled: true, read: false } },
+    });
+    const silentMap = silent.tools.find((tool) => tool.name === 'map');
+    assert.ok(silentMap);
+    const silentStatus = await silentMap.execute(
+      { op: 'status', map_id: 'plugin_audit' },
+      {} as ToolExec,
+    );
+    assert.match((silentStatus as { text: string }).text, /^MAP plugin_audit /);
+    disposeSilent();
+    await flushTokenAccounting();
+
+    // Token accounting still writes through SafeFs, so write allows are expected; allowed reads must be silent.
+    const silentAudit = join(silentDir, '.audit', 'security.jsonl');
+    const silentEvents = await auditEvents(silentAudit);
+    assert.equal(
+      silentEvents.some(
+        (event) => event.decision === 'allow' && ['read', 'stat', 'list'].includes(event.op),
+      ),
+      false,
+      `allowed reads must stay out of the audit log: ${JSON.stringify(silentEvents)}`,
+    );
+
+    const defaultStore = new MapStore(defaultDir);
+    const defaultFixture = fixture('empty', { width: 10, height: 10, id: 'plugin_audit' });
+    await defaultStore.save(defaultFixture.base, defaultFixture);
+
+    const standard = fakeContext();
+    const disposeStandard = apply(standard.ctx, {
+      root: defaultDir,
+      security: { audit: { enabled: true } },
+    });
+    const standardMap = standard.tools.find((tool) => tool.name === 'map');
+    assert.ok(standardMap);
+    const standardStatus = await standardMap.execute(
+      { op: 'status', map_id: 'plugin_audit' },
+      {} as ToolExec,
+    );
+    assert.match((standardStatus as { text: string }).text, /^MAP plugin_audit /);
+    disposeStandard();
+    await flushTokenAccounting();
+
+    const defaultAudit = join(defaultDir, '.audit', 'security.jsonl');
+    assert.equal(existsSync(defaultAudit), true, 'the default audit.read=true must write the log');
+    const defaultEvents = await auditEvents(defaultAudit);
+    assert.ok(
+      defaultEvents.some(
+        (event) => event.decision === 'allow' && ['read', 'stat', 'list'].includes(event.op),
+      ),
+      `the default audit.read=true must record allowed reads: ${JSON.stringify(defaultEvents)}`,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.DSH_MAP_ROOT;
+    else process.env.DSH_MAP_ROOT = previous;
+    await flushTokenAccounting();
+    await cleanup(silentDir);
+    await cleanup(defaultDir);
   }
 });
