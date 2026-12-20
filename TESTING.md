@@ -7,16 +7,16 @@
 
 | 项 | 值 |
 |---|---|
-| 已发布 | `mapforge@0.3.2`（latest，带 SLSA provenance；tag `v0.3.2` = `ef413ad`） |
-| 工作树 | `936b7b8`（v0.3.2 release `ef413ad` + 文档回填 `eb31330` + 测试提交 `936b7b8`） |
+| 已发布 | `mapforge@0.3.3`（latest，带 SLSA provenance；tag `v0.3.3` = `817bf65`） |
+| 工作树 | `817bf65`（v0.3.3 release commit；其上仅有文档回填提交） |
 | 插件 id | `dsh-map`（与包名不同，见 README） |
-| 测试 | `npm test` 1003 tests / 944 pass / 0 fail / 59 skip |
+| 测试 | `npm test` 1004 tests / 945 pass / 0 fail / 59 skip |
 | CI | windows-latest + ubuntu-latest |
 | 发布 | GitHub Actions + OIDC trusted publishing，无长期 token |
 | 冻结地图 | `rpg_dungeon_2` v12，`status=completed`，freeze `sha256:e2e57699…` |
 
 > 安装提示：pnpm 12 的 `minimumReleaseAge` 默认 24 小时，刚发布的版本可能被回退到上一版；
-> 需要立即安装请显式指定版本（如 `dsh plugin --profile web add mapforge@0.3.2`）。
+> 需要立即安装请显式指定版本（如 `dsh plugin --profile web add mapforge@0.3.3`）。
 
 ## 测试基线
 
@@ -27,13 +27,14 @@
 | 0.3.0 | 997 tests / 938 pass / 0 fail / 59 skip |
 | 0.3.1 | 1001 tests / 942 pass / 0 fail / 59 skip |
 | 0.3.2 | 1002 tests / 943 pass / 0 fail / 59 skip |
-| 当前（936b7b8） | 1003 tests / 944 pass / 0 fail / 59 skip |
+| 936b7b8 | 1003 tests / 944 pass / 0 fail / 59 skip |
+| 当前（0.3.3） | 1004 tests / 945 pass / 0 fail / 59 skip |
 
 增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
 token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN` 与 `TARGET_NOT_INTERACTABLE`、
 审计位置、ignored 目录、token rollup 绝对路径；0.3.1 起还包括括号坐标可复制、
 缺参数文案、theta 不可用报告；0.3.2 起还包括 where 小数坐标的 cell= 文案。
-0.3.2 后新增 1 个插件配置审计开关端到端测试。59 个 skip 是
+0.3.2 后新增 1 个插件配置审计开关端到端测试。0.3.3 起新增设置页预览 HUD 回归测试。59 个 skip 是
 采集帧不随仓库发布导致的预期跳过。
 
 严重度沿用测试说明书的定义：
@@ -131,7 +132,7 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
 | 普通 store 审计 | 未覆盖 | 未覆盖 | 是 |
 | 性能（14×18） | 是 | 是 | 未重复 |
 
-## 首轮真实用户试用与 0.3.2 后验证
+## 真实用户试用与 0.3.2 后验证
 
 ### 首轮真实用户试用（2026-12-18，0.3.1）
 
@@ -151,19 +152,33 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
   全量 `npm test` 1003 / 944 pass / 0 fail / 59 skip。
 - 真实浏览器冒烟：Chrome 160 headless + 本机 CDP（未新增依赖），隔离 DSH_HOME 安装
   `mapforge@0.3.2`；设置 →「地图」section 正常渲染，默认 lite 有「概览」「地图」标签，
-  地图页列出 `rpg_dungeon_2` 并可看 SVG 预览（128×160，65 个图元）；`mapforge/client.js`
+  地图页列出 `rpg_dungeon_2` 并可看 SVG 预览（128×160，65 个图元；0.3.2 时观测，
+  0.3.3 起设置页预览无内嵌 HUD）；`mapforge/client.js`
   与 `/api/mapAdmin/{overview,maps,detail,preview}` 均 200，Console 0 未捕获错误。
   证据见未跟踪 `BROWSER-SMOKE-2026-12-19.md`。
 - 仍未验证：真实模型对话中主动调用 `map`/`nav`、有头 Chrome 与其它浏览器、非隔离
   `~/.dsh` 安装、Linux/macOS 真实宿主、设置页高级模式/刷新等交互。
+
+### 第二轮真实用户复测（2026-12-20，0.3.2）
+
+- 隔离 DSH_HOME 显式安装 0.3.2；清单 1–5 全部通过（设置页、详情与 SVG 预览、
+  map/nav 工具路径、interact/VAR/theta 回归）；Console 0 错误、失败请求 0。
+- 发现 P3：预览 SVG 顶部 14px 单行 HUD 图例在 128px 宽画布上被截断并压住
+  顶部 K1/K2 标注；已在 0.3.3 修复（设置页预览不再内嵌 HUD，primitives 64→62，
+  tests/host-admin.test.ts 回归用例）。
+- 0.3.3 浏览器复核（2026-12-20，npm 已发布 0.3.3）：预览 SVG 无 HUD、无
+  `scale 8px/tile` 图例，caption 图元 62，R1/K1/K2/S1/C2 标签可见，Console 0 错误；
+  证据见未跟踪 `BROWSER-SMOKE-2026-12-20.md`。
+- 仍未验证：真实模型对话中模型主动调用 map/nav（隔离环境无模型凭据）、有头 Chrome
+  与其它浏览器、非隔离 ~/.dsh、Linux/macOS。
 
 ## 如何复现这些验证
 
 最小读取路径（npm 或 pnpm 安装后，在消费者项目根执行）：
 
 ```powershell
-npm install mapforge@0.3.2
-# 或： pnpm add mapforge@0.3.2 --config.minimumReleaseAge=0
+npm install mapforge@0.3.3
+# 或： pnpm add mapforge@0.3.3 --config.minimumReleaseAge=0
 
 node --input-type=module -e "
 const { MapStore, createDefaultSafeFs } = await import('mapforge/library');
