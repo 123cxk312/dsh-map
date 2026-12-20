@@ -8,9 +8,9 @@
 | 项 | 值 |
 |---|---|
 | 已发布 | `mapforge@0.3.2`（latest，带 SLSA provenance；tag `v0.3.2` = `ef413ad`） |
-| 工作树 | `ef413ad`（v0.3.2 release commit；其上仅有文档回填提交） |
+| 工作树 | `936b7b8`（v0.3.2 release `ef413ad` + 文档回填 `eb31330` + 测试提交 `936b7b8`） |
 | 插件 id | `dsh-map`（与包名不同，见 README） |
-| 测试 | `npm test` 1002 tests / 943 pass / 0 fail / 59 skip |
+| 测试 | `npm test` 1003 tests / 944 pass / 0 fail / 59 skip |
 | CI | windows-latest + ubuntu-latest |
 | 发布 | GitHub Actions + OIDC trusted publishing，无长期 token |
 | 冻结地图 | `rpg_dungeon_2` v12，`status=completed`，freeze `sha256:e2e57699…` |
@@ -26,12 +26,14 @@
 | 0.2.6 | 993 tests / 934 pass / 0 fail / 59 skip |
 | 0.3.0 | 997 tests / 938 pass / 0 fail / 59 skip |
 | 0.3.1 | 1001 tests / 942 pass / 0 fail / 59 skip |
-| 当前（0.3.2） | 1002 tests / 943 pass / 0 fail / 59 skip |
+| 0.3.2 | 1002 tests / 943 pass / 0 fail / 59 skip |
+| 当前（936b7b8） | 1003 tests / 944 pass / 0 fail / 59 skip |
 
 增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
 token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN` 与 `TARGET_NOT_INTERACTABLE`、
 审计位置、ignored 目录、token rollup 绝对路径；0.3.1 起还包括括号坐标可复制、
-缺参数文案、theta 不可用报告；0.3.2 起还包括 where 小数坐标的 cell= 文案。59 个 skip 是
+缺参数文案、theta 不可用报告；0.3.2 起还包括 where 小数坐标的 cell= 文案。
+0.3.2 后新增 1 个插件配置审计开关端到端测试。59 个 skip 是
 采集帧不随仓库发布导致的预期跳过。
 
 严重度沿用测试说明书的定义：
@@ -129,13 +131,39 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
 | 普通 store 审计 | 未覆盖 | 未覆盖 | 是 |
 | 性能（14×18） | 是 | 是 | 未重复 |
 
+## 首轮真实用户试用与 0.3.2 后验证
+
+### 首轮真实用户试用（2026-12-18，0.3.1）
+
+- 环境：Windows / Node 24.18.1 / DSH 0.2.2-rc.1 / pnpm 12.18.0；隔离 DSH_HOME。
+- 结论：无 P0/P1。两条 P2：默认 `dsh plugin --profile web add mapforge` 因 pnpm
+  `minimumReleaseAge` 回退到 0.3.0（README 已补显式版本说明）；`where` 小数坐标输出两套坐标
+  且路线中点喂给 `route` 返回 `NO_PATH`（0.3.2 改为 `cell=` 文案并在 README/TESTING 明确
+  中点为合成位置、落墙 `NO_PATH` 为预期，路径端点用实际实体）。P3：真实浏览器与模型对话
+  未验证。原始反馈为未跟踪记录。
+
+### 0.3.2 后补充验证（2026-12-19，未发布）
+
+- 插件配置审计路径：`tests/plugin.test.ts` 新增
+  `plugin config security.audit.read: false silences allowed reads end to end`；
+  `security.audit:{enabled:true,read:false}` 时允许的 read/stat/list 审计为 0
+  （token 记账的 write allow 保留）；默认未传 `read` 时记录 14 条允许的 read/stat/list；
+  全量 `npm test` 1003 / 944 pass / 0 fail / 59 skip。
+- 真实浏览器冒烟：Chrome 160 headless + 本机 CDP（未新增依赖），隔离 DSH_HOME 安装
+  `mapforge@0.3.2`；设置 →「地图」section 正常渲染，默认 lite 有「概览」「地图」标签，
+  地图页列出 `rpg_dungeon_2` 并可看 SVG 预览（128×160，65 个图元）；`mapforge/client.js`
+  与 `/api/mapAdmin/{overview,maps,detail,preview}` 均 200，Console 0 未捕获错误。
+  证据见未跟踪 `BROWSER-SMOKE-2026-12-19.md`。
+- 仍未验证：真实模型对话中主动调用 `map`/`nav`、有头 Chrome 与其它浏览器、非隔离
+  `~/.dsh` 安装、Linux/macOS 真实宿主、设置页高级模式/刷新等交互。
+
 ## 如何复现这些验证
 
 最小读取路径（npm 或 pnpm 安装后，在消费者项目根执行）：
 
 ```powershell
-npm install mapforge@0.2.5
-# 或： pnpm add mapforge@0.2.5 --config.minimumReleaseAge=0
+npm install mapforge@0.3.2
+# 或： pnpm add mapforge@0.3.2 --config.minimumReleaseAge=0
 
 node --input-type=module -e "
 const { MapStore, createDefaultSafeFs } = await import('mapforge/library');
@@ -185,6 +213,9 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 | 车道图、VAR、LOG 回放 | 本图无对应数据 |
 | DSH 版本 | 实测 rc.1 与 rc.5；peer 范围 `>=0.2.2-rc.1 <0.3.0` |
 | 11 张本地 draft 图 | 不随包发布，未纳入 |
+| 真实模型对话 | 未在真实对话中发送消息让模型主动调用 `map`/`nav`（工具层与插件测试覆盖） |
+| 浏览器覆盖 | 0.3.2 仅 Chrome 160 headless + CDP；有头 Chrome、Edge/Firefox/Safari 未测 |
+| 非隔离 `~/.dsh` | 仅隔离 DSH_HOME 实测 |
 
 ## 已知限制
 
@@ -206,6 +237,9 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 - 审计按每次 store 访问记录。第 3 轮打开一次设置页并浏览详情，产生
   104 行 / 20068 字节；长期使用会触发 `maxBytes` / `maxFiles` 轮转。
   0.3.0 起可用 `security.audit.read: false` 关闭允许读记录（deny/写仍保留）。
+  0.3.2 后 `tests/plugin.test.ts` 覆盖插件配置 `security.audit.read:false` 路径；
+  2026-12-19 浏览器冒烟观测 148 行（allow/list=8, allow/read=68, allow/stat=70,
+  degrade/read=2）。
 
 ## 如何报告问题
 
