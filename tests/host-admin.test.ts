@@ -6,6 +6,8 @@ import { dirname } from 'node:path';
 import { join } from 'node:path';
 import { MapAdmin } from '../src/host/admin.ts';
 import { MapAdminActions } from '../src/host/admin-actions.ts';
+import { buildRenderFrame } from '../src/view/frame.ts';
+import { frameToSvg } from '../src/view/svg.ts';
 import { appendTokenRecord } from '../src/map/token-observer.ts';
 import {
   REMOTE_METHODS,
@@ -103,6 +105,29 @@ test('admin preview returns SVG without writing files', async () => {
     // Unknown views fall back to the inferred default instead of throwing.
     const fallback = await admin.preview('admin_map', 'not-a-view');
     assert.ok(fallback.view.length > 0);
+  } finally {
+    await cleanupParent(dirname(dir));
+  }
+});
+
+test('admin preview omits the in-SVG HUD that the settings caption already shows', async () => {
+  const { dir, store } = await seeded();
+  try {
+    const admin = new MapAdmin(store);
+    const preview = await admin.preview('admin_map', 'top_down');
+    assert.equal(preview.svg.includes('data-layer="hud"'), false);
+    assert.equal(preview.svg.includes('scale 8px/tile'), false);
+    // The map content is still drawn; only the legend layer is gone.
+    assert.match(preview.svg, /data-layer="terrain"/);
+    assert.ok(preview.primitives > 0);
+    assert.equal(preview.width > 0 && preview.height > 0, true);
+
+    // The default frame builder still draws the HUD for CLI/viewer callers.
+    const loaded = await store.load('admin_map');
+    const frame = buildRenderFrame(loaded, { view: 'top_down', scale: 8, padding: 8 });
+    const svg = frameToSvg(frame);
+    assert.equal(svg.includes('data-layer="hud"'), true);
+    assert.equal(svg.includes('scale 8px/tile'), true);
   } finally {
     await cleanupParent(dirname(dir));
   }

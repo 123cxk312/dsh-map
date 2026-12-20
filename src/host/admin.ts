@@ -454,6 +454,10 @@ export class MapAdmin {
       dyn: snapshot.facts,
       scale: 8,
       padding: 8,
+      // The settings page shows view/size/primitives in its caption and map facts in the
+      // detail panel; an in-SVG HUD would duplicate them, and on small maps (e.g. 14×18 at
+      // scale 8 = 128px wide) its 14px legend overflows and covers the top row of labels.
+      hud: false,
     });
     return {
       map_id: mapId,
