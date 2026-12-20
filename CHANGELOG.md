@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.3 — 2026-12-20
+
+修复第二轮真实用户复测发现的 P3 体验问题。
+
+### 修复
+
+- **设置页预览不再内嵌 HUD 图例**：此前 SVG 内绘制 14px 单行图例
+  （`rpg_dungeon_2 v12 | top_down | 14x18 | scale 8px/tile | dyn 1`），在 14×18、scale 8
+  的 128px 宽预览上溢出右侧并压住顶部 K1/K2 标注。设置页 caption 已显示视图/尺寸/图元，
+  详情区域已有地图事实，`MapAdmin.preview` 现在以 `hud: false` 构建帧；primitives 计数
+  从 64 变为 62。CLI / viewer / `preview-image.ts` 等其他调用方仍保留 HUD（未改）。
+
+### 测试
+
+- 1004 tests / 945 pass / 0 fail / 59 skip；新增 1 个回归用例
+  （`tests/host-admin.test.ts` 的 `admin preview omits the in-SVG HUD that the settings
+  caption already shows`）。
+
 ## 0.3.2 — 2026-12-19
 
 修复首轮真实用户试用反馈中的文案与说明问题。
