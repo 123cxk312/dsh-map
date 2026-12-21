@@ -483,7 +483,7 @@ async function nearest(
         id: entity.id,
         group: entity.group,
         kind: entity.kind,
-        name: entity.name,
+        ...(entity.name === undefined ? {} : { name: entity.name }),
         pos: entity.pos,
         distance: entity.distance,
       })),
@@ -730,8 +730,12 @@ async function interact(
     snapshot_hash: loaded.snapshot.snapshot_hash,
   };
   if (result.hit === null) {
+    const unsupported =
+      result.reason === 'VERB_UNSUPPORTED' && result.targets[0] !== undefined
+        ? ` target=${result.targets[0].id} supported=${result.targets[0].verbs.join(',') || 'none'}`
+        : '';
     return {
-      text: `E ${result.reason ?? 'NO_TARGET'}: ${result.mode} from (${result.from[0]},${result.from[1]})`,
+      text: `E ${result.reason ?? 'NO_TARGET'}: ${result.mode} from (${result.from[0]},${result.from[1]})${unsupported}`,
       meta,
     };
   }

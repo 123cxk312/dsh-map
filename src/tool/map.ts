@@ -226,7 +226,7 @@ async function near(
         id: entity.id,
         group: entity.group,
         kind: entity.kind,
-        name: entity.name,
+        ...(entity.name === undefined ? {} : { name: entity.name }),
         pos: entity.pos,
         distance: entity.distance,
         ...(entity.dyn === true
@@ -273,7 +273,7 @@ async function search(
         id: entity.id,
         group: entity.group,
         kind: entity.kind,
-        name: entity.name,
+        ...(entity.name === undefined ? {} : { name: entity.name }),
         pos: entity.pos,
         ...(entity.dyn === true ? { dyn: true, state: entity.state, conf: entity.conf } : {}),
       })),

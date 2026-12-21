@@ -9,6 +9,33 @@ import { handleNav } from '../src/tool/nav.ts';
 import { defaultRouteCache } from '../src/nav/cache.ts';
 import { cleanup, tempDir } from './helpers.ts';
 
+function losslessProblems(value: unknown, path = '$'): string[] {
+  const problems: string[] = [];
+  if (value === undefined) {
+    problems.push(`${path} is undefined`);
+    return problems;
+  }
+  if (typeof value === 'number' && (!Number.isFinite(value) || Object.is(value, -0))) {
+    problems.push(`${path} is not lossless: ${String(value)}`);
+    return problems;
+  }
+  if (value === null || typeof value !== 'object') {
+    if (['function', 'symbol', 'bigint'].includes(typeof value)) {
+      problems.push(`${path} is ${typeof value}`);
+    }
+    return problems;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => problems.push(...losslessProblems(item, `${path}[${index}]`)));
+    return problems;
+  }
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined) problems.push(`${path}.${key} is undefined`);
+    else problems.push(...losslessProblems(item, `${path}.${key}`));
+  }
+  return problems;
+}
+
 async function toolStore(
   options: { cornerCutting?: boolean; withRoute?: boolean } = {},
 ): Promise<{ store: MapStore; dir: string }> {
@@ -202,6 +229,23 @@ test('nav tool interact resolves hotspots in mouse and raycast modes', async () 
       store,
     );
     assert.match(outOfRange.text, /^E OUT_OF_RANGE/);
+
+    const badVerb = await handleNav(
+      { op: 'interact', map_id: 'tool_interact', at: 'S1', target: 'D1', verb: 'talk', range: 3 },
+      store,
+    );
+    assert.equal(badVerb.meta.code, 'VERB_UNSUPPORTED');
+    assert.equal(
+      badVerb.text,
+      'E VERB_UNSUPPORTED: mouse from (0,2) target=D1 supported=open,look',
+    );
+    // meta 仍带 targets、reason，且 hit 为 null
+    assert.equal(badVerb.meta.reason, 'VERB_UNSUPPORTED');
+    assert.equal(badVerb.meta.hit, null);
+    assert.deepEqual(
+      (badVerb.meta.targets as Array<{ id: string; verbs: string[] }>)[0]?.verbs,
+      ['open', 'look'],
+    );
   } finally {
     await cleanup(dir);
   }
@@ -414,6 +458,46 @@ test('nav failures include a stable meta.code', async () => {
     const reach = await handleNav({ op: 'reach', map_id: 'tool_blocked', from: 'S1', to: '7,0' }, store);
     assert.match(reach.text, /^NO S1 -> \(7,0\)/);
     assert.equal(reach.meta.code, 'NO_PATH');
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('near, search and nearest metadata contain no undefined own properties', async () => {
+  const { store, dir } = await toolStore();
+  try {
+    const near = await handleMap({ op: 'near', map_id: 'tool_map', at: 'S1', radius: 6 }, store);
+    assert.deepEqual(losslessProblems(near.meta), []);
+    assert.deepEqual(losslessProblems(near.text), []);
+    const nearResults = near.meta.results as Array<Record<string, unknown>>;
+    const nearS1 = nearResults.find((item) => item.id === 'S1');
+    const nearP1 = nearResults.find((item) => item.id === 'P1');
+    assert.ok(nearS1);
+    assert.ok(nearP1);
+    assert.equal(Object.hasOwn(nearS1, 'name'), false);
+    assert.equal(nearP1.name, 'Iron Shop');
+
+    const spawnSearch = await handleMap({ op: 'search', map_id: 'tool_map', q: 'spawn' }, store);
+    assert.deepEqual(losslessProblems(spawnSearch.meta), []);
+    assert.deepEqual(losslessProblems(spawnSearch.text), []);
+    const spawnResults = spawnSearch.meta.results as Array<Record<string, unknown>>;
+    assert.equal(spawnResults[0]?.id, 'S1');
+    assert.equal(Object.hasOwn(spawnResults[0]!, 'name'), false);
+
+    const ironSearch = await handleMap({ op: 'search', map_id: 'tool_map', q: 'iron' }, store);
+    assert.deepEqual(losslessProblems(ironSearch.meta), []);
+    const ironResults = ironSearch.meta.results as Array<Record<string, unknown>>;
+    assert.equal(ironResults[0]?.name, 'Iron Shop');
+
+    const nearest = await handleNav(
+      { op: 'nearest', map_id: 'tool_map', at: 'S1', kinds: ['spawn'], k: 1 },
+      store,
+    );
+    assert.deepEqual(losslessProblems(nearest.meta), []);
+    assert.deepEqual(losslessProblems(nearest.text), []);
+    const nearestResults = nearest.meta.results as Array<Record<string, unknown>>;
+    assert.equal(nearestResults[0]?.id, 'S1');
+    assert.equal(Object.hasOwn(nearestResults[0]!, 'name'), false);
   } finally {
     await cleanup(dir);
   }
