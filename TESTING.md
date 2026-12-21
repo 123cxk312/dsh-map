@@ -7,16 +7,16 @@
 
 | 项 | 值 |
 |---|---|
-| 已发布 | `mapforge@0.3.3`（latest，带 SLSA provenance；tag `v0.3.3` = `817bf65`） |
-| 工作树 | `817bf65`（v0.3.3 release commit；其上仅有文档回填提交） |
+| 已发布 | `mapforge@0.3.4`（latest，带 SLSA provenance；tag `v0.3.4` = `9214816`） |
+| 工作树 | `9214816`（v0.3.4 release commit；其上仅有文档回填提交） |
 | 插件 id | `dsh-map`（与包名不同，见 README） |
-| 测试 | `npm test` 1004 tests / 945 pass / 0 fail / 59 skip |
+| 测试 | `npm test` 1005 tests / 946 pass / 0 fail / 59 skip |
 | CI | windows-latest + ubuntu-latest |
 | 发布 | GitHub Actions + OIDC trusted publishing，无长期 token |
 | 冻结地图 | `rpg_dungeon_2` v12，`status=completed`，freeze `sha256:e2e57699…` |
 
 > 安装提示：pnpm 12 的 `minimumReleaseAge` 默认 24 小时，刚发布的版本可能被回退到上一版；
-> 需要立即安装请显式指定版本（如 `dsh plugin --profile web add mapforge@0.3.3`）。
+> 需要立即安装请显式指定版本（如 `dsh plugin --profile web add mapforge@0.3.4`）。
 
 ## 测试基线
 
@@ -28,13 +28,15 @@
 | 0.3.1 | 1001 tests / 942 pass / 0 fail / 59 skip |
 | 0.3.2 | 1002 tests / 943 pass / 0 fail / 59 skip |
 | 936b7b8 | 1003 tests / 944 pass / 0 fail / 59 skip |
-| 当前（0.3.3） | 1004 tests / 945 pass / 0 fail / 59 skip |
+| 0.3.3 | 1004 tests / 945 pass / 0 fail / 59 skip |
+| 当前（0.3.4） | 1005 tests / 946 pass / 0 fail / 59 skip |
 
 增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
 token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN` 与 `TARGET_NOT_INTERACTABLE`、
 审计位置、ignored 目录、token rollup 绝对路径；0.3.1 起还包括括号坐标可复制、
 缺参数文案、theta 不可用报告；0.3.2 起还包括 where 小数坐标的 cell= 文案。
-0.3.2 后新增 1 个插件配置审计开关端到端测试。0.3.3 起新增设置页预览 HUD 回归测试。59 个 skip 是
+0.3.2 后新增 1 个插件配置审计开关端到端测试。0.3.3 起新增设置页预览 HUD 回归测试。
+0.3.4 起新增工具 meta 无损 JSON 回归测试。59 个 skip 是
 采集帧不随仓库发布导致的预期跳过。
 
 严重度沿用测试说明书的定义：
@@ -172,13 +174,31 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
 - 仍未验证：真实模型对话中模型主动调用 map/nav（隔离环境无模型凭据）、有头 Chrome
   与其它浏览器、非隔离 ~/.dsh、Linux/macOS。
 
+### 第三轮真实模型对话（2026-12-21，0.3.3）
+
+- 环境：Windows / Node 24.18.1 / DSH 0.2.2-rc.1 / mapforge 0.3.3；隔离 DSH_HOME 的
+  headless profile；真实模型对话（凭据经环境变量提供，未读取 ~/.dsh/.credentials.yaml）；
+  问题中未点名 map/nav。
+- 结果：4 轮 23 次工具调用，模型自主调用 map/nav（status/list/card/where/route/interact）；
+  第 1–3 问得到可用回答。原始报告见未跟踪 TEST-REPORT-2026-12-21.md。
+- 发现 P1：map near / map search 对含无 name 实体的结果产生 name: undefined，被 DSH
+  lossless JSON 快照拒绝为 INVALID_TOOL_OUTPUT（累计 9 次失败）；根因是
+  src/tool/map.ts near/search 无条件写 name: entity.name（另有 nav nearest 同类第三处）。
+  已在 0.3.4 修复（3 处条件写入 + 无损 JSON 回归测试）。
+- 发现 P3：VERB_UNSUPPORTED 未列支持动词（模型试错 talk）；0.3.4 文案追加 target/supported。
+  另：模型在第 2 问自行推断「沿顶行一直向东」与实际路径不符，属模型解释，工具返回正确。
+- 0.3.4 真实 headless 对话复测：通过——4 问 11 次工具调用、0 错误，map near（C1 r=8、
+  C2 r=4）/ map search（K、C2）/ nav nearest（C1）均正常返回，无 INVALID_TOOL_OUTPUT；
+  interact talk 文案含 `target=C2 supported=look,use`；证据见未跟踪
+  TEST-REPORT-2026-12-21-RETEST.md。
+
 ## 如何复现这些验证
 
 最小读取路径（npm 或 pnpm 安装后，在消费者项目根执行）：
 
 ```powershell
-npm install mapforge@0.3.3
-# 或： pnpm add mapforge@0.3.3 --config.minimumReleaseAge=0
+npm install mapforge@0.3.4
+# 或： pnpm add mapforge@0.3.4 --config.minimumReleaseAge=0
 
 node --input-type=module -e "
 const { MapStore, createDefaultSafeFs } = await import('mapforge/library');
@@ -228,7 +248,7 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 | 车道图、VAR、LOG 回放 | 本图无对应数据 |
 | DSH 版本 | 实测 rc.1 与 rc.5；peer 范围 `>=0.2.2-rc.1 <0.3.0` |
 | 11 张本地 draft 图 | 不随包发布，未纳入 |
-| 真实模型对话 | 未在真实对话中发送消息让模型主动调用 `map`/`nav`（工具层与插件测试覆盖） |
+| 真实模型对话 | 0.3.3 已验证模型自主调用 `map`/`nav`；0.3.4 修复 near/search/nearest 的 INVALID_TOOL_OUTPUT（复测见上） |
 | 浏览器覆盖 | 0.3.2 仅 Chrome 160 headless + CDP；有头 Chrome、Edge/Firefox/Safari 未测 |
 | 非隔离 `~/.dsh` | 仅隔离 DSH_HOME 实测 |
 
