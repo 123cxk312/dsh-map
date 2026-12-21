@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.4 — 2026-12-21
+
+修复第三轮真实模型对话测试发现的 P1 与一条 P3。
+
+### 修复
+
+- **工具 meta 省略 undefined 的 `name`（P1）**：`map({op:"near"})`、`map({op:"search"})`、
+  `nav({op:"nearest"})` 的 `meta.results[]` 此前无条件写 `name: entity.name`；对
+  choke/spawn/route/player 等无 name 实体得到值为 `undefined` 的自有属性。`JSON.stringify`
+  会静默丢弃，但真实 DSH 宿主的 lossless JSON 快照会拒绝工具结果，返回
+  `ToolOutputError` / `INVALID_TOOL_OUTPUT`。现在仅在 `entity.name !== undefined` 时写入
+  `name`；无 name 的实体不再有这个自有属性，有 name 的实体（如 C2）不变。
+- **`VERB_UNSUPPORTED` 给出支持动词（P3）**：`nav({op:"interact"})` 的该错误文本追加
+  `target=<id> supported=<verbs>`（如 `target=C2 supported=look,use`），模型不必逐个小试
+  动词；其它 reason 的文案未变。
+
+### 测试
+
+- 1005 tests / 946 pass / 0 fail / 59 skip；新增 1 个无损 JSON 回归用例（含既有 interact
+  测试对 supported 文案的断言）；`tests/tool.test.ts` 的 lossless 检查递归验证 meta/text
+  不含 undefined 自有属性。
+
 ## 0.3.3 — 2026-12-20
 
 修复第二轮真实用户复测发现的 P3 体验问题。
