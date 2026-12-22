@@ -242,6 +242,11 @@ export async function writePreviewArtifacts(
       scale: options.scale ?? 8,
       route: path,
       dyn: facts,
+      // A standalone schematic at small scales (rpg_dungeon_2 14x18 at scale 8 is
+      // 128x160) cannot fit the 14px single-line HUD; it is clipped and covers the
+      // top K1/S1/C1/K2 labels. The settings preview already drops it for the same
+      // reason; the visual-overlay branch below keeps its own overlay legend.
+      hud: false,
     });
     const svg = frameToSvg(frame);
     const png = await sharp(Buffer.from(svg)).png().toBuffer();

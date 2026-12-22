@@ -256,10 +256,36 @@ test('preview --view writes a schematic SVG and PNG', async () => {
     const preview = await writePreviewArtifacts(store, loaded, { view: 'isometric', scale: 5 });
     const svg = await readFile(preview.svgPath, 'utf8');
     assert.match(svg, /<polygon/);
-    assert.match(svg, /view_preview/);
+    assert.equal(svg.includes('data-layer="hud"'), false);
+    assert.equal(svg.includes('scale 5px/tile'), false);
+    assert.equal(loaded.base.id, 'view_preview');
     const png = await readFile(preview.pngPath);
     assert.ok(png.length > 0);
     assert.equal(join(dir, 'view_preview', 'preview.png'), preview.pngPath);
+  } finally {
+    await cleanup(dir);
+  }
+});
+
+test('preview --view omits the clipped HUD on a small top_down canvas', async () => {
+  const dir = await tempDir();
+  try {
+    const store = new MapStore(dir);
+    const result = fixture('empty', { width: 14, height: 18, id: 'view_small' });
+    await store.save(result.base, result);
+    const loaded = await store.load('view_small');
+    const preview = await writePreviewArtifacts(store, loaded, { view: 'top_down', scale: 8 });
+    const svg = await readFile(preview.svgPath, 'utf8');
+    assert.match(svg, /^<svg[^>]*width="128" height="160"/);
+    assert.equal(svg.includes('data-layer="hud"'), false);
+    assert.equal(svg.includes('scale 8px/tile'), false);
+    assert.match(svg, /data-layer="terrain"/);
+    const png = await readFile(preview.pngPath);
+    assert.ok(png.length > 0);
+    const sharp = (await import('sharp')).default;
+    const meta = await sharp(png).metadata();
+    assert.equal(meta.width, 128);
+    assert.equal(meta.height, 160);
   } finally {
     await cleanup(dir);
   }
