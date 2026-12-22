@@ -192,6 +192,34 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
   interact talk 文案含 `target=C2 supported=look,use`；证据见未跟踪
   TEST-REPORT-2026-12-21-RETEST.md。
 
+### 第四轮：日常环境与真实模型对话（2026-12-22，0.3.4）
+
+- 环境：Windows 11 / Node 24.18.1 / pnpm 12.18.0 / DSH 0.2.2-rc.1；日常默认
+  `~/.dsh` 的 web profile 显式安装 `mapforge@0.3.4`（无 minimumReleaseAge 回退）；
+  浏览器 Chrome 160 headless + CDP；真实模型对话在隔离 DSH_HOME 的 headless profile
+  （凭据经环境变量提供，未读取 `~/.dsh/.credentials.yaml`），问题未点名 map/nav。
+- 日常 `~/.dsh` 设置页全部通过：设置 →「地图」概览显示插件版本 0.3.4、地图数 1、
+  实体数 2、DYN actors 1；地图页列出 `rpg_dungeon_2` v12 completed 14×18，详情含
+  content/freeze hash 与校验 pass=14 fail=0；预览 SVG 128×160、caption 图元 62、
+  无 `data-layer="hud"` / `scale 8px/tile`、无遮挡；刷新后 detail 200。
+- 高级模式：概览 / 地图 / 导入 / 冲突 / 回滚 / 诊断 标签全部可打开；导入表单渲染无报错
+  （未提交写入）；回滚版本确认面板可取消、不写入；诊断 selfcheck ok 且可重新运行；
+  Console 0 异常、0 非 200，client.js 与 mapAdmin 200。
+- 日常包内 store：`~/.dsh/profiles/web/node_modules/mapforge/maps` 仍 19 文件、无
+  `.audit`、无 `log/tokens.jsonl`（审计写到 `~/.dsh/dsh-map/audit/`）；base.json nlink=24 可读。
+- 真实模型对话（0.3.4，隔离 headless，5 问 8 次调用、0 错误）：`map near`（C1 r=8、
+  C2 r=4）、`map search`（K、C2）、`nav nearest`、`nav route`、`nav interact` 均正常；
+  无 `INVALID_TOOL_OUTPUT` / `ToolOutputError` / lossless JSON 错误；`VERB_UNSUPPORTED`
+  文本含 `target=C2 supported=look,use`；模型自主调用并正确转述。
+- 结论：0.3.3 三项遗留（near/search/nearest 的 INVALID_TOOL_OUTPUT、VERB_UNSUPPORTED
+  缺支持动词、预览 HUD 遮挡）在 0.3.4 真实日常环境与真实对话中均确认修复；无新 P0–P2。
+  原始报告见未跟踪 `TEST-REPORT-2026-12-22.md`；反馈登记 `USER-FEEDBACK-2026-12-18.md` #4。
+- 备注：日常 profile 安装前已有旧 `dsh-map: link:D:/opencode/MAP`，add mapforge 后同时存在
+  两个依赖/bundle（`--dump-config` 有两条 `id: dsh-map`）；运行时正常并使用新包 maps，
+  非 0.3.4 缺陷，建议之后清理旧 link（安装前备份在
+  `%TEMP%\opencode\mf-daily-034-backup`）。
+- 跨平台：仅 Windows 实测；macOS / Linux 仍未验证。
+
 ## 如何复现这些验证
 
 最小读取路径（npm 或 pnpm 安装后，在消费者项目根执行）：
@@ -248,13 +276,13 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 | 车道图、VAR、LOG 回放 | 本图无对应数据 |
 | DSH 版本 | 实测 rc.1 与 rc.5；peer 范围 `>=0.2.2-rc.1 <0.3.0` |
 | 11 张本地 draft 图 | 不随包发布，未纳入 |
-| 真实模型对话 | 0.3.3 已验证模型自主调用 `map`/`nav`；0.3.4 修复 near/search/nearest 的 INVALID_TOOL_OUTPUT（复测见上） |
-| 浏览器覆盖 | 0.3.2 仅 Chrome 160 headless + CDP；有头 Chrome、Edge/Firefox/Safari 未测 |
-| 非隔离 `~/.dsh` | 仅隔离 DSH_HOME 实测 |
+| 真实模型对话 | 0.3.3 已验证模型自主调用 `map`/`nav`；0.3.4 修复 near/search/nearest 的 INVALID_TOOL_OUTPUT 并复测；日常 `~/.dsh` 中的对话未单独跑（对话在隔离 headless profile） |
+| 浏览器覆盖 | 0.3.4 仅 Chrome 160 headless + CDP（日常 `~/.dsh` 与隔离环境）；有头 Chrome、Edge/Firefox/Safari 未测 |
+| 非隔离 `~/.dsh` | 0.3.4 日常 `~/.dsh` 已验证设置页（含高级模式）与包内 store（Chrome headless）；日常 `~/.dsh` 的真实模型对话未单独跑 |
 
 ## 已知限制
 
-以下为 0.2.5 复测后仍成立、且截至 0.3.2 仍需注意的行为；括号内注明后续版本的变化：
+以下为 0.2.5 复测后仍成立、且截至 0.3.4 仍需注意的行为；括号内注明后续版本的变化：
 
 0.3.1 起，`Next:` 建议中的 `(x,y)` 坐标可直接复制（`resolve` 接受成对括号），
 缺参数文案按实际缺失项报告。0.3.2 起，`where` 对小数坐标输出
