@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.5 — 2026-12-22
+
+修复 CLI `preview --view` 示意图产物的小地图 HUD 溢出（后续验证发现的 P3）。
+
+### 修复
+
+- **CLI `preview --view` 不再内嵌 HUD**：`mapforge preview <id> --view <view>` 在 14×18、
+  scale 8 的 128×160 小画布上此前绘制 14px 单行 HUD 图例
+  （`rpg_dungeon_2 v12 | top_down | 14x18 | scale 8px/tile | dyn 1`），右侧被裁断并遮住
+  顶部 K1/S1/C1/K2 标注。`writePreviewArtifacts` 的 `--view` 示意图分支现在传 `hud:false`；
+  非 `--view` 的 visual-overlay 分支（896×1152，图例完整）与 `buildRenderFrame` 默认 HUD 不变。
+
+### 测试
+
+- 1006 tests / 947 pass / 0 fail / 59 skip；调整 `preview --view writes a schematic SVG and PNG`
+  的 HUD 文本依赖断言，并新增 1 个 14×18 top_down 小画布回归用例（`tests/view-frame.test.ts`）。
+
 ## 0.3.4 — 2026-12-21
 
 修复第三轮真实模型对话测试发现的 P1 与一条 P3。
