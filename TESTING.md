@@ -7,16 +7,16 @@
 
 | 项 | 值 |
 |---|---|
-| 已发布 | `mapforge@0.3.4`（latest，带 SLSA provenance；tag `v0.3.4` = `9214816`） |
-| 工作树 | `9214816`（v0.3.4 release commit；其上仅有文档回填提交） |
+| 已发布 | `mapforge@0.3.5`（latest，带 SLSA provenance；tag `v0.3.5` = `d3a10dd`） |
+| 工作树 | `d3a10dd`（v0.3.5 release commit；其上仅有文档回填提交） |
 | 插件 id | `dsh-map`（与包名不同，见 README） |
-| 测试 | `npm test` 1005 tests / 946 pass / 0 fail / 59 skip |
+| 测试 | `npm test` 1006 tests / 947 pass / 0 fail / 59 skip |
 | CI | windows-latest + ubuntu-latest |
 | 发布 | GitHub Actions + OIDC trusted publishing，无长期 token |
 | 冻结地图 | `rpg_dungeon_2` v12，`status=completed`，freeze `sha256:e2e57699…` |
 
 > 安装提示：pnpm 12 的 `minimumReleaseAge` 默认 24 小时，刚发布的版本可能被回退到上一版；
-> 需要立即安装请显式指定版本（如 `dsh plugin --profile web add mapforge@0.3.4`）。
+> 需要立即安装请显式指定版本（如 `dsh plugin --profile web add mapforge@0.3.5`）。
 
 ## 测试基线
 
@@ -29,14 +29,15 @@
 | 0.3.2 | 1002 tests / 943 pass / 0 fail / 59 skip |
 | 936b7b8 | 1003 tests / 944 pass / 0 fail / 59 skip |
 | 0.3.3 | 1004 tests / 945 pass / 0 fail / 59 skip |
-| 当前（0.3.4） | 1005 tests / 946 pass / 0 fail / 59 skip |
+| 0.3.4 | 1005 tests / 946 pass / 0 fail / 59 skip |
+| 当前（0.3.5） | 1006 tests / 947 pass / 0 fail / 59 skip |
 
 增加的用例来自后续修复的回归测试：硬链接读写分权、非 SyntaxError 透传、
 token 记账的未知 id 拒绝、interact 的 `TARGET_UNKNOWN` 与 `TARGET_NOT_INTERACTABLE`、
 审计位置、ignored 目录、token rollup 绝对路径；0.3.1 起还包括括号坐标可复制、
 缺参数文案、theta 不可用报告；0.3.2 起还包括 where 小数坐标的 cell= 文案。
 0.3.2 后新增 1 个插件配置审计开关端到端测试。0.3.3 起新增设置页预览 HUD 回归测试。
-0.3.4 起新增工具 meta 无损 JSON 回归测试。59 个 skip 是
+0.3.4 起新增工具 meta 无损 JSON 回归测试。0.3.5 起新增 CLI preview --view HUD 回归测试。59 个 skip 是
 采集帧不随仓库发布导致的预期跳过。
 
 严重度沿用测试说明书的定义：
@@ -250,13 +251,28 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
   非 Linux 本机浏览器；未测 macOS、非 root 权限/AppArmor/SELinux、字体/输入法、
   DSH 0.2.2-rc.5。
 
+### 第五轮后：CLI preview HUD 修复（2026-12-22，0.3.5）
+
+- 来源：未跟踪验证报告 `CLI-PREVIEW-HUD-2026-12-22.md`。`mapforge preview
+  rpg_dungeon_2 --view top_down --scale 8` 生成的 128×160 `preview.svg` 含
+  `data-layer="hud"` 的 14px 单行图例，右侧被裁断并覆盖顶部 K1/S1/C1/K2；根因为
+  `src/map/preview-image.ts` 的 `options.view` 分支未传 `hud:false`。非 `--view` 的
+  visual-overlay 896×1152 图例完整无问题。
+- 0.3.5 修复：`--view` 分支传入 `hud:false`；临时副本复测 preview.svg 6992 B、
+  128×160、无 HUD/也无 `scale 8px/tile`，terrain/labels/route 层与 14 个文本标签仍在；
+  PNG 128×160；非 `--view` 产物与修复前 SHA-256 一致；默认 `buildRenderFrame` 仍画 HUD。
+- 回归测试：`tests/view-frame.test.ts` 调整既有 preview --view 断言并新增 1 个
+  14×18 top_down 小画布用例；全量 1006 / 947 / 0 / 59。
+- 结论：CLI preview --view 小图 HUD 与设置页 0.3.3 同类 P3 已修复；非 --view 与默认
+  HUD 未改动。
+
 ## 如何复现这些验证
 
 最小读取路径（npm 或 pnpm 安装后，在消费者项目根执行）：
 
 ```powershell
-npm install mapforge@0.3.4
-# 或： pnpm add mapforge@0.3.4 --config.minimumReleaseAge=0
+npm install mapforge@0.3.5
+# 或： pnpm add mapforge@0.3.5 --config.minimumReleaseAge=0
 
 node --input-type=module -e "
 const { MapStore, createDefaultSafeFs } = await import('mapforge/library');
@@ -312,7 +328,7 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 
 ## 已知限制
 
-以下为 0.2.5 复测后仍成立、且截至 0.3.4 仍需注意的行为；括号内注明后续版本的变化：
+以下为 0.2.5 复测后仍成立、且截至 0.3.5 仍需注意的行为；括号内注明后续版本的变化：
 
 0.3.1 起，`Next:` 建议中的 `(x,y)` 坐标可直接复制（`resolve` 接受成对括号），
 缺参数文案按实际缺失项报告。0.3.2 起，`where` 对小数坐标输出
