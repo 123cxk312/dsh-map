@@ -220,6 +220,36 @@ VAR 覆盖（`S1 → 5,3` 无上下文 `NO_PATH`，带 `{quests:{Q12:"done"}}` �
   `%TEMP%\opencode\mf-daily-034-backup`）。
 - 跨平台：仅 Windows 实测；macOS / Linux 仍未验证。
 
+### 第五轮：Linux 容器跨平台验证（2026-12-22，0.3.4）
+
+- 环境：Windows 11 宿主上的 Docker Desktop Linux 容器（Ubuntu 26.04.1 LTS x86_64，
+  WSL2 内核，root 用户）；`DSH_HOME=/root/.dsh`，空工作目录 `/root/mf-work`，未设
+  `DSH_MAP_ROOT`；Node 24.18.1 / npm 11.16.0 / pnpm 12.18.0 / DSH 0.2.2-rc.1 /
+  mapforge 0.3.4（显式安装）；容器内 npm/pnpm 使用 npmmirror 仅作下载镜像，版本以
+  registry 为准；浏览器为 Windows 宿主 Chrome 160 通过端口映射访问容器 DSH Web。
+- 安装：`dsh plugin --profile web add mapforge@0.3.4` 解析 0.3.4，无回退；全新
+  DSH_HOME 不带版本时因 0.3.4 发布不足 24h 回退 0.3.3（符合 README 说明）；
+  pnpm 硬链接 `base.json nlink=2` 可读。
+- 设置页（Windows 宿主 Chrome 经端口映射）：概览 0.3.4 / 地图目录
+  `/root/.dsh/profiles/web/node_modules/mapforge/maps` / 地图数 1 / 实体 2 /
+  DYN actors 1；详情 v12 completed 14×18、content/freeze hash、校验 pass=14 fail=0；
+  预览 SVG 128×160、caption 图元 62、无 `data-layer="hud"` / `scale 8px/tile`；
+  高级模式概览/地图/导入/冲突/回滚/诊断全部可打开，回滚确认面板可取消不写入，
+  诊断 selfcheck ok 可重跑，刷新 detail 200；Console 0 异常、Console/Log error 0、
+  非 200 响应 0。
+- Linux 真实模型对话：容器内隔离 `DSH_HOME=/root/.dsh-hl` 的 headless profile，
+  5 问 5 次调用、0 错误，问题未点名 map/nav；`map near`、`nav nearest`、`nav route`、
+  `map search`、`nav interact` 均正常；无 `INVALID_TOOL_OUTPUT` / `ToolOutputError`；
+  `VERB_UNSUPPORTED` 文本含 `target=C2 supported=look,use`；模型自主调用并正确转述。
+- 包内 store：`maps` 19 文件、无 `.audit`、无 `rpg_dungeon_2/log/tokens.jsonl`；
+  审计写到 `/root/.dsh/dsh-map/audit/`；stderr 有预期的
+  `[dsh-map] token record skipped: package store is read-only`。
+- 结论：Linux 服务端/DSH/插件/真实模型对话验证通过，未发现新 P0–P3；原始报告见未跟踪
+  `TEST-REPORT-2026-12-22-LINUX.md`；反馈登记 `USER-FEEDBACK-2026-12-18.md` #5。
+- 范围限制：不是裸金属 Linux 桌面也不是 macOS；浏览器为 Windows 宿主 Chrome 160，
+  非 Linux 本机浏览器；未测 macOS、非 root 权限/AppArmor/SELinux、字体/输入法、
+  DSH 0.2.2-rc.5。
+
 ## 如何复现这些验证
 
 最小读取路径（npm 或 pnpm 安装后，在消费者项目根执行）：
@@ -270,15 +300,15 @@ console.log(createHash('sha256').update(store).digest('hex').slice(0, 12));
 
 | 项 | 说明 |
 |---|---|
-| Linux / macOS | 未实测；CI 只在 Linux 跑单测，没有真实 DSH |
+| Linux / macOS | Linux 已在 Docker Desktop Linux 容器（Ubuntu 26.04.1 LTS, WSL2 内核, root）验证 0.3.4 的服务端/DSH/插件/真实对话；macOS、裸金属 Linux 桌面、非 root/安全策略、Linux 本机浏览器未测 |
 | `map({op:"build"})` 截图建图 | 需要真实素材，包内不含 |
 | 多地图 / MapSet / 跨图路线 | 包内只有一张图 |
 | 车道图、VAR、LOG 回放 | 本图无对应数据 |
 | DSH 版本 | 实测 rc.1 与 rc.5；peer 范围 `>=0.2.2-rc.1 <0.3.0` |
 | 11 张本地 draft 图 | 不随包发布，未纳入 |
-| 真实模型对话 | 0.3.3 已验证模型自主调用 `map`/`nav`；0.3.4 修复 near/search/nearest 的 INVALID_TOOL_OUTPUT 并复测；日常 `~/.dsh` 中的对话未单独跑（对话在隔离 headless profile） |
-| 浏览器覆盖 | 0.3.4 仅 Chrome 160 headless + CDP（日常 `~/.dsh` 与隔离环境）；有头 Chrome、Edge/Firefox/Safari 未测 |
-| 非隔离 `~/.dsh` | 0.3.4 日常 `~/.dsh` 已验证设置页（含高级模式）与包内 store（Chrome headless）；日常 `~/.dsh` 的真实模型对话未单独跑 |
+| 真实模型对话 | 0.3.3 已验证模型自主调用 `map`/`nav`；0.3.4 修复 near/search/nearest 的 INVALID_TOOL_OUTPUT 并复测；日常 `~/.dsh` 中的对话未单独跑（对话在隔离 headless profile）。Linux 容器内 headless 5 问亦通过（0.3.4） |
+| 浏览器覆盖 | 0.3.4 仅 Chrome 160 headless + CDP（日常 `~/.dsh`、隔离环境与 Linux 容器端口映射）；有头 Chrome、Edge/Firefox/Safari 与 Linux 本机浏览器未测 |
+| 非隔离 `~/.dsh` | 0.3.4 日常 Windows `~/.dsh` 与 Linux 容器 `/root/.dsh` 均已验证设置页（含高级模式）与包内 store（Chrome headless）；日常 Windows `~/.dsh` 的真实模型对话未单独跑（对话在隔离 headless profile） |
 
 ## 已知限制
 
