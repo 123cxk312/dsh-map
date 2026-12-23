@@ -33,7 +33,7 @@ dsh web --no-open
 
 > **刚发布的新版本可能延迟拿到**：pnpm 默认 `minimumReleaseAge=1440`（24 小时），
 > 发布不足 24 小时的版本可能被回退到上一版。需要立即安装指定版本时显式写版本号，例如
-> `dsh plugin --profile web add mapforge@0.3.5`；不着急可等 24 小时后重试。
+> `dsh plugin --profile web add mapforge@0.3.6`；不着急可等 24 小时后重试。
 
 装完即可用：npm 包自带一张已冻结的示例地图 `rpg_dungeon_2`（`status=completed`），
 不设置 `DSH_MAP_ROOT` 时插件会回退到包内 `maps/`。设置页「地图」section 会出现，
