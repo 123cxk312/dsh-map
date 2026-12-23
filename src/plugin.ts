@@ -225,7 +225,7 @@ export function apply(ctx: PluginContext, rawConfig: unknown = {}): () => void {
         ctx.systemPrompt.section({
           name: 'tool:dsh-map',
           order: 6100,
-          text: '【地图契约】地图是外部数据库，不在上下文中；需要空间答案时调用 map/nav；只引用返回的稳定 ID；路线只报地标/代价/风险；默认静默，不把整图或截图塞进上下文。截图建图统一走 map({op:"build"})：地图与角色同一存储，角色不烘焙进地形。',
+          text: '【地图契约】地图是外部数据库，不在上下文中；需要空间答案时调用 map/nav；只引用返回的稳定 ID、坐标、距离、代价与步数，不臆造；路线只报工具返回的地标/代价/风险/步数，不推测转向、走法或逐格坐标；默认静默，不把整图或截图塞进上下文。截图建图统一走 map({op:"build"})：地图与角色同一存储，角色不烘焙进地形。',
         }),
       );
     }

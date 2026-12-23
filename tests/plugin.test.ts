@@ -12,11 +12,13 @@ import { flushTokenAccounting } from '../src/tool/token-accounting.ts';
 function fakeContext(): {
   tools: ToolDefinition[];
   sections: string[];
+  prompts: string[];
   disposed: string[];
   ctx: Parameters<typeof apply>[0];
 } {
   const tools: ToolDefinition[] = [];
   const sections: string[] = [];
+  const prompts: string[] = [];
   const disposed: string[] = [];
   const ctx = {
     tools: {
@@ -26,13 +28,14 @@ function fakeContext(): {
       },
     },
     systemPrompt: {
-      section(options: { name: string }) {
+      section(options: { name: string; text?: string }) {
         sections.push(options.name);
+        if (options.text !== undefined) prompts.push(options.text);
         return () => disposed.push(options.name);
       },
     },
   };
-  return { tools, sections, disposed, ctx };
+  return { tools, sections, prompts, disposed, ctx };
 }
 
 test('plugin registers map/nav tools and disposes them', () => {
@@ -42,6 +45,24 @@ test('plugin registers map/nav tools and disposes them', () => {
   assert.deepEqual(sections, ['tool:dsh-map']);
   dispose();
   assert.deepEqual(disposed.sort(), ['map', 'nav', 'tool:dsh-map']);
+});
+
+test('plugin system prompt forbids inventing route geometry and numbers', () => {
+  const { prompts, ctx } = fakeContext();
+  const dispose = apply(ctx);
+  try {
+    assert.equal(prompts.length, 1);
+    const prompt = prompts[0]!;
+    assert.match(prompt, /^【地图契约】/);
+    assert.match(prompt, /只引用返回的稳定 ID、坐标、距离、代价与步数，不臆造/);
+    assert.match(prompt, /路线只报工具返回的地标\/代价\/风险\/步数，不推测转向、走法或逐格坐标/);
+    assert.match(prompt, /默认静默/);
+    assert.match(prompt, /map\(\{op:"build"\}\)/);
+    assert.match(prompt, /角色不烘焙进地形/);
+    assert.ok(prompt.length <= 200, `prompt length ${prompt.length} exceeds 200`);
+  } finally {
+    dispose();
+  }
 });
 
 test('DSH_MAP_ROOT takes precedence over config.root', async () => {
